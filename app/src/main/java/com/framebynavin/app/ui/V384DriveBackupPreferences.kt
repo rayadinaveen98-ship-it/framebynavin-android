@@ -105,6 +105,7 @@ internal fun V384DriveBackupPreferences(accountUserId: String?, enabled: Boolean
             }
         }
         V385DriveKeyEnrollment(identity = activeIdentity, enabled = enabled && !busy, canEnroll = current.draft != V383DriveCadence.OFF)
+        V386DriveConsentAction(expected = activeIdentity, enabled = enabled && !busy && current.draft != V383DriveCadence.OFF)
         Text("Preferred frequency: ${current.draft.name.lowercase()}. Not an active schedule.",
             color = MutedGold, fontSize = 12.sp)
         val latest = current.receipts.firstOrNull()
