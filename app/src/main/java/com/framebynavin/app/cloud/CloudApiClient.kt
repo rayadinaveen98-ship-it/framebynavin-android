@@ -25,6 +25,22 @@ class CloudApiClient {
         return parseSession(JSONObject(request("POST", "/auth/v1/token?grant_type=refresh_token", body = body.toString(), authenticated = false)), current)
     }
 
+    /** Authenticated server identity, never editable user_metadata or email matching. */
+    internal suspend fun verifiedGoogleSubject(session: CloudSession): String {
+        val user = JSONObject(request("GET", "/auth/v1/user", token = session.accessToken))
+        check(user.getString("id") == session.userId)
+        val identities = user.getJSONArray("identities")
+        val subjects = (0 until identities.length()).map { identities.getJSONObject(it) }
+            .filter { it.optString("provider") == "google" }
+            .map {
+                check(it.getString("user_id") == session.userId)
+                val subject = it.getString("provider_id")
+                require(subject.matches(Regex("[0-9]{1,128}")))
+                subject
+            }.distinct()
+        return subjects.single()
+    }
+
     suspend fun logout(accessToken: String) {
         request("POST", "/auth/v1/logout", token = accessToken, body = "{}")
     }
