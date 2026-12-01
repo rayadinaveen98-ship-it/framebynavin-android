@@ -756,8 +756,16 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
      * the same occurrence after the creator deliberately deletes it.
      */
     fun deleteTasks(ids: Set<String>) {
-        if (ids.isEmpty()) return
-        val now = System.currentTimeMillis()
+        if (ids.isEmpty() || !tasksLoaded || writeError != null) return
+        if (pendingWrites != 0 || V382RecoveryEvidenceGuard.blocksNewOperations(getApplication<Application>())) {
+            writeError = "Finish pending saves or recovery before deleting projects. Review the latest saved data."
+            return
+        }
+        val reviewed = tasks.filter { it.id in ids && it.archivedAtMillis >= 0L }
+        if (reviewed.size != ids.size || reviewed.map { it.id }.toSet() != ids) {
+            writeError = "A selected project is missing or already removed. Reload before deleting."
+            return
+        }
         val hardDelete = mutableSetOf<String>()
         tasks.indices.forEach { index ->
             val task = tasks[index]
@@ -773,22 +781,16 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
                     workingUntilMillis = 0L,
                     autoStageReminder = false,
                     archivedAtMillis = -1L,
+                    workspace = CreatorContentWorkspace(),
                 )
             } else {
                 hardDelete += task.id
             }
         }
         if (hardDelete.isNotEmpty()) tasks.removeAll { it.id in hardDelete }
-        var ideasChanged = false
-        ideas.indices.forEach { index ->
-            if (ideas[index].projectTaskId in ids) {
-                ideas[index] = ideas[index].copy(projectTaskId = "", updatedAtMillis = now)
-                ideasChanged = true
-            }
-        }
-        persist()
-        viewModelScope.launch { postPublishStore.deleteForProjects(ids) }
-        if (ideasChanged) persistIdeas()
+        // Sidecar cleanup belongs to the same guarded queue item, AFTER the
+        // canonical task removal. It must never run for a rejected task save.
+        persist(reviewedProjectDeletion = reviewed)
     }
 
     fun deleteTask(id: String) = deleteTasks(setOf(id))
@@ -1254,12 +1256,22 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun persist(committedProjectId: String? = null) {
+    private fun persist(
+        committedProjectId: String? = null,
+        reviewedProjectDeletion: List<CreatorTask> = emptyList(),
+    ) {
         val base = optimisticTasks
         val desired = tasks.toList()
         optimisticTasks = desired
         enqueueWrite { epoch ->
             val committedSnapshot = CreatorDataGate.transaction {
+            if (reviewedProjectDeletion.isNotEmpty()) {
+                check(!V382RecoveryEvidenceGuard.blocksNewOperations(getApplication<Application>()))
+                val live = store.load().associateBy { it.id }
+                check(reviewedProjectDeletion.all { live[it.id] == it }) {
+                    "A selected project changed before deletion. Review the latest saved data."
+                }
+            }
             val committed = store.applyDelta(base, desired, epoch)
             val before = base.associateBy { it.id }
             val after = committed.associateBy { it.id }
@@ -1273,6 +1285,25 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
                     if (current.reminderMode == ReminderMode.SMART) putSmartConfig(current)
                     scheduleTask(current)
                 }
+            }
+            if (reviewedProjectDeletion.isNotEmpty()) {
+                val removedIds = reviewedProjectDeletion.mapTo(mutableSetOf()) { it.id }
+                check(removedIds.all { id ->
+                    committed.none { it.id == id && it.archivedAtMillis >= 0L }
+                }) { "Project removal could not be confirmed. Reload before retrying." }
+                val now = System.currentTimeMillis()
+                // Keep original ideas (including trashed ideas) and their recordings;
+                // unlink only references to the confirmed removed projects.
+                ideaStore.mutate { current ->
+                    current.map { idea ->
+                        if (idea.projectTaskId in removedIds)
+                            idea.copy(projectTaskId = "", updatedAtMillis = now)
+                        else idea
+                    }
+                }
+                postPublishStore.deleteForProjects(removedIds)
+                ScriptStudioStore(getApplication<Application>()).deleteForProjects(removedIds)
+                ideaReminderScheduler.reconcile()
             }
             committed
             }
