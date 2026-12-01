@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.framebynavin.app.ui.theme.*
+import com.framebynavin.app.data.V382RecoveryEvidenceGuard
 
 /** Device-only data reset. Never deletes cloud user accounts, snapshots or media. */
 internal object FreshStartPolicy {
@@ -32,6 +33,7 @@ class FreshStartActivity : ComponentActivity() {
                 var cloudAcknowledged by remember { mutableStateOf(false) }
                 var armed by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf(false) }
+                var recoveryBlocked by remember { mutableStateOf(V382RecoveryEvidenceGuard.blocksNewOperations(this@FreshStartActivity)) }
                 Surface(color = CinemaBlack, modifier = Modifier.fillMaxSize()) {
                     Column(
                         Modifier.fillMaxSize()
@@ -79,10 +81,16 @@ class FreshStartActivity : ComponentActivity() {
                             label = { Text("Type ERASE THIS PHONE") },
                             singleLine = true,
                         )
-                        val enabled = FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)
+                        if (recoveryBlocked) {
+                            Text("Reset blocked: unfinished combined recovery evidence exists. Keep your local data and recovery files intact.", color = RecRed, modifier = Modifier.testTag("fresh-start-recovery-blocked"))
+                        }
+                        val enabled = !recoveryBlocked && FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)
                         Button(
                             enabled = enabled && !armed,
-                            onClick = { armed = true },
+                            onClick = {
+                                recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(this@FreshStartActivity)
+                                if (!recoveryBlocked) armed = true
+                            },
                             modifier = Modifier.fillMaxWidth().testTag("fresh-start-review"),
                         ) { Text("REVIEW DEVICE RESET") }
                         if (error) {
@@ -106,8 +114,11 @@ class FreshStartActivity : ComponentActivity() {
                                     modifier = Modifier.testTag("fresh-start-final-erase"),
                                     onClick = {
                                         armed = false
-                                        val manager = getSystemService(ActivityManager::class.java)
-                                        error = manager?.clearApplicationUserData() != true
+                                        recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(this@FreshStartActivity)
+                                        if (!recoveryBlocked && FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)) {
+                                            val manager = getSystemService(ActivityManager::class.java)
+                                            error = manager?.clearApplicationUserData() != true
+                                        }
                                     },
                                 ) { Text("ERASE DEVICE DATA") }
                             },
