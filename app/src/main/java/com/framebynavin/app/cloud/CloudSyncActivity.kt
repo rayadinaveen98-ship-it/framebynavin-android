@@ -375,7 +375,7 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
 
                 Spacer(Modifier.height(20.dp))
                 Text("MANUAL BACKUP", color = ProjectorIvory, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                Text("Google Drive is optional for saving or loading a manual backup.", color = MutedText, fontSize = 11.sp, lineHeight = 16.sp)
+                Text("Legacy Drive copies contain Creator data only. They are not Backlot passphrase-encrypted archives and do not cover Personal data. Daily and weekly encrypted Drive backup is not available yet.", color = MutedText, fontSize = 11.sp, lineHeight = 16.sp)
                 Spacer(Modifier.height(8.dp))
                 CloudCard {
                     if (driveToken == null) {
