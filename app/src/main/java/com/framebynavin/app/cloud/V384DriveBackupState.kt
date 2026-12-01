@@ -50,8 +50,9 @@ internal class V384DriveBackupState(context: Context) {
     fun saveDraft(expected: Identity, cadence: V383DriveCadence) = synchronized(lock) {
         requireCurrent(expected)
         val previous = readState(expected.userId).second
-        writeState(expected, previous.copy(draft = cadence))
-        requireCurrent(expected)
+        val next = previous.copy(draft = cadence)
+        writeState(expected, next)
+        check(read(expected) == next) { "Backup preference readback failed" }
     }
 
     /** Future verified transport caller only. Not currently wired to an upload. */
@@ -64,8 +65,9 @@ internal class V384DriveBackupState(context: Context) {
         val previous = read(expected)
         val history = (listOf(receipt) + previous.receipts.filterNot { it.fileId == receipt.fileId })
             .sortedByDescending { it.verifiedAtMillis }.take(MAX_HISTORY)
-        writeState(expected, previous.copy(receipts = history))
-        requireCurrent(expected)
+        val next = previous.copy(receipts = history)
+        writeState(expected, next)
+        check(read(expected) == next) { "Backup receipt readback failed" }
     }
 
     private fun requireCurrent(expected: Identity) {
