@@ -1,0 +1,9 @@
+# G1 pass and G2 local-data gate — 2026-12-01
+G1 Android source PASS for immutable reviewed source 804df28d2cc92de400e9ce5945df6d4cc3563dc6 only. Main remains unmerged.
+- Run 46620079226: source fence, Lab identity, Kotlin compile, focused JVM regressions passed; debug lint failed with 2 GiB Java heap OOM. Compile artifact 15473388287; focused tests/lint diagnostics artifact 15484147572.
+- Run 46642953847: cold-runner compile prerequisite failed at 4 GiB Kotlin daemon heap. No code changes.
+- Run 46655764604: same source fence, 8 GiB compile prerequisite, compiler daemon cleanup, 6 GiB full debug lint, artifact collection passed. Lint evidence 15496891156 (sha256 c7f6f55ee118dce31b6c608335ed480c6fa70b282f6cb7a643d72a4bcc137116).
+- Server Deno fixtures, full device tests and functional certification are not part of this G1 pass.
+## G2 initial existing Android fixture campaign
+Use dedicated disposable Lab emulator only, no production accounts or backend writes. Build matching personalStable app/instrumentation APKs once; checkpoint hashes and reuse pair in separate Android15 runner. Existing 14 methods across V341UnifiedOwnerArchiveAndroidTest (5), V209BackupCoverageTest (2), V379UnifiedReleaseJournalAndroidTest (3), V379H4ArchiveLastAndroidTest (1), V351UnifiedDecisionCancelRaceAndroidTest (3). Run explicit class filters with hardeningTestEnvironment=ci-emulator and exact test-count verification, retain logs, stop on failure. PersonalStable is the configured AndroidTest variant; public preview signer is not a release identity. No distribution.
+This is initial G2 fixture evidence only. It does not prove SAF picker readback, real complete two-domain restore or kill/restart, low-storage/interruption, selective project cleanup, alarms, or physical-device behavior. Continue by closing those specific gaps; leave Restore All disabled. Do not modify stable or certify G3 from these tests.
