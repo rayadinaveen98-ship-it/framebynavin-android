@@ -87,9 +87,14 @@ internal class PersonalCloudSyncManager(context: Context) {
     private val transfer = PersonalBackupTransfer(app)
     private val cursor = PersonalCloudCursor(app)
 
-    suspend fun syncNow(): PersonalCloudResult = safely {
+    suspend fun syncNow(expectedUserId: String? = null): PersonalCloudResult = safely {
         requireChallengeCoverage()
         account.withFreshSession { session ->
+            if (expectedUserId != null && expectedUserId != session.userId) {
+                return@withFreshSession PersonalCloudResult.Failure(
+                    "Account changed before Personal sync. No Personal data was transferred.", false,
+                )
+            }
             val local = prepareLocal()
             val remote = api.fetchPersonalSyncHead(session)
             if (remote != null) {
