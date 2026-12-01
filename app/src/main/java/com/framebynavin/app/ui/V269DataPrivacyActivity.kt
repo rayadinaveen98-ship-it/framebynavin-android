@@ -191,10 +191,16 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
 
             V269PrivacyCard("Manage backups") {
                 Text(
-                    "No verified backup history is shown here. Cloud sync is not a substitute for a separate recovery copy.",
+                    "Review retained local Creator recovery copies. These are separate from encrypted unified exports and Google Drive copies.",
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
-                V269UnavailableAction("Manage saved backups", "Not available yet", "v269-manage-backups-unavailable")
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(context, RecoveryCopiesActivity::class.java)) },
+                    enabled = !signingOut && !recoveryBlocked,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v387-manage-local-recovery"),
+                ) { Text("Manage local Creator recovery copies") }
+                V269UnavailableAction("Manage encrypted Drive copies", "Remote listing and deletion are not available yet.", "v269-manage-backups-unavailable")
+                Text("Use your file manager to review separately exported backup files.", color = MutedText, fontSize = 12.sp)
             }
 
             V269PrivacyCard("Delete data on this phone") {
