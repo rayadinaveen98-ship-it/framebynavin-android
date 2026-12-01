@@ -30,6 +30,7 @@ internal interface V383AccountBoundDriveTransport {
 
 internal data class V383VerifiedDriveReceipt(
     val accountUserId: String,
+    val accountGeneration: Long,
     val fileId: String,
     val verifiedAtMillis: Long,
     val encryptedBytes: Long,
@@ -44,15 +45,20 @@ internal class V383EncryptedDriveTransfer(context: Context) {
 
     suspend fun createVerifiedCopy(
         expectedUserId: String,
+        expectedGeneration: Long,
         passphrase: CharArray,
         transport: V383AccountBoundDriveTransport,
     ): V383VerifiedDriveReceipt = gate.withLock {
         withContext(Dispatchers.IO) {
-            require(expectedUserId.isNotBlank() && passphrase.size >= 12)
+            require(expectedUserId.isNotBlank() && expectedGeneration >= 0 && passphrase.size >= 12)
+            val account = CloudLocalStore(app)
             suspend fun requireCurrent() {
                 check(!V382RecoveryEvidenceGuard.blocksNewOperations(app))
-                check(CloudSyncManager(app).localState().session?.userId == expectedUserId)
+                check(account.generation() == expectedGeneration)
+                check(account.loadSession()?.userId == expectedUserId)
                 transport.requireCurrentAccount(expectedUserId)
+                check(account.generation() == expectedGeneration)
+                check(account.loadSession()?.userId == expectedUserId)
                 currentCoroutineContext().ensureActive()
             }
             requireCurrent()
@@ -94,7 +100,7 @@ internal class V383EncryptedDriveTransfer(context: Context) {
                 }
                 requireCurrent()
                 V383VerifiedDriveReceipt(
-                    expectedUserId, fileId, System.currentTimeMillis(), size,
+                    expectedUserId, expectedGeneration, fileId, System.currentTimeMillis(), size,
                     expected.joinToString("") { "%02x".format(it.toInt() and 0xff) },
                     requireNotNull(verified),
                 )
