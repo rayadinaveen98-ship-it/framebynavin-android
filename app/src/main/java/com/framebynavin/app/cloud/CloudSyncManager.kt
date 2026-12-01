@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
  * CreatorCloudSyncManager but uses this manager's generation-fenced authenticated session.
  */
 class CloudSyncManager(context: Context) {
+    private val app = context.applicationContext
     private val local = CloudLocalStore(context.applicationContext)
     private val api = CloudApiClient()
 
@@ -25,6 +26,7 @@ class CloudSyncManager(context: Context) {
     }
 
     suspend fun completeGoogleSignIn(idToken: String): CloudOperationResult = resultTransition {
+        runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
         val session = api.signInWithGoogle(idToken)
         // A Drive token belongs to the previously authorized Google account and is intentionally
         // process-only. Never let a new account transition inherit it, even if an email is reused.
@@ -75,6 +77,7 @@ class CloudSyncManager(context: Context) {
 
     suspend fun signOut(): CloudOperationResult = try {
         transition { _ ->
+            runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
             val current = local.loadSession()
             if (current != null) runCatching { api.logout(current.accessToken) }
             DriveVaultTokenMemory.clear()
