@@ -5,12 +5,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -117,12 +119,14 @@ internal fun V380UnifiedBackupAction(enabled: Boolean) {
                         value = password, onValueChange = { password = it.take(256) },
                         label = { Text("Passphrase") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth().testTag("v380-passphrase"),
                     )
                     OutlinedTextField(
                         value = confirmation, onValueChange = { confirmation = it.take(256) },
                         label = { Text("Confirm passphrase") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         isError = confirmation.isNotEmpty() && password != confirmation,
                         modifier = Modifier.fillMaxWidth().testTag("v380-confirm-passphrase"),
                     )
