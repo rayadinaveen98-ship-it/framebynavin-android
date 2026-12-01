@@ -1,0 +1,104 @@
+name: Backlot G1 - v337 Lab source integration
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-g1-base-20261201]
+    paths: ['.github/workflows/backlot-g1-v337-integration.yml']
+permissions:
+  contents: read
+concurrency:
+  group: backlot-g1-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g1-compile-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact reviewed app and server source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=804df28d2cc92de400e9ce5945df6d4cc3563dc6
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
+          test "$(git rev-parse "$BASE:supabase")" = "$(git rev-parse HEAD:supabase)"
+          grep -Fq 'versionCode = 337' app/build.gradle.kts
+          grep -Fq 'applicationId = if (backlotLabMode) "com.framebynavin.app.lab"' app/build.gradle.kts
+          grep -Fq 'const val CERTIFIED = false' app/src/main/java/com/framebynavin/app/cloud/V386EncryptedDriveWorker.kt
+          mkdir -p output/g1
+          git rev-parse HEAD > output/g1/qa-head.txt
+          git rev-parse HEAD:app > output/g1/app-tree.txt
+          echo "$BASE" > output/g1/reviewed-source.txt
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compile Lab Kotlin only
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:compileDebugKotlin -PbacklotLab=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/g1/compile.log
+      - name: Retain compile evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: G1-v337-Lab-compile-evidence
+          path: output/g1/
+          if-no-files-found: warn
+          retention-days: 14
+  focused-tests:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Focused JVM regressions and lint
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p output/g1
+          gradle :app:testDebugUnitTest -PbacklotLab=true --no-daemon --max-workers=1 --console=plain \
+            --tests '*V382RecoveryEvidenceGuardTest' --tests '*V383DriveSchedulePolicyTest' --tests '*V387RecoveryCopyDeletionPolicyTest' \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            2>&1 | tee output/g1/unit.log
+      - name: Lab debug lint
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:lintDebug -PbacklotLab=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            2>&1 | tee output/g1/lint.log
+      - name: Preserve test and lint evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: G1-v337-Lab-focused-tests-lint
+          path: |
+            output/g1/
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+          retention-days: 14
