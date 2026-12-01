@@ -161,10 +161,10 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
 
             V269PrivacyCard("Back up your data") {
                 Text(
-                    "An encrypted portable backup is planned for supported Creator and Personal data. Original external project files and custom reminder media may need separate copies.",
+                    "Create one encrypted portable copy of supported Creator and Personal data. Keep original external project files and custom reminder media separately. The two domains are captured sequentially.",
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
-                V269UnavailableAction("Create encrypted backup", "Not available yet", "v269-backup-unavailable")
+                V380UnifiedBackupAction(enabled = !signingOut)
                 V269UnavailableAction("Scheduled Google Drive backup", "Scheduling is not available yet. Existing manual Drive controls are separate.", "v269-drive-unavailable")
             }
 
