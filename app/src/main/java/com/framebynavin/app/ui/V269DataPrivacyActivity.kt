@@ -224,7 +224,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     modifier = Modifier.testTag("v269-deletion-unavailable"),
                 )
                 Text(
-                    "Your Google account is separate. Personal Reminders and separately exported files are not deleted by a Creator cloud operation.",
+                    "The planned account deletion covers Creator and Personal cloud records and owned server media. Your Google account is separate. Local phone data and independently exported or Drive files require separate review.",
                     color = MutedGold, fontSize = 11.sp, lineHeight = 16.sp,
                 )
             }
