@@ -143,6 +143,7 @@ internal fun V381UnifiedRestorePreviewAction(enabled: Boolean) {
                         scope.launch {
                             try {
                                 preview = withContext(Dispatchers.IO) {
+                                    check(!com.framebynavin.app.data.V382RecoveryEvidenceGuard.blocksNewOperations(context)) { "Combined recovery evidence exists" }
                                     requireNotNull(context.contentResolver.openInputStream(uri))
                                         .buffered().use { manager.inspectRestore(secret, it) }
                                 }
