@@ -20,6 +20,7 @@ internal class V380VerifiedBackupExport(context: Context) {
     suspend fun save(uri: Uri, passphrase: CharArray): V341UnifiedBackupPreview =
         gate.withLock {
             withContext(Dispatchers.IO) {
+                check(!V382RecoveryEvidenceGuard.blocksNewOperations(app)) { "Combined recovery evidence exists" }
                 require(uri.scheme == "content")
                 require(passphrase.size >= 12)
                 val staging = Files.createTempDirectory(
