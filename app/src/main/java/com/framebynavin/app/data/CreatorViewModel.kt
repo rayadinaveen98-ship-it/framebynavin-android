@@ -757,13 +757,14 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
      */
     fun deleteTasks(ids: Set<String>) {
         if (ids.isEmpty() || !tasksLoaded || writeError != null) return
-        if (pendingWrites != 0 || V382RecoveryEvidenceGuard.blocksNewOperations(getApplication<Application>())) {
-            writeError = "Finish pending saves or recovery before deleting projects. Review the latest saved data."
+        if (V382RecoveryEvidenceGuard.blocksNewOperations(getApplication<Application>())) {
+            // Do not invalidate earlier queued saves just because a new delete was refused.
+            if (pendingWrites == 0) writeError = "Resolve pending recovery before deleting projects."
             return
         }
         val reviewed = tasks.filter { it.id in ids && it.archivedAtMillis >= 0L }
         if (reviewed.size != ids.size || reviewed.map { it.id }.toSet() != ids) {
-            writeError = "A selected project is missing or already removed. Reload before deleting."
+            if (pendingWrites == 0) writeError = "A selected project is missing or already removed. Reload before deleting."
             return
         }
         val hardDelete = mutableSetOf<String>()
