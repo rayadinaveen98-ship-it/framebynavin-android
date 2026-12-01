@@ -74,10 +74,18 @@ class CreatorCloudSyncManager(context: Context) {
     }
 
     suspend fun syncNow(): CreatorCloudSyncResult {
+        if (com.framebynavin.app.data.V382RecoveryEvidenceGuard.blocksNewOperations(app)) {
+            return CreatorCloudSyncResult.Skipped("Cloud sync paused: combined recovery evidence requires review.")
+        }
         val expectedUserId = account.localState().session?.userId
             ?: return CreatorCloudSyncResult.Skipped("Sign in with Google to enable automatic creator backup.")
         return try {
-            withPersonal(account.withFreshSession { session -> syncAuthenticated(session) })
+            withPersonal(account.withFreshSession { session ->
+                if (session.userId != expectedUserId) {
+                    return@withFreshSession CreatorCloudSyncResult.Skipped("Account changed before sync.")
+                }
+                syncAuthenticated(session)
+            }, expectedUserId)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             failure(e, expectedUserId)
@@ -86,13 +94,18 @@ class CreatorCloudSyncManager(context: Context) {
 
     /** Explicit conflict action: make this phone's current creator state the next cloud revision. */
     suspend fun keepThisPhone(): CreatorCloudSyncResult {
+        if (com.framebynavin.app.data.V382RecoveryEvidenceGuard.blocksNewOperations(app)) {
+            return CreatorCloudSyncResult.Skipped("Combined recovery evidence requires review.")
+        }
         val expectedUserId = account.localState().session?.userId
+            ?: return CreatorCloudSyncResult.Skipped("Sign in with Google first.")
         return try {
             account.withFreshSession { session ->
+                if (session.userId != expectedUserId) return@withFreshSession CreatorCloudSyncResult.Skipped("Account changed before sync.")
                 val prepared = prepare(session)
                 val cloud = api.fetchCreatorSyncHead(session)
                 pushPrepared(session, prepared, cloud?.contentSha256, bindWorkspace = true)
-            }.let { withPersonal(it) }
+            }.let { withPersonal(it, expectedUserId) }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             failure(e, expectedUserId)
@@ -101,13 +114,18 @@ class CreatorCloudSyncManager(context: Context) {
 
     /** Explicit conflict action: replace covered local creator data with the current cloud head. */
     suspend fun restoreCloud(): CreatorCloudSyncResult {
+        if (com.framebynavin.app.data.V382RecoveryEvidenceGuard.blocksNewOperations(app)) {
+            return CreatorCloudSyncResult.Skipped("Combined recovery evidence requires review.")
+        }
         val expectedUserId = account.localState().session?.userId
+            ?: return CreatorCloudSyncResult.Skipped("Sign in with Google first.")
         return try {
             account.withFreshSession { session ->
+                if (session.userId != expectedUserId) return@withFreshSession CreatorCloudSyncResult.Skipped("Account changed before restore.")
                 val cloud = api.fetchCreatorSyncHead(session)
                     ?: return@withFreshSession CreatorCloudSyncResult.Skipped("No creator backup exists in this account yet.")
                 restoreSnapshot(session, cloud)
-            }.let { withPersonal(it) }
+            }.let { withPersonal(it, expectedUserId) }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             failure(e, expectedUserId)
@@ -119,7 +137,7 @@ class CreatorCloudSyncManager(context: Context) {
         withPersonalResult(if (useCloud) personal.useCloudCopy() else personal.keepThisPhone(),
             "Creator work was not changed.")
 
-    private suspend fun withPersonal(creator: CreatorCloudSyncResult): CreatorCloudSyncResult {
+    private suspend fun withPersonal(creator: CreatorCloudSyncResult, expectedUserId: String?): CreatorCloudSyncResult {
         if (creator is CreatorCloudSyncResult.Conflict ||
             creator is CreatorCloudSyncResult.Failure ||
             creator is CreatorCloudSyncResult.Skipped ||
@@ -130,7 +148,10 @@ class CreatorCloudSyncManager(context: Context) {
                 "Creator restored: ${creator.projectCount} projects and ${creator.ideaCount} ideas."
             else -> "Creator sync completed."
         }
-        return withPersonalResult(personal.syncNow(), note)
+        if (expectedUserId == null || account.localState().session?.userId != expectedUserId) {
+            return CreatorCloudSyncResult.Failure("$note Account changed; Personal sync skipped.", false)
+        }
+        return withPersonalResult(personal.syncNow(expectedUserId), note)
     }
 
     private fun withPersonalResult(personalResult: PersonalCloudResult, prefix: String): CreatorCloudSyncResult =
@@ -148,21 +169,15 @@ class CreatorCloudSyncManager(context: Context) {
         }
 
     private suspend fun syncAuthenticated(session: CloudSession): CreatorCloudSyncResult {
+        // Check workspace ownership BEFORE preparing voice media (which can upload).
+        val owner = state.workspaceOwnerUserId()
+        if (!owner.isNullOrBlank() && owner != session.userId) {
+            val local = prepare(session, protectVoice = false)
+            return conflict(session.userId, local, api.fetchCreatorSyncHead(session))
+        }
         val prepared = prepare(session)
         val cloud = api.fetchCreatorSyncHead(session)
         val saved = state.load(session.userId)
-        val owner = state.workspaceOwnerUserId()
-
-        // A phone already bound to another Google identity must never silently upload that
-        // workspace to the newly selected account. The user can explicitly adopt or restore.
-        if (!owner.isNullOrBlank() && owner != session.userId) {
-            if (cloud != null && cloud.contentSha256 == prepared.contentSha256) {
-                state.bindWorkspace(session.userId)
-                state.recordSuccess(session.userId, cloud.contentSha256, cloud.revision)
-                return CreatorCloudSyncResult.Synced(cloud.revision, "Creator backup is up to date.")
-            }
-            return conflict(session.userId, prepared, cloud)
-        }
 
         return when (CreatorCloudReconciliationPolicy.decide(
             localContentSha256 = prepared.contentSha256,
@@ -245,8 +260,8 @@ class CreatorCloudSyncManager(context: Context) {
         )
     }
 
-    private suspend fun prepare(session: CloudSession): PreparedCreatorSnapshot {
-        voiceMedia.protectLocal(session)
+    private suspend fun prepare(session: CloudSession, protectVoice: Boolean = true): PreparedCreatorSnapshot {
+        if (protectVoice) voiceMedia.protectLocal(session)
         val payload = CreatorCloudPayloadSanitizer.sanitize(backup.createCloudBackup(), backup)
         val preview = backup.validateCloud(payload)
         return PreparedCreatorSnapshot(
