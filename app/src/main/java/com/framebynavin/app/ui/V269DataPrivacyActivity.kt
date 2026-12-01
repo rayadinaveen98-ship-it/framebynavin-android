@@ -35,6 +35,7 @@ import com.framebynavin.app.cloud.CloudOperationResult
 import com.framebynavin.app.cloud.CloudSyncActivity
 import com.framebynavin.app.cloud.CloudSyncManager
 import com.framebynavin.app.cloud.CreatorCloudSyncManager
+import com.framebynavin.app.data.V382RecoveryEvidenceGuard
 import java.text.DateFormat
 import java.util.Date
 import com.framebynavin.app.ui.theme.*
@@ -71,6 +72,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
     var session by remember { mutableStateOf(manager.localState().session) }
     val cloud = remember(context) { CreatorCloudSyncManager(context.applicationContext) }
     var cloudStatus by remember { mutableStateOf(cloud.status()) }
+    var recoveryBlocked by remember { mutableStateOf(V382RecoveryEvidenceGuard.blocksNewOperations(context)) }
     var signingOut by remember { mutableStateOf(false) }
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -89,6 +91,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 }
                 session = refreshed
                 cloudStatus = cloud.status()
+                recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -120,6 +123,16 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     "Backlot keeps your projects and personal reminders on this device. Optional connected features may send Creator information to their providers.",
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
+            }
+
+            if (recoveryBlocked) {
+                V269PrivacyCard("Recovery needs attention") {
+                    Text(
+                        "Unfinished combined recovery evidence exists. New unified backup, inspection and in-app device reset are blocked to protect the retained data. Do not clear app storage or uninstall while recovery is unresolved.",
+                        color = MutedGold, fontSize = 12.sp, lineHeight = 18.sp,
+                        modifier = Modifier.testTag("v382-recovery-blocked"),
+                    )
+                }
             }
 
             V269PrivacyCard("Connected account & cloud") {
@@ -164,7 +177,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     "Create one encrypted portable copy of supported Creator and Personal data. Keep original external project files and custom reminder media separately. The two domains are captured sequentially.",
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
-                V380UnifiedBackupAction(enabled = !signingOut)
+                V380UnifiedBackupAction(enabled = !signingOut && !recoveryBlocked)
                 V269UnavailableAction("Scheduled Google Drive backup", "Scheduling is not available yet. Existing manual Drive controls are separate.", "v269-drive-unavailable")
             }
 
@@ -173,7 +186,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     "Inspect an encrypted backup before recovery. Actual combined restore remains unavailable until the recovery engine passes runtime safety checks.",
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
-                V381UnifiedRestorePreviewAction(enabled = !signingOut)
+                V381UnifiedRestorePreviewAction(enabled = !signingOut && !recoveryBlocked)
             }
 
             V269PrivacyCard("Manage backups") {
@@ -191,7 +204,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 )
                 OutlinedButton(
                     onClick = { context.startActivity(Intent(context, FreshStartActivity::class.java)) },
-                    enabled = !signingOut,
+                    enabled = !signingOut && !recoveryBlocked,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v269-open-device-reset"),
                 ) { Text("Review device-only reset") }
                 V269UnavailableAction("Selective data deletion from this page", "Not available yet", "v269-selective-delete-unavailable")
