@@ -488,7 +488,7 @@ internal fun V144SettingsHub(
             V167SettingsSection.PRIVACY -> V144SettingsPage("PRIVACY & PERMISSIONS", "Privacy and device access", ::navigateBack) {
                 V144ActionCard(
                     title = "Data & privacy",
-                    subtitle = "Review stored information and privacy controls",
+                    subtitle = "Account status, backup, recovery and deletion controls",
                     icon = Icons.Outlined.Shield,
                     accent = MutedGold,
                     onClick = { context.startActivity(Intent(context, V269DataPrivacyActivity::class.java)) },
@@ -502,9 +502,9 @@ internal fun V144SettingsHub(
                 )
                 Spacer(Modifier.height(12.dp))
                 V144SettingsNote(
-                    "This page explains permissions and stored-data controls. " +
-                        "Cloud synchronization, backup recovery and account deletion are separate " +
-                        "systems; a full deletion or backup workflow is not offered here yet."
+                    "Cloud sync, portable backups and account deletion are separate. " +
+                        "Data & privacy explains available controls and coverage; " +
+                        "unfinished operations remain unavailable."
                 )
             }
 
