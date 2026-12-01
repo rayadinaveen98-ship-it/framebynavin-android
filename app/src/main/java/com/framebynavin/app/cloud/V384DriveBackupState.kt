@@ -57,7 +57,7 @@ internal class V384DriveBackupState(context: Context) {
     /** Future verified transport caller only. Not currently wired to an upload. */
     fun recordVerified(expected: Identity, verified: V383VerifiedDriveReceipt) = synchronized(lock) {
         requireCurrent(expected)
-        require(verified.accountUserId == expected.userId)
+        require(verified.accountUserId == expected.userId && verified.accountGeneration == expected.generation)
         val receipt = validate(Receipt(
             verified.fileId, verified.verifiedAtMillis, verified.encryptedBytes, verified.encryptedSha256,
         ))
