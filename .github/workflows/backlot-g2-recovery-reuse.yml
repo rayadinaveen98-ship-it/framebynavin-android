@@ -1,0 +1,65 @@
+name: Backlot G2 - recovery runtime reuse
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-g1-base-20261201]
+    paths: ['.github/workflows/backlot-g2-recovery-reuse.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: backlot-g2-recovery-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  recovery-only:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g2-recovery-reuse-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original tested app and server trees
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=804df28d2cc92de400e9ce5945df6d4cc3563dc6
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
+          test "$(git rev-parse "$BASE:supabase")" = "$(git rev-parse HEAD:supabase)"
+          mkdir -p output/g2-recovery/runtime
+          git rev-parse HEAD:app > output/g2-recovery/runtime/app-tree.txt
+          echo "APK source: successful run 46672881350 artifact 15505718979" > output/g2-recovery/runtime/provenance.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: G2-disposable-Lab-APK-pair
+          run-id: 46672881350
+          github-token: ${{ github.token }}
+          path: output/g2-recovery/apks/
+      - name: Verify retained APK hashes and enable emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/g2-recovery/apks && sha256sum -c SHA256SUMS)
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_g2_recovery_reuse.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G2-recovery-runtime-evidence
+          path: output/g2-recovery/runtime/
+          if-no-files-found: warn
+          retention-days: 14
