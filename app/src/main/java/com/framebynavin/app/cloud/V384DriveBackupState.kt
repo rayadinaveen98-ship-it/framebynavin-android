@@ -50,6 +50,9 @@ internal class V384DriveBackupState(context: Context) {
     fun saveDraft(expected: Identity, cadence: V383DriveCadence) = synchronized(lock) {
         requireCurrent(expected)
         val previous = readState(expected.userId).second
+        if (previous.draft != cadence || cadence == V383DriveCadence.OFF) {
+            V386EncryptedDriveScheduler.cancel(app)
+        }
         val next = previous.copy(draft = cadence)
         writeState(expected, next)
         check(read(expected) == next) { "Backup preference readback failed" }
