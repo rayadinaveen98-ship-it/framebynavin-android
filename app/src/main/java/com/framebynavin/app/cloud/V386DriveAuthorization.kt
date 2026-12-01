@@ -37,6 +37,13 @@ internal class V386DriveAuthorization(context: Context) {
 
     /** Background path NEVER launches a resolution intent. */
     suspend fun silentlyAuthorize(expected: V384DriveBackupState.Identity): AuthorizationResult {
+        val result = requestGrant(expected)
+        if (result.hasResolution()) throw V386DriveConsentRequired()
+        return result
+    }
+
+    /** Returns resolution to the foreground UI; this method never opens it itself. */
+    suspend fun requestGrant(expected: V384DriveBackupState.Identity): AuthorizationResult {
         check(state.identity() == expected)
         val email = requireNotNull(local.loadSession()).email
         val result = suspendCancellableCoroutine<AuthorizationResult> { continuation ->
@@ -46,7 +53,6 @@ internal class V386DriveAuthorization(context: Context) {
                 .addOnCanceledListener { continuation.cancel() }
         }
         check(state.identity() == expected)
-        if (result.hasResolution()) throw V386DriveConsentRequired()
         return result
     }
 
