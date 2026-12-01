@@ -53,7 +53,7 @@ class V269DataPrivacyActivity : ComponentActivity() {
 internal object V269DataPrivacyPolicy {
     const val CREATOR_SCOPE = "Creator exports cover supported projects and app-owned recordings. Keep original project files and external media separately."
     const val PERSONAL_SCOPE = "Personal Reminders use a separate backup. The exported JSON contains reminder names and notes and is not encrypted."
-    const val CLOUD_SCOPE = "Unified Cloud Sync saves Creator records and Personal Reminders (including completion history) in separate account-private records. Device-only alarm tokens, original Best Frames, and custom music files do not sync. Android permissions must be granted per phone. Signing out does not erase cloud or phone data."
+    const val CLOUD_SCOPE = "Cloud sync uses separate account-private Creator and Personal records. Single-activity challenge progress is not supported by Personal cloud sync; it blocks that operation. Original Best Frames, custom music files and device-only alarm tokens do not sync. Android permissions must be granted per phone. Signing out does not erase cloud or phone data."
     const val DELETION_STATUS = "Full Backlot account deletion is not available in this preview. No deletion request can be submitted here. Signing out or deleting a Creator backup is not the same as deleting an account."
     const val NO_DELETION_SENT = "No account deletion request was sent."
 }
@@ -134,6 +134,39 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 }
             }
 
+            V269PrivacyCard("Back up your data") {
+                Text(
+                    "An encrypted portable backup is planned for supported Creator and Personal data. Original external project files and custom reminder media may need separate copies.",
+                    color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                )
+                V269UnavailableAction("Create encrypted backup", "Not available yet", "v269-backup-unavailable")
+                V269UnavailableAction("Scheduled Google Drive backup", "Not connected or enabled", "v269-drive-unavailable")
+            }
+
+            V269PrivacyCard("Restore your data") {
+                Text(
+                    "A combined restore will require a verified archive, a preview and your confirmation. Combined restore is not enabled in this version.",
+                    color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                )
+                V269UnavailableAction("Restore from backup", "Not available yet", "v269-restore-unavailable")
+            }
+
+            V269PrivacyCard("Manage backups") {
+                Text(
+                    "No verified backup history is shown here. Cloud sync is not a substitute for a separate recovery copy.",
+                    color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                )
+                V269UnavailableAction("Manage saved backups", "Not available yet", "v269-manage-backups-unavailable")
+            }
+
+            V269PrivacyCard("Delete data on this phone") {
+                Text(
+                    "For a device-only reset, use Settings > Advanced > Start fresh on this phone. This does not delete cloud data or your Backlot account.",
+                    color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                )
+                V269UnavailableAction("Selective data deletion from this page", "Not available yet", "v269-selective-delete-unavailable")
+            }
+
             V269PrivacyCard("Delete Backlot account") {
                 Text(
                     V269DataPrivacyPolicy.DELETION_STATUS,
@@ -205,5 +238,16 @@ private fun V269PrivacyCard(title: String, content: @Composable ColumnScope.() -
             Text(title, color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             content()
         }
+    }
+}
+
+/** A truthful placeholder, deliberately without an operation or navigation callback. */
+@Composable
+private fun V269UnavailableAction(title: String, status: String, tag: String) {
+    Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TextButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+            Text(title)
+        }
+        Text(status, color = MutedText, fontSize = 11.sp, lineHeight = 16.sp)
     }
 }
