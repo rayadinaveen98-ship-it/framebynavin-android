@@ -170,10 +170,10 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
 
             V269PrivacyCard("Restore your data") {
                 Text(
-                    "A combined restore will require a verified archive, a preview and your confirmation. Combined restore is not enabled in this version.",
+                    "Inspect an encrypted backup before recovery. Actual combined restore remains unavailable until the recovery engine passes runtime safety checks.",
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
-                V269UnavailableAction("Restore from backup", "Not available yet", "v269-restore-unavailable")
+                V381UnifiedRestorePreviewAction(enabled = !signingOut)
             }
 
             V269PrivacyCard("Manage backups") {
