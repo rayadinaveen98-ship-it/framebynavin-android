@@ -178,7 +178,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
                 V380UnifiedBackupAction(enabled = !signingOut && !recoveryBlocked)
-                V269UnavailableAction("Scheduled Google Drive backup", "Scheduling is not available yet. Existing manual Drive controls are separate.", "v269-drive-unavailable")
+                V384DriveBackupPreferences(accountUserId = session?.userId, enabled = !signingOut && !recoveryBlocked)
             }
 
             V269PrivacyCard("Restore your data") {
