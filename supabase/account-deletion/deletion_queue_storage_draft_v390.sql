@@ -19,6 +19,7 @@ create table backlot_deletion_private.jobs (
     accepted_at timestamptz not null default clock_timestamp(),
     completed_at timestamptz,
     unique (backend_id, user_id),
+    unique (request_id, backend_id, user_id),
     check ((status = 'processing') = (lease_token is not null and lease_expires_at is not null)),
     check ((lease_token is null) = (lease_expires_at is null)),
     check ((status = 'completed') = (completed_at is not null)),
@@ -35,9 +36,11 @@ create index jobs_due_idx on backlot_deletion_private.jobs (next_attempt_at)
 create table backlot_deletion_private.account_fences (
     backend_id text not null check (backend_id ~ '^[a-z0-9]{20}$'),
     user_id uuid not null,
-    request_id text not null unique references backlot_deletion_private.jobs(request_id),
+    request_id text not null unique,
     established_at timestamptz not null default clock_timestamp(),
-    primary key (backend_id, user_id)
+    primary key (backend_id, user_id),
+    foreign key (request_id, backend_id, user_id)
+        references backlot_deletion_private.jobs(request_id, backend_id, user_id)
 );
 alter table backlot_deletion_private.account_fences enable row level security;
 revoke all on backlot_deletion_private.account_fences from public, anon, authenticated;
