@@ -106,6 +106,7 @@ internal class V385DrivePassphraseVault(context: Context) {
     /** Explicit forget is scoped to current account; sign-in/out also invalidates it. */
     fun forget(expected: V384DriveBackupState.Identity) = synchronized(lock) {
         requireCurrent(expected)
+        V386EncryptedDriveScheduler.cancel(app)
         clearLocked()
     }
 
