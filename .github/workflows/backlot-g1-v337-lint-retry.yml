@@ -1,0 +1,89 @@
+name: Backlot G1 - Lab lint-only recovery
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-g1-base-20261201]
+    paths: ['.github/workflows/backlot-g1-v337-lint-retry.yml']
+permissions:
+  contents: read
+concurrency:
+  group: backlot-g1-lint-retry-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  lint-only:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g1-lint-retry-20261201' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin exact previously compiled and unit-tested source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=804df28d2cc92de400e9ce5945df6d4cc3563dc6
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
+          test "$(git rev-parse "$BASE:supabase")" = "$(git rev-parse HEAD:supabase)"
+          test "$(git diff --name-only "$BASE" HEAD)" = ".github/workflows/backlot-g1-v337-lint-retry.yml"
+          mkdir -p output/g1-lint
+          echo "$BASE" > output/g1-lint/reviewed-source.txt
+          git rev-parse HEAD:app > output/g1-lint/app-tree.txt
+          echo "Prior compile + focused unit test evidence: run 46620079226, artifacts 15473388287 and 15484147572" > output/g1-lint/prior-evidence.txt
+          free -h | tee output/g1-lint/memory.txt
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Rebuild cold-runner Kotlin prerequisite using proven compiler heap
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:compileDebugKotlin -PbacklotLab=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/g1-lint/compile-prerequisite.log
+      - name: Release compiler daemon memory before lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --stop
+          # Dedicated hosted runner; stop only Kotlin compiler daemon processes
+          # after the compile command has returned success.
+          mapfile -t pids < <(jps -l | awk '$2 == "org.jetbrains.kotlin.daemon.KotlinCompileDaemon" {print $1}')
+          for pid in "${pids[@]}"; do
+            kill -TERM "$pid" 2>/dev/null || true
+          done
+          for i in {1..20}; do
+            if ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'; then break; fi
+            sleep 1
+          done
+          if jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'; then
+            echo "Compiler daemon is still alive; refusing overlapping heap pressure"
+            exit 1
+          fi
+          free -h | tee output/g1-lint/memory-before-lint.txt
+      - name: Full Lab debug lint with separate heap and compiled outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:lintDebug -PbacklotLab=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/g1-lint/lint.log
+      - name: Preserve lint evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: G1-v337-Lab-lint-retry-evidence
+          path: |
+            output/g1-lint/
+            app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+          retention-days: 14
