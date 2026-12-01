@@ -26,6 +26,7 @@ class CloudSyncManager(context: Context) {
     }
 
     suspend fun completeGoogleSignIn(idToken: String): CloudOperationResult = resultTransition {
+        runCatching { V386EncryptedDriveScheduler.cancel(app) }
         runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
         val session = api.signInWithGoogle(idToken)
         // A Drive token belongs to the previously authorized Google account and is intentionally
@@ -77,6 +78,7 @@ class CloudSyncManager(context: Context) {
 
     suspend fun signOut(): CloudOperationResult = try {
         transition { _ ->
+            runCatching { V386EncryptedDriveScheduler.cancel(app) }
             runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
             val current = local.loadSession()
             if (current != null) runCatching { api.logout(current.accessToken) }
