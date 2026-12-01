@@ -26,12 +26,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.framebynavin.app.cloud.CloudOperationResult
 import com.framebynavin.app.cloud.CloudSyncActivity
 import com.framebynavin.app.cloud.CloudSyncManager
+import com.framebynavin.app.cloud.CreatorCloudSyncManager
+import java.text.DateFormat
+import java.util.Date
 import com.framebynavin.app.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -64,6 +69,8 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val manager = remember(context) { CloudSyncManager(context.applicationContext) }
     var session by remember { mutableStateOf(manager.localState().session) }
+    val cloud = remember(context) { CreatorCloudSyncManager(context.applicationContext) }
+    var cloudStatus by remember { mutableStateOf(cloud.status()) }
     var signingOut by remember { mutableStateOf(false) }
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -81,6 +88,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     message = null
                 }
                 session = refreshed
+                cloudStatus = cloud.status()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -116,10 +124,27 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
 
             V269PrivacyCard("Connected account & cloud") {
                 Text(
-                    session?.email?.let { "Connected: $it" } ?: "No Creator cloud account is connected.",
+                    session?.let { "Saved account: ${it.email}" } ?: "No Creator cloud account is connected.",
                     color = ProjectorIvory, fontSize = 12.sp,
                 )
                 Text(V269DataPrivacyPolicy.CLOUD_SCOPE, color = MutedText, fontSize = 12.sp, lineHeight = 18.sp)
+                if (session != null && cloudStatus.signedIn && cloudStatus.email == session?.email) {
+                    val statusText = when {
+                        cloudStatus.needsResolution -> "Creator sync needs your review."
+                        !cloudStatus.lastError.isNullOrBlank() -> "Creator sync needs attention."
+                        cloudStatus.lastSuccessMillis > 0L -> "Last recorded Creator sync: " +
+                            DateFormat.getDateTimeInstance().format(Date(cloudStatus.lastSuccessMillis))
+                        else -> "No confirmed Creator sync recorded on this phone."
+                    }
+                    Text(statusText, color = ProjectorIvory, fontSize = 12.sp,
+                        modifier = Modifier.testTag("v269-creator-sync-status"))
+                }
+                Text("This is local account status, not verification of a complete backup.", color = MutedText, fontSize = 12.sp)
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(context, CloudSyncActivity::class.java)) },
+                    enabled = !signingOut,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v269-open-cloud"),
+                ) { Text("Open existing backup & sync") }
                 if (session != null) {
                     Spacer(Modifier.height(6.dp))
                     TextButton(
@@ -140,7 +165,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
                 V269UnavailableAction("Create encrypted backup", "Not available yet", "v269-backup-unavailable")
-                V269UnavailableAction("Scheduled Google Drive backup", "Not connected or enabled", "v269-drive-unavailable")
+                V269UnavailableAction("Scheduled Google Drive backup", "Scheduling is not available yet. Existing manual Drive controls are separate.", "v269-drive-unavailable")
             }
 
             V269PrivacyCard("Restore your data") {
@@ -164,6 +189,11 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     "For a device-only reset, use Settings > Advanced > Start fresh on this phone. This does not delete cloud data or your Backlot account.",
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(context, FreshStartActivity::class.java)) },
+                    enabled = !signingOut,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v269-open-device-reset"),
+                ) { Text("Review device-only reset") }
                 V269UnavailableAction("Selective data deletion from this page", "Not available yet", "v269-selective-delete-unavailable")
             }
 
@@ -211,6 +241,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                                 is CloudOperationResult.Skipped -> result.message
                             }
                             session = manager.localState().session
+                            cloudStatus = cloud.status()
                             showSignOutConfirmation = false
                             signingOut = false
                         }
@@ -235,7 +266,7 @@ private fun V269PrivacyCard(title: String, content: @Composable ColumnScope.() -
         border = BorderStroke(1.dp, CinemaLine),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(title, color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
             content()
         }
     }
@@ -245,7 +276,7 @@ private fun V269PrivacyCard(title: String, content: @Composable ColumnScope.() -
 @Composable
 private fun V269UnavailableAction(title: String, status: String, tag: String) {
     Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        TextButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+        TextButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(title)
         }
         Text(status, color = MutedText, fontSize = 11.sp, lineHeight = 16.sp)
