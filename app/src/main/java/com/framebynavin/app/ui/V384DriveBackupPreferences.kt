@@ -30,10 +30,10 @@ internal fun V384DriveBackupPreferences(accountUserId: String?, enabled: Boolean
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current
     var refresh by remember { mutableIntStateOf(0) }
-    var identity by remember(accountUserId, refresh) { mutableStateOf<V384DriveBackupState.Identity?>(null) }
-    var snapshot by remember(accountUserId, refresh) { mutableStateOf<V384DriveBackupState.Snapshot?>(null) }
-    var busy by remember(accountUserId, refresh) { mutableStateOf(false) }
-    var message by remember(accountUserId, refresh) { mutableStateOf<String?>(null) }
+    var identity by remember(accountUserId) { mutableStateOf<V384DriveBackupState.Identity?>(null) }
+    var snapshot by remember(accountUserId) { mutableStateOf<V384DriveBackupState.Snapshot?>(null) }
+    var busy by remember(accountUserId) { mutableStateOf(false) }
+    var message by remember(accountUserId) { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -55,6 +55,8 @@ internal fun V384DriveBackupPreferences(accountUserId: String?, enabled: Boolean
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            identity = null
+            snapshot = null
             message = "Backup preferences could not be read for this account."
         }
     }
