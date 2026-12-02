@@ -46,4 +46,34 @@ class V390ReviewedCreatorDeletionDeviceTest {
         assertTrue(reopened.pendingReviewedProjectDeletionIds().isEmpty())
         assertEquals(listOf(keep.id), reopened.load().map { it.id })
     }
+
+    @Test fun centralSelectionRequiresConfirmationAndCurrentGeneration() = runBlocking {
+        HardeningTestEnvironment.requireCiEmulator()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        val store = TaskStore(app)
+        check(store.load().isEmpty() && store.pendingReviewedProjectDeletionIds().isEmpty())
+        val selected = CreatorTask(
+            id = "v391-ci-selected", title = "Selected synthetic project",
+            platform = "YouTube", contentType = "Long-form", dueLabel = "Tomorrow",
+        )
+        val keep = selected.copy(id = "v391-ci-keep", title = "Keep synthetic project")
+        store.mutate { listOf(selected, keep) }
+        val service = V391ReviewedCreatorDeletion(app)
+        val snapshot = service.selection()
+        assertEquals(setOf(selected.id, keep.id), snapshot.projects.map { it.id }.toSet())
+        val reviewed = snapshot.copy(projects = snapshot.projects.filter { it.id == selected.id })
+        assertTrue(runCatching { service.deleteReviewed(reviewed, false) }.isFailure)
+        assertTrue(runCatching {
+            service.deleteReviewed(reviewed.copy(generation = reviewed.generation + 1L), true)
+        }.isFailure)
+        assertEquals(2, store.load().size)
+        assertEquals(0, service.pendingCount())
+        val receipt = service.deleteReviewed(reviewed, true)
+        assertEquals(1, receipt.removedCount)
+        assertFalse(receipt.cleanupPending)
+        assertEquals(listOf(keep.id), store.load().map { it.id })
+        assertEquals(0, service.pendingCount())
+        assertTrue(runCatching { service.deleteReviewed(reviewed, true) }.isFailure)
+    }
+
 }
