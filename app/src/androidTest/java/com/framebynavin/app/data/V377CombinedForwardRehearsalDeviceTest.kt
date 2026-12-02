@@ -176,6 +176,8 @@ class V377CombinedForwardRehearsalDeviceTest {
                     out.write(android.os.Process.myPid().toString().toByteArray(Charsets.UTF_8))
                     out.fd.sync()
                 }
+                android.util.Log.i("BacklotCiInterruption",
+                    "READY_CREATOR_WRITTEN_PID=" + android.os.Process.myPid())
                 kotlinx.coroutines.delay(180_000L)
                 error("CI must force-stop the live process before Personal restoration")
             }
