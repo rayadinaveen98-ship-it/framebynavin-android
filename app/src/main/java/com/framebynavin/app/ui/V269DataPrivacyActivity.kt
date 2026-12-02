@@ -214,7 +214,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v269-open-device-reset"),
                 ) { Text("Review device-only reset") }
                 V388PersonalDeletionAction(enabled = !signingOut && !recoveryBlocked)
-                V269UnavailableAction("Selective Creator project deletion", "Centralized project removal requires dependency review. Existing project controls are unchanged.", "v269-selective-delete-unavailable")
+                V391CreatorDeletionAction(enabled = !signingOut && !recoveryBlocked)
             }
 
             V269PrivacyCard("Delete Backlot account") {
