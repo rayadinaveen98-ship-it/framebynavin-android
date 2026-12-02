@@ -82,7 +82,7 @@ class FreshStartActivity : ComponentActivity() {
                             singleLine = true,
                         )
                         if (recoveryBlocked) {
-                            Text("Reset blocked: unfinished combined recovery evidence exists. Keep your local data and recovery files intact.", color = RecRed, modifier = Modifier.testTag("fresh-start-recovery-blocked"))
+                            Text("Reset blocked: unfinished restore recovery evidence exists. Keep your local data and recovery files intact.", color = RecRed, modifier = Modifier.testTag("fresh-start-recovery-blocked"))
                         }
                         val enabled = !recoveryBlocked && FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)
                         Button(
