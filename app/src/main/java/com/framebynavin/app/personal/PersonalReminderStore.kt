@@ -208,7 +208,12 @@ internal class PersonalReminderStore(context: Context) {
                     // Even if the PRIMARY already matched the original (a
                     // crash after store replacement), a stale last-good
                     // target must never bring back imported reminders/Done.
-                    prefs[lastGoodKey] = PersonalReminderCodec.encode(updated)
+                    // Keep primary and recovery pairs coherent even when
+                    // a previously absent empty domain has not changed.
+                    val originalBaseline = PersonalReminderCodec.encode(updated)
+                    prefs[mainKey] = originalBaseline
+                    prefs[lastGoodKey] = originalBaseline
+                    prefs[completionKey] = nextHistoryRaw
                     prefs[completionLastGoodKey] = nextHistoryRaw
                 }
                 committed = updated
