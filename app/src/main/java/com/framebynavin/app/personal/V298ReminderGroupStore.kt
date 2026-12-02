@@ -85,6 +85,9 @@ internal class V298ReminderGroupStore(context: Context) {
             if (!preservePreviousForRecovery) {
                 // The stored original must also be the recovery copy after
                 // an idempotent owner inverse; never retain imported target.
+                // Even an unchanged empty collection must materialize both
+                // revisions together. Never create an orphan recovery copy.
+                prefs[primary] = serialized
                 prefs[lastGood] = serialized
             }
             result = updated
