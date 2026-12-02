@@ -19,20 +19,30 @@ class CloudLocalStore(context: Context) {
     fun loadSession(): CloudSession? = synchronized(lock) {
         val encrypted = prefs.getString(KEY_SESSION, null) ?: return@synchronized null
         runCatching {
-            val o = JSONObject(decrypt(encrypted))
-            CloudSession(
-                userId = o.getString("userId"),
-                email = o.optString("email"),
-                displayName = o.optString("displayName"),
-                avatarUrl = o.optString("avatarUrl"),
-                accessToken = o.getString("accessToken"),
-                refreshToken = o.getString("refreshToken"),
-                expiresAtMillis = o.optLong("expiresAtMillis"),
-            )
+            decodeSession(decrypt(encrypted))
         }.getOrElse {
             if (prefs.getString(KEY_SESSION, null) == encrypted) prefs.edit().remove(KEY_SESSION).commit()
             null
         }
+    }
+
+    /** Recovery inspection must not remove a damaged session or create a Keystore key. */
+    internal fun readSessionForUnifiedSnapshot(): CloudSession? = synchronized(lock) {
+        val encrypted = prefs.getString(KEY_SESSION, null) ?: return@synchronized null
+        decodeSession(decrypt(encrypted, existingKeyOnly = true))
+    }
+
+    private fun decodeSession(raw: String): CloudSession {
+        val o = JSONObject(raw)
+        return CloudSession(
+            userId = o.getString("userId"),
+            email = o.optString("email"),
+            displayName = o.optString("displayName"),
+            avatarUrl = o.optString("avatarUrl"),
+            accessToken = o.getString("accessToken"),
+            refreshToken = o.getString("refreshToken"),
+            expiresAtMillis = o.optLong("expiresAtMillis"),
+        )
     }
 
     fun saveSession(session: CloudSession) = synchronized(lock) {
@@ -107,13 +117,19 @@ class CloudLocalStore(context: Context) {
         return Base64.encodeToString(blob, Base64.NO_WRAP)
     }
 
-    private fun decrypt(value: String): String {
+    private fun decrypt(value: String, existingKeyOnly: Boolean = false): String {
         val blob = Base64.decode(value, Base64.NO_WRAP)
         require(blob.size > IV_BYTES)
         val iv = blob.copyOfRange(0, IV_BYTES)
         val encrypted = blob.copyOfRange(IV_BYTES, blob.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        val key = if (existingKeyOnly) {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            requireNotNull(store.getKey(KEY_ALIAS, null) as? SecretKey) {
+                "Cached identity cannot be authenticated for recovery inspection"
+            }
+        } else getOrCreateKey()
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         return String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
     }
 
