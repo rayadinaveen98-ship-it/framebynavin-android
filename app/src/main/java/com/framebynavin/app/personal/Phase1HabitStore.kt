@@ -228,6 +228,9 @@ internal class Phase1HabitStore(context: Context) {
                 if (!preservePreviousForRecovery) {
                 // The stored original must also be the recovery copy after
                 // an idempotent owner inverse; never retain imported target.
+                // Even an unchanged empty collection must materialize both
+                // revisions together. Never create an orphan recovery copy.
+                prefs[primary] = encoded
                 prefs[lastGood] = encoded
             }
             result = updated
