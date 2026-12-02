@@ -62,6 +62,10 @@ class ScriptStudioStore(private val context: Context) {
         expectedGeneration: Long,
         draft: CreatorScriptStudio,
     ): CreatorScriptStudio = CreatorDataGate.transaction {
+        // Check the canonical project, not the old migration-only sidecar.
+        check(TaskStore(context).tasksFlow.first().any { it.id == projectId && it.archivedAtMillis >= 0L }) {
+            "This project was removed. Reopen your current projects."
+        }
         scriptStudioMutex.withLock {
             CreatorDataGate.checkGeneration(context, expectedGeneration)
             val prefs = context.scriptStudioDataStore.data.first()
@@ -96,16 +100,23 @@ class ScriptStudioStore(private val context: Context) {
     suspend fun deleteForProjects(projectIds: Set<String>) = CreatorDataGate.transaction {
         scriptStudioMutex.withLock {
             if (projectIds.isEmpty()) return@withLock
-            val prefs = context.scriptStudioDataStore.data.first()
-            val raw = prefs[primaryKey] ?: return@withLock
-            val all = decodeAll(raw).toMutableMap()
-            val changed = projectIds.fold(false) { removed, id -> (all.remove(id) != null) || removed }
-            if (!changed) return@withLock
-            val encoded = encodeAll(all)
             context.scriptStudioDataStore.edit { mutable ->
-                decodeAll(raw)
-                mutable[backupKey] = raw
-                mutable[primaryKey] = encoded
+                val raw = mutable[primaryKey]
+                check(raw != null || mutable[backupKey] == null) {
+                    "Script primary missing; preserve existing recovery evidence"
+                }
+                fun redact(value: String): String {
+                    // Keep unrelated records as originally encoded.
+                    decodeAll(value)
+                    val json = JSONObject(value)
+                    var changed = false
+                    projectIds.forEach { id ->
+                        if (json.has(id)) { json.remove(id); changed = true }
+                    }
+                    return if (changed) json.toString() else value
+                }
+                raw?.let { mutable[primaryKey] = redact(it) }
+                mutable[backupKey]?.let { mutable[backupKey] = redact(it) }
             }
         }
     }
