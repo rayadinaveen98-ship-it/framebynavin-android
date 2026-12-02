@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p output/g2/runtime
+trap 'adb logcat -d > output/g2/runtime/logcat.txt 2>&1 || true' EXIT
+test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = "1"
+hw="$(adb shell getprop ro.hardware | tr -d '\r')"
+[[ "$hw" == ranchu || "$hw" == goldfish ]]
+adb shell cmd connectivity airplane-mode enable
+adb shell svc wifi disable
+adb shell svc data disable
+adb install output/g2/apks/app.apk
+adb install output/g2/apks/test.apk
+pkg=com.framebynavin.app.lab
+runner="$pkg.test/androidx.test.runner.AndroidJUnitRunner"
+cls=com.framebynavin.app.data.V377CombinedForwardRehearsalDeviceTest
+adb shell pm clear "$pkg" | grep -Fq Success
+adb shell pm list instrumentation | tee output/g2/runtime/instrumentation.txt
+grep -Fq "$runner (target=$pkg)" output/g2/runtime/instrumentation.txt
+adb logcat -c
+(
+  set +e
+  timeout 5m adb shell am instrument -w -r -e hardeningTestEnvironment ci-emulator \
+    -e ciInterruptAfterCreator true \
+    -e class "$cls#authenticatedCreatorReplacementAndPersonalAdditionsReachVerifiedOutcome" "$runner"
+  echo "FIRST_INSTRUMENTATION_EXIT=$?"
+) > output/g2/runtime/before-kill.txt 2>&1 &
+first_job=$!
+pid=""
+for i in {1..90}; do
+  adb logcat -d -v brief -s BacklotCiInterruption:I '*:S' > output/g2/runtime/checkpoint-marker.txt
+  pid="$(sed -n 's/.*READY_CREATOR_WRITTEN_PID=\([0-9][0-9]*\).*/\1/p' output/g2/runtime/checkpoint-marker.txt | tail -n 1)"
+  if [[ -n "$pid" ]]; then break; fi
+  kill -0 "$first_job" 2>/dev/null || { cat output/g2/runtime/before-kill.txt; exit 1; }
+  sleep 2
+done
+[[ "$pid" =~ ^[0-9]+$ ]]
+adb shell pidof "$pkg" | tr -d '\r' | tee output/g2/runtime/pid-before.txt
+grep -Eq "(^| )$pid( |$)" output/g2/runtime/pid-before.txt
+kill -0 "$first_job"
+echo "FORCE_STOP_AT_CREATOR_WRITTEN_PID=$pid" | tee output/g2/runtime/interruption.txt
+adb shell am force-stop "$pkg"
+for i in {1..20}; do
+  active="$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)"
+  if [[ " $active " != *" $pid "* ]]; then break; fi
+  sleep 1
+done
+[[ " $active " != *" $pid "* ]]
+echo "ORIGINAL_PROCESS_TERMINATED=$pid" | tee -a output/g2/runtime/interruption.txt
+wait "$first_job"
+cat output/g2/runtime/before-kill.txt
+! grep -Eq '^OK \(1 test\)' output/g2/runtime/before-kill.txt
+# NO pm clear, uninstall, test fixture reset, or APK reinstall after force-stop.
+timeout 25m adb shell am instrument -w -r -e hardeningTestEnvironment ci-emulator \
+  -e class "$cls#resumeAfterExternallyForcedProcessDeath" "$runner" | tee output/g2/runtime/after-restart.txt
+grep -Eq '^OK \(1 test\)' output/g2/runtime/after-restart.txt
+! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' output/g2/runtime/after-restart.txt
+echo 'PASS: external process stop at CREATOR_WRITTEN, new process authenticated resume, same transaction and both data fingerprints' | tee output/g2/runtime/result.txt
