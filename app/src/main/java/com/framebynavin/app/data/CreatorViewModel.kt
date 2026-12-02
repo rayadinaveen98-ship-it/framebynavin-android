@@ -1273,7 +1273,7 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
                     "A selected project changed before deletion. Review the latest saved data."
                 }
             }
-            val committed = store.applyDelta(base, desired, epoch)
+            val committed = store.applyDelta(base, desired, epoch, reviewedProjectDeletion)
             val before = base.associateBy { it.id }
             val after = committed.associateBy { it.id }
             (before.keys + after.keys).forEach { id ->
@@ -1288,23 +1288,7 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             if (reviewedProjectDeletion.isNotEmpty()) {
-                val removedIds = reviewedProjectDeletion.mapTo(mutableSetOf()) { it.id }
-                check(removedIds.all { id ->
-                    committed.none { it.id == id && it.archivedAtMillis >= 0L }
-                }) { "Project removal could not be confirmed. Reload before retrying." }
-                val now = System.currentTimeMillis()
-                // Keep original ideas (including trashed ideas) and their recordings;
-                // unlink only references to the confirmed removed projects.
-                ideaStore.mutate { current ->
-                    current.map { idea ->
-                        if (idea.projectTaskId in removedIds)
-                            idea.copy(projectTaskId = "", updatedAtMillis = now)
-                        else idea
-                    }
-                }
-                postPublishStore.deleteForProjects(removedIds)
-                ScriptStudioStore(getApplication<Application>()).deleteForProjects(removedIds)
-                ideaReminderScheduler.reconcile()
+                V390CreatorProjectDeletionCleanup(getApplication<Application>()).reconcile()
             }
             committed
             }
