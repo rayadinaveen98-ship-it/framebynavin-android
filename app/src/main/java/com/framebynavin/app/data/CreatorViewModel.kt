@@ -756,7 +756,7 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
      * the same occurrence after the creator deliberately deletes it.
      */
     fun deleteTasks(ids: Set<String>) {
-        if (ids.isEmpty() || !tasksLoaded || writeError != null) return
+        if (ids.isEmpty() || ids.size > 500 || !tasksLoaded || writeError != null) return
         if (V382RecoveryEvidenceGuard.blocksNewOperations(getApplication<Application>())) {
             // Do not invalidate earlier queued saves just because a new delete was refused.
             if (pendingWrites == 0) writeError = "Resolve pending recovery before deleting projects."
@@ -767,28 +767,9 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
             if (pendingWrites == 0) writeError = "A selected project is missing or already removed. Reload before deleting."
             return
         }
-        val hardDelete = mutableSetOf<String>()
-        tasks.indices.forEach { index ->
-            val task = tasks[index]
-            if (task.id !in ids) return@forEach
-            if (task.origin == CreatorTaskOrigin.WEEKLY && task.scheduleOccurrenceKey.isNotBlank()) {
-                tasks[index] = task.copy(
-                    status = TaskStatus.SKIPPED,
-                    reminderEnabled = false,
-                    reminderAtMillis = 0L,
-                    smartEscalationEnabled = false,
-                    voiceEnabled = false,
-                    reminderMode = ReminderMode.NONE,
-                    workingUntilMillis = 0L,
-                    autoStageReminder = false,
-                    archivedAtMillis = -1L,
-                    workspace = CreatorContentWorkspace(),
-                )
-            } else {
-                hardDelete += task.id
-            }
-        }
-        if (hardDelete.isNotEmpty()) tasks.removeAll { it.id in hardDelete }
+        val remaining = V391ReviewedCreatorDeletionPolicy.desired(tasks.toList(), ids)
+        tasks.clear()
+        tasks.addAll(remaining)
         // Sidecar cleanup belongs to the same guarded queue item, AFTER the
         // canonical task removal. It must never run for a rejected task save.
         persist(reviewedProjectDeletion = reviewed)
