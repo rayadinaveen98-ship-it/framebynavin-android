@@ -79,10 +79,14 @@ internal class PersonalReminderStore(context: Context) {
      */
     suspend fun deleteManyReviewed(
         tickets: Collection<PersonalDeletionTicket>,
-    ): List<PersonalReminder> {
+    ): List<PersonalReminder> = StabilizationPersonalMutationGate.withOwnerMutation(app) {
         val selected = tickets.toList()
-        return mutate(
-            deletionCleanupIds = selected.map { it.id }.toSet(),
+        val ids = selected.map { it.id }.toSet()
+        // Validate the reviewed batch before inspecting dependent records.
+        PersonalBulkDeletePolicy.deleteReviewed(load(), selected)
+        V389PersonalDeletionReferences(app).requireNoDependentJournalEntries(ids)
+        mutate(
+            deletionCleanupIds = ids,
             redactDeletedRecoveryCopies = true,
         ) { current ->
             PersonalBulkDeletePolicy.deleteReviewed(current, selected)
