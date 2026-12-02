@@ -36,6 +36,21 @@ class V377CombinedForwardRehearsalDeviceTest {
         check(sourceDir.mkdir())
         val pass = "ci-combined-forward-only-2026".toCharArray()
         try {
+            // Synthetic malformed cached identity must fail closed, not clear credentials.
+            val cloudPrefs = app.getSharedPreferences("creator_cloud_v13", android.content.Context.MODE_PRIVATE)
+            check(!cloudPrefs.contains("session"))
+            check(cloudPrefs.edit().putString("session", "ci-malformed-session").commit())
+            try {
+                assertTrue(runCatching {
+                    com.framebynavin.app.cloud.CloudLocalStore(app).readSessionForUnifiedSnapshot()
+                }.isFailure)
+                assertEquals("ci-malformed-session", cloudPrefs.getString("session", null))
+            } finally {
+                check(cloudPrefs.edit().remove("session").commit())
+            }
+            val readOnlySettings = CreatorOsSettingsStore(app, initializeLegacyState = false)
+                .exportJsonForUnifiedReadOnlyBaseline()
+            assertEquals(CreatorOsSettingsStore(app).exportJson(), readOnlySettings)
             val weekly = WeeklyScheduleStore(app)
             val emptyWeekly = weekly.exportJsonForUnifiedReadOnlyBaseline()
             assertEquals(emptyWeekly, weekly.exportJson())
