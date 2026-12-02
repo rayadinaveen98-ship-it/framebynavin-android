@@ -77,6 +77,30 @@ class WeeklyScheduleStore(private val context: Context) {
 
     suspend fun exportJson(): String = encode(loadOrSeed())
 
+    /**
+     * For authenticated unified recovery inspection, where Creator writers
+     * are frozen. Match normal export's logical schedule without seeding,
+     * migrating, restoring a recovery revision or acquiring a writer permit.
+     * A damaged primary is NOT silently replaced by a previous revision.
+     * Caller holds the Creator owner gate.
+     */
+    internal suspend fun exportJsonForUnifiedReadOnlyBaseline(): String {
+        val prefs = context.weeklyScheduleDataStore.data.first()
+        val raw = prefs[slotsKey]
+        if (raw == null) {
+            check(prefs[backupKey] == null) {
+                "Weekly schedule primary is missing while a recovery revision exists"
+            }
+            return encode(WeeklyScheduleEngine.defaultSlots())
+        }
+        val decoded = decode(raw)
+        val migrated = decoded.map(WeeklyScheduleEngine::migratePresetSlot)
+        val resolved = if (WeeklyScheduleEngine.isUntouchedFrameByNavinStarterSchedule(migrated))
+            emptyList() else migrated
+        return encode(resolved)
+    }
+
+
     suspend fun importJson(raw: String): List<WeeklyScheduleSlot> {
         val decoded = decode(raw)
         save(decoded)
