@@ -73,7 +73,7 @@ class CreatorBackupManager(private val context: Context) {
     private val taskStore = TaskStore(appContext)
     private val ideaStore = IdeaVaultStore(appContext)
     private val weeklyStore = WeeklyScheduleStore(appContext)
-    private val settingsStore = CreatorOsSettingsStore(appContext)
+    private val settingsStore by lazy { CreatorOsSettingsStore(appContext) }
     private val smartConfigStore = SmartEscalationConfigStore(appContext)
     private val postPublishStore = CreatorPostPublishStore(appContext)
     private val rewardStore = CreatorRewardStore(appContext)
@@ -645,7 +645,10 @@ class CreatorBackupManager(private val context: Context) {
         weeklyJson = if (readOnlyUnifiedFingerprint)
             weeklyStore.exportJsonForUnifiedReadOnlyBaseline()
         else weeklyStore.exportJson(),
-        settingsJson = settingsStore.exportJson(),
+        settingsJson = if (readOnlyUnifiedFingerprint)
+            CreatorOsSettingsStore(appContext, initializeLegacyState = false)
+                .exportJsonForUnifiedReadOnlyBaseline()
+        else settingsStore.exportJson(),
         smartConfigJson = smartConfigStore.exportJson(),
         postPublishJson = postPublishStore.exportJson(),
         rewardsJson = rewardStore.exportJson(),
