@@ -153,6 +153,11 @@ internal class PersonalReminderStore(context: Context) {
                     else -> readChecked(currentRaw)
                 }
                 val updated = change(previous)
+                val pending = parseDeletionCleanup(prefs[pendingDeleteCleanupKey])
+                val newIds = updated.map { it.id }.toSet() - previous.map { it.id }.toSet()
+                check(newIds.none { it in pending }) {
+                    "Finish pending reminder deletion cleanup before reusing an ID"
+                }
                 if (deletionCleanupIds.isNotEmpty()) {
                     val actuallyRemoved = previous.map { it.id }.toSet() -
                         updated.map { it.id }.toSet()
@@ -217,6 +222,9 @@ internal class PersonalReminderStore(context: Context) {
 
     suspend fun exportPersonalJson(): String = personalReminderMutationMutex.withLock {
         val prefs = data.data.first()
+        check(parseDeletionCleanup(prefs[pendingDeleteCleanupKey]).isEmpty()) {
+            "Finish pending reminder deletion cleanup before backup or restore review"
+        }
         val records = when (val raw = prefs[mainKey]) {
             null -> {
                 check(prefs[lastGoodKey] == null) {
