@@ -167,6 +167,18 @@ class V377CombinedForwardRehearsalDeviceTest {
             assertEquals(1, creator.restoredCreatorProjects)
             assertFalse(creator.combinedRestoreComplete)
             assertEquals(V344UnifiedRestoreStep.CREATOR_WRITTEN, journal.requireCheckpointReadOnly().step)
+            if (InstrumentationRegistry.getArguments().getString("ciInterruptAfterCreator") == "true") {
+                // Deliberately remain alive at the REAL durable inter-domain checkpoint.
+                // Only the offline CI shell may force-stop this disposable process.
+                val marker = File(app.cacheDir, "ci-combined-interruption-ready")
+                check(!marker.exists())
+                marker.outputStream().use { out ->
+                    out.write(android.os.Process.myPid().toString().toByteArray(Charsets.UTF_8))
+                    out.fd.sync()
+                }
+                kotlinx.coroutines.delay(180_000L)
+                error("CI must force-stop the live process before Personal restoration")
+            }
             val personal = V358UnifiedPersonalForwardStage(app).executeInternalOnly(pass, true, true)
             assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, personal.checkpointReached)
             assertTrue(personal.personalJournalArchived)
@@ -258,6 +270,56 @@ class V377CombinedForwardRehearsalDeviceTest {
             pass.fill('\u0000')
             // Only the synthetic input files; NEVER delete retained recovery evidence.
             sourceDir.deleteRecursively()
+        }
+    }
+
+    /** Separate instrumentation invocation, no pm clear: real process death at CREATOR_WRITTEN. */
+    @Test fun resumeAfterExternallyForcedProcessDeath() = runBlocking {
+        HardeningTestEnvironment.requireCiEmulator()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        CreatorDataGate.installUnifiedRecoveryFence(app)
+        val marker = File(app.cacheDir, "ci-combined-interruption-ready")
+        check(marker.isFile)
+        val previousPid = marker.readText().trim().toInt()
+        check(previousPid > 0 && previousPid != android.os.Process.myPid()) {
+            "Fresh process required; cannot certify an in-process simulation"
+        }
+        val pass = "ci-combined-forward-only-2026".toCharArray()
+        try {
+            val journal = V344UnifiedRestoreJournal(app)
+            val cp = journal.requireCheckpointReadOnly()
+            assertEquals(V344UnifiedRestoreStep.CREATOR_WRITTEN, cp.step)
+            assertTrue(V382RecoveryEvidenceGuard.blocksNewOperations(app))
+            val tasks = TaskStore(app)
+            val reminders = PersonalReminderStore(app)
+            assertTrue(runCatching { tasks.mutate { emptyList() } }.isFailure)
+            assertTrue(runCatching { reminders.create(PersonalReminder(
+                id = "ci-interruption-forbidden", title = "Must not write",
+                startDate = LocalDate.of(2027, 1, 1), time = LocalTime.of(10, 0),
+            )) }.isFailure)
+            // Authenticate retained sources in the NEW process before proceeding.
+            V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
+            val restored = V358UnifiedPersonalForwardStage(app).executeInternalOnly(pass, true, true)
+            assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, restored.checkpointReached)
+            assertTrue(restored.personalJournalArchived)
+            val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
+            V347OwnerRecoveryDecisionJournal(app).recordChoice(
+                proof, V347OwnerRecoveryChoice.REQUEST_FORWARD_TARGET, true,
+            )
+            val verified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
+            assertEquals(V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED, verified.outcome)
+            assertEquals(verified.expectedCreatorRecordSha256, verified.liveCreatorRecordSha256)
+            assertEquals(verified.expectedPersonalSha256, verified.livePersonalSha256)
+            assertTrue(verified.archivedNativePersonalVerified)
+            assertEquals(1, verified.selectedPhotoCount)
+            val after = journal.requireCheckpointReadOnly()
+            assertEquals(cp.transactionId, after.transactionId)
+            assertEquals(cp.sourceSha256, after.sourceSha256)
+            assertEquals(cp.escrowSha256, after.escrowSha256)
+            assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, after.step)
+            assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+        } finally {
+            pass.fill('\u0000')
         }
     }
 }
