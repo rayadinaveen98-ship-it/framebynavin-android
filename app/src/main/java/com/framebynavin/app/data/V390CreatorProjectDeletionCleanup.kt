@@ -27,13 +27,7 @@ internal class V390CreatorProjectDeletionCleanup(context: Context) {
         check(store.tasksFlow.first().none { it.id in pending && it.archivedAtMillis >= 0L }) {
             "A project deletion ID is live again; owner review is required"
         }
-        IdeaVaultStore(app).mutate { ideas ->
-            ideas.map { idea ->
-                if (idea.projectTaskId in pending) idea.copy(
-                    projectTaskId = "", updatedAtMillis = System.currentTimeMillis(),
-                ) else idea
-            }
-        }
+        IdeaVaultStore(app).unlinkDeletedProjects(pending)
         CreatorPostPublishStore(app).deleteForProjects(pending)
         ScriptStudioStore(app).deleteForProjects(pending)
         for (id in pending) {
