@@ -98,7 +98,7 @@ class V377CombinedForwardRehearsalDeviceTest {
                         personal = PersonalCompletionBackupCodec.encode(listOf(incomingReminder), emptyList()),
                         challenges = V297ChallengeCodec.encode(emptyList()),
                         groups = V298ReminderGroupCodec.encode(listOf(group)),
-                        spaces = V289SpacesMetadataCodec.encode(V289SpaceState(listOf(space), listOf(link))),
+                        spaces = V289SpacesMetadataCodec.encode(V289SpaceState(listOf(space), listOf(link), emptyList())),
                         singleActivityChallenges = Phase1HabitCodec.encode(listOf(incomingHabit)),
                     ),
                     listOf(V300PhotoSource(photo, jpeg.size.toLong()) { ByteArrayInputStream(jpeg) }),
