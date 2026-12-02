@@ -185,6 +185,50 @@ class V377CombinedForwardRehearsalDeviceTest {
             assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, personal.checkpointReached)
             assertTrue(personal.personalJournalArchived)
             assertFalse(personal.combinedRestoreComplete)
+            if (InstrumentationRegistry.getArguments().getString("ciReverseAfterPersonal") == "true") {
+                val originalCheckpoint = journal.requireCheckpointReadOnly()
+                val recoveryProof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
+                V347OwnerRecoveryDecisionJournal(app).recordChoice(
+                    recoveryProof, V347OwnerRecoveryChoice.REQUEST_REVERSE_ORIGINAL, true,
+                )
+                val reversePersonal = V375UnifiedPersonalOriginalRollbackExecutor(app)
+                val reverseCreator = V368UnifiedCreatorNativeReverseStage(app)
+                // Creator must not reverse while imported Personal records are still installed.
+                assertTrue(runCatching {
+                    reverseCreator.restoreBothOriginalFromCommittedCreatorInternalOnly(true, pass)
+                }.isFailure)
+                assertTrue(runCatching {
+                    reversePersonal.restorePersonalOriginalInternalOnly(false, pass)
+                }.isFailure)
+                val inverse = reversePersonal.restorePersonalOriginalInternalOnly(true, pass)
+                assertEquals(originalCheckpoint.transactionId, inverse.transactionId)
+                assertEquals(Phase1V2ReverseStep.ORIGINAL_RECORDS_VERIFIED, inverse.reverseStage)
+                assertEquals(1, inverse.reversedReminderCount)
+                assertEquals(1, inverse.reversedHabitCount)
+                assertEquals(1, inverse.reversedSpaceCount)
+                assertEquals(1, inverse.importedPhotoRowsRemoved)
+                assertTrue(inverse.importedJpegFilesPreserved)
+                assertFalse(inverse.mayReleaseH4OrEscrow)
+                val creatorInverse = reverseCreator
+                    .restoreBothOriginalFromCommittedCreatorInternalOnly(true, pass)
+                assertEquals(originalCheckpoint.transactionId, creatorInverse.transactionId)
+                assertEquals(originalCheckpoint.creatorOriginalSha256, creatorInverse.originalCreatorFingerprint)
+                assertEquals(originalCheckpoint.personalOriginalSha256, creatorInverse.originalPersonalFingerprint)
+                assertTrue(creatorInverse.bothOriginalsVerified)
+                assertFalse(creatorInverse.mayReleaseH4OrEscrow)
+                val originalVerified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
+                assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, originalVerified.outcome)
+                assertEquals(originalVerified.expectedCreatorRecordSha256, originalVerified.liveCreatorRecordSha256)
+                assertEquals(originalVerified.expectedPersonalSha256, originalVerified.livePersonalSha256)
+                assertEquals(1, originalVerified.preservedImportedJpegFiles)
+                assertArrayEquals(jpeg, File(app.filesDir,
+                    "backlot-personal-space-photos/$spaceId/${photo.fileName}").readBytes())
+                assertEquals(originalCheckpoint, journal.requireCheckpointReadOnly())
+                assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+                assertTrue(V382RecoveryEvidenceGuard.blocksNewOperations(app))
+                assertTrue(runCatching { tasks.mutate { emptyList() } }.isFailure)
+                return@runBlocking
+            }
             val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
             V347OwnerRecoveryDecisionJournal(app).recordChoice(
                 proof, V347OwnerRecoveryChoice.REQUEST_FORWARD_TARGET, true,
