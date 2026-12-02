@@ -53,7 +53,7 @@ internal fun V388PersonalDeletionAction(enabled: Boolean) {
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v388-select-personal"),
     ) { Text("Choose Personal reminders to delete") }
-    Text("Only selected local Personal reminders and their completion history are removed. Sync may propagate changes; saved backups may still contain older records.", color = MutedText, fontSize = 12.sp, lineHeight = 18.sp)
+    Text("Only selected local Personal reminders and their completion history are removed. Group and Space links are cleaned up. Reminders with saved Space journal entries must be retained. Saved backups may still contain older records.", color = MutedText, fontSize = 12.sp, lineHeight = 18.sp)
     message?.let { Text(it, color = MutedGold, fontSize = 12.sp, modifier = Modifier.testTag("v388-result")) }
 
     records?.let { current ->
@@ -100,7 +100,7 @@ internal fun V388PersonalDeletionAction(enabled: Boolean) {
             title = { Text("Delete ${tickets.size} selected reminders?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This removes the selected reminders and their completion history on this phone. Scheduled alerts will be cleaned up. Older exported or cloud copies may retain data. This cannot be undone here.")
+                    Text("This removes the selected reminders and their completion history on this phone, and cleans up their group and Space links and alerts. Spaces, notes and photos are kept. A saved Space journal entry blocks deletion. Older exported or cloud copies may retain data. This cannot be undone here.")
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
                         items(tickets, key = { it.id }) { ticket -> Text(ticket.title, modifier = Modifier.padding(vertical = 4.dp)) }
                     }
@@ -119,7 +119,7 @@ internal fun V388PersonalDeletionAction(enabled: Boolean) {
                             message = "Deleted ${outcome.deletedCount} Personal reminders. " + outcome.cleanupWarning.orEmpty()
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) {
-                            message = "Deletion outcome could not be confirmed. Reopen the list before retrying; do not assume the records are unchanged."
+                            message = "Deletion could not be confirmed. A saved Space journal entry or a changed selection may block deletion. Reopen the list before retrying; do not assume the records are unchanged."
                         } finally { busy = false }
                     }
                 }, modifier = Modifier.testTag("v388-confirm-personal-delete")) { Text("Delete selected", color = RecRed) }
