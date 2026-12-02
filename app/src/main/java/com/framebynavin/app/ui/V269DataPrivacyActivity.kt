@@ -128,7 +128,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
             if (recoveryBlocked) {
                 V269PrivacyCard("Recovery needs attention") {
                     Text(
-                        "Unfinished combined recovery evidence exists. New unified backup, inspection and in-app device reset are blocked to protect the retained data. Do not clear app storage or uninstall while recovery is unresolved.",
+                        "Unfinished restore recovery evidence exists. New unified backup, inspection and in-app device reset are blocked to protect the retained data. Do not clear app storage or uninstall while recovery is unresolved.",
                         color = MutedGold, fontSize = 12.sp, lineHeight = 18.sp,
                         modifier = Modifier.testTag("v382-recovery-blocked"),
                     )
