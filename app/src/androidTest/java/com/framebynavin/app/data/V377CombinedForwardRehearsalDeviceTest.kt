@@ -1,0 +1,162 @@
+package com.framebynavin.app.data
+
+import android.graphics.Bitmap
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.framebynavin.app.personal.*
+import com.framebynavin.app.personal.spaces.*
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Actual combined restore rehearsal on a separately cleared offline CI emulator.
+ * No fabricated checkpoint transitions, no production UI, no release authority.
+ * Leave authenticated evidence intact at PERSONAL_WRITTEN after verified outcome.
+ */
+@RunWith(AndroidJUnit4::class)
+class V377CombinedForwardRehearsalDeviceTest {
+    @Test fun authenticatedCreatorReplacementAndPersonalAdditionsReachVerifiedOutcome() = runBlocking {
+        HardeningTestEnvironment.requireCiEmulator()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        CreatorDataGate.installUnifiedRecoveryFence(app)
+        val tasks = TaskStore(app)
+        val reminders = PersonalReminderStore(app)
+        val habits = Phase1HabitStore(app)
+        check(tasks.load().isEmpty() && reminders.load().isEmpty() && habits.load().isEmpty())
+        check(!V382RecoveryEvidenceGuard.blocksNewOperations(app))
+        val sourceDir = File(app.cacheDir, "ci-combined-forward-fixture")
+        check(sourceDir.mkdir())
+        val pass = "ci-combined-forward-only-2026".toCharArray()
+        try {
+            val incomingProject = CreatorTask(
+                id = "ci-combined-incoming-project", title = "Incoming screenplay",
+                platform = "YouTube", contentType = "Long-form", dueLabel = "Tomorrow",
+            )
+            val originalProject = incomingProject.copy(
+                id = "ci-combined-original-project", title = "Original screenplay")
+            tasks.mutate { listOf(incomingProject) }
+            val creatorFile = File(sourceDir, "creator.fbnbackup")
+            creatorFile.outputStream().buffered().use {
+                PortableCreatorBackupManager(app).writeBackup(it)
+            }
+            // Synthetic CI setup only; simulate selecting a different device's archive.
+            tasks.mutate { listOf(originalProject) }
+            val originalReminder = PersonalReminder(
+                id = "ci-combined-original-reminder", title = "Original reading",
+                startDate = LocalDate.of(2027, 1, 1), time = LocalTime.of(10, 0),
+                createdAtMillis = 100L, updatedAtMillis = 100L,
+            )
+            val incomingReminder = originalReminder.copy(
+                id = "ci-combined-incoming-reminder", title = "Incoming reading")
+            val originalDone = Instant.parse("2026-11-07T04:00:00Z")
+            val incomingDone = Instant.parse("2026-11-08T04:00:00Z")
+            val originalHabit = Phase1HabitChallenge(
+                id = "ci-combined-original-habit", activity = "Read original",
+                startDate = LocalDate.of(2026, 11, 7), zoneId = "Asia/Kolkata",
+            ).confirmToday(originalDone)
+            val incomingHabit = originalHabit.copy(
+                id = "ci-combined-incoming-habit", activity = "Read incoming",
+                confirmations = emptyMap(),
+            ).confirmToday(incomingDone)
+            reminders.create(originalReminder)
+            habits.create(originalHabit)
+            val spaceId = "045ba519-8686-4d74-8d38-98c8b95c0011"
+            val photoId = "045ba519-8686-4d74-8d38-98c8b95c0012"
+            val space = V289PersonalSpace(
+                id = spaceId, title = "Incoming reading", type = V289SpaceType.READING,
+                createdAtMillis = 1700000000000L,
+            )
+            val link = V289SpaceReminderLink(spaceId, incomingReminder.id, 1700000000001L)
+            val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+            val image = ByteArrayOutputStream()
+            try { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, image)) }
+            finally { bitmap.recycle() }
+            val jpeg = image.toByteArray()
+            val photo = V290SpacePhotoEntity(
+                id = photoId, spaceId = spaceId, takenAtMillis = 1700000000002L,
+                addedAtMillis = 1700000000002L, fileName = photoId + ".jpg",
+                sha256Hex = MessageDigest.getInstance("SHA-256").digest(jpeg)
+                    .joinToString("") { "%02x".format(it) },
+                widthPx = 4, heightPx = 4, note = "Synthetic selected private image",
+            )
+            val group = V298ReminderGroup(
+                id = "ci-combined-incoming-group", name = "Incoming group",
+                reminderIds = listOf(incomingReminder.id), createdAtMillis = 100L,
+            )
+            val personalFile = File(sourceDir, "personal-encrypted.zip")
+            personalFile.outputStream().buffered().use {
+                V300EncryptedPersonalArchive.write(
+                    V300PersonalComponents(
+                        personal = PersonalCompletionBackupCodec.encode(listOf(incomingReminder), emptyList()),
+                        challenges = V297ChallengeCodec.encode(emptyList()),
+                        groups = V298ReminderGroupCodec.encode(listOf(group)),
+                        spaces = V289SpacesMetadataCodec.encode(V289SpaceState(listOf(space), listOf(link))),
+                        singleActivityChallenges = Phase1HabitCodec.encode(listOf(incomingHabit)),
+                    ),
+                    listOf(V300PhotoSource(photo, jpeg.size.toLong()) { ByteArrayInputStream(jpeg) }),
+                    pass, it,
+                )
+            }
+            val selected = File(sourceDir, "selected-unified.zip")
+            selected.outputStream().buffered().use {
+                V341UnifiedOwnerArchive.write(creatorFile, personalFile, pass, it)
+            }
+            val prepared = selected.inputStream().buffered().use {
+                V342UnifiedRestorePreparationStore(app).prepare(it, pass, ownerRequested = true)
+            }
+            assertFalse(prepared.canCommitUnifiedRestore)
+            val original = V343UnifiedRecoveryEscrow(app).retainOriginal(true, pass)
+            val reserved = V349UnifiedRestoreReservation(app).reserveOnly(pass, true)
+            val journal = V344UnifiedRestoreJournal(app)
+            assertEquals(V344UnifiedRestoreStep.PREPARED_NO_WRITES, reserved.step)
+            assertFalse(reserved.liveCreatorWrites)
+            assertFalse(reserved.livePersonalWrites)
+            assertTrue(runCatching { tasks.mutate { emptyList() } }.isFailure)
+            assertTrue(runCatching { reminders.create(incomingReminder) }.isFailure)
+            assertTrue(runCatching {
+                V357UnifiedCreatorForwardStage(app).executeInternalOnly(false, pass)
+            }.isFailure)
+            assertEquals(V344UnifiedRestoreStep.PREPARED_NO_WRITES, journal.requireCheckpointReadOnly().step)
+            val creator = V357UnifiedCreatorForwardStage(app).executeInternalOnly(true, pass)
+            assertEquals(V344UnifiedRestoreStep.CREATOR_WRITTEN, creator.checkpointReached)
+            assertEquals(1, creator.restoredCreatorProjects)
+            assertFalse(creator.combinedRestoreComplete)
+            assertEquals(V344UnifiedRestoreStep.CREATOR_WRITTEN, journal.requireCheckpointReadOnly().step)
+            val personal = V358UnifiedPersonalForwardStage(app).executeInternalOnly(pass, true, true)
+            assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, personal.checkpointReached)
+            assertTrue(personal.personalJournalArchived)
+            assertFalse(personal.combinedRestoreComplete)
+            val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
+            V347OwnerRecoveryDecisionJournal(app).recordChoice(
+                proof, V347OwnerRecoveryChoice.REQUEST_FORWARD_TARGET, true,
+            )
+            val verified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
+            assertEquals(V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED, verified.outcome)
+            assertEquals(verified.expectedCreatorRecordSha256, verified.liveCreatorRecordSha256)
+            assertEquals(verified.expectedPersonalSha256, verified.livePersonalSha256)
+            assertTrue(verified.archivedNativePersonalVerified)
+            assertEquals(1, verified.selectedPhotoCount)
+            assertFalse(verified.mayReleaseJournal)
+            val checkpoint = journal.requireCheckpointReadOnly()
+            assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, checkpoint.step)
+            assertEquals(original.rollbackSha256, checkpoint.escrowSha256)
+            assertTrue(File(app.filesDir, "backlot-unified-owner-recovery-escrow-v1/original-owner-encrypted-unified.zip").isFile)
+            assertArrayEquals(jpeg, File(app.filesDir,
+                "backlot-personal-space-photos/$spaceId/${photo.fileName}").readBytes())
+            assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+            assertTrue(runCatching { tasks.mutate { emptyList() } }.isFailure)
+        } finally {
+            pass.fill('\u0000')
+            // Only the synthetic input files; NEVER delete retained recovery evidence.
+            sourceDir.deleteRecursively()
+        }
+    }
+}
