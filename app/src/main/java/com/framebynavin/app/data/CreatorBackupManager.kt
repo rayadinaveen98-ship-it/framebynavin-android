@@ -86,6 +86,9 @@ class CreatorBackupManager(private val context: Context) {
     private val smartSessions = SmartSessionStore(appContext)
 
     suspend fun createBackup(): String = CreatorDataGate.transaction {
+        check(taskStore.pendingReviewedProjectDeletionIds().isEmpty()) {
+            "Finish pending reviewed project deletion cleanup before backup or restore"
+        }
         recoverPendingRestoreUnlocked()
         IdeaProjectConversion(appContext).recoverPendingUnlocked()
         encode(snapshot(), System.currentTimeMillis())
@@ -100,6 +103,9 @@ class CreatorBackupManager(private val context: Context) {
      * Creator ZIP export is required for full original-photo backup.
      */
     suspend fun createCloudBackup(): String = CreatorDataGate.transaction {
+        check(taskStore.pendingReviewedProjectDeletionIds().isEmpty()) {
+            "Finish pending reviewed project deletion cleanup before backup or restore"
+        }
         recoverPendingRestoreUnlocked()
         IdeaProjectConversion(appContext).recoverPendingUnlocked()
         encode(
@@ -133,6 +139,9 @@ class CreatorBackupManager(private val context: Context) {
      * reminder scheduling or data import is performed here.
      */
     internal suspend fun createCloudBackupForUnifiedReadOnlyBaselineInsideOwnerGate(): String {
+        check(taskStore.pendingReviewedProjectDeletionIds().isEmpty()) {
+            "Finish pending reviewed project deletion cleanup before backup or restore"
+        }
         check(!File(appContext.filesDir,
             "creator_restore_recovery_v181/pending.json").exists()) {
             "Creator's separate restore must be resolved before a unified baseline"
@@ -153,6 +162,9 @@ class CreatorBackupManager(private val context: Context) {
      * creator-data snapshot, preserving schema and integrity semantics.
      */
     internal suspend fun createPortableBackup(): PortablePackedFrames = CreatorDataGate.transaction {
+        check(taskStore.pendingReviewedProjectDeletionIds().isEmpty()) {
+            "Finish pending reviewed project deletion cleanup before backup or restore"
+        }
         recoverPendingRestoreUnlocked()
         IdeaProjectConversion(appContext).recoverPendingUnlocked()
         // Do not allocate the complete Base64 Best Frames array first.
@@ -372,6 +384,9 @@ class CreatorBackupManager(private val context: Context) {
 
     /** Restore is serialized with local writes. A durable pre-restore journal survives process death. */
     suspend fun restore(raw: String): BackupPreview = CreatorDataGate.transaction {
+        check(taskStore.pendingReviewedProjectDeletionIds().isEmpty()) {
+            "Finish pending reviewed project deletion cleanup before backup or restore"
+        }
         val preview = validate(raw)
         recoverPendingRestoreUnlocked()
         IdeaProjectConversion(appContext).recoverPendingUnlocked()
@@ -420,6 +435,9 @@ class CreatorBackupManager(private val context: Context) {
         if (!omitted) return restore(raw)
         return CreatorDataGate.transaction {
             val preview = validateCloud(raw)
+            check(taskStore.pendingReviewedProjectDeletionIds().isEmpty()) {
+                "Finish pending reviewed project deletion cleanup before backup or restore"
+            }
             recoverPendingRestoreUnlocked()
             IdeaProjectConversion(appContext).recoverPendingUnlocked()
             rejectLegacyFocusOmission(raw)
@@ -474,6 +492,9 @@ class CreatorBackupManager(private val context: Context) {
             "Best Frames portable recovery manifest is inconsistent"
         }
         val preview = validatePortableCompact(raw, frames.size)
+        check(taskStore.pendingReviewedProjectDeletionIds().isEmpty()) {
+            "Finish pending reviewed project deletion cleanup before backup or restore"
+        }
         recoverPendingRestoreUnlocked()
         IdeaProjectConversion(appContext).recoverPendingUnlocked()
         rejectLegacyFocusOmission(raw)
