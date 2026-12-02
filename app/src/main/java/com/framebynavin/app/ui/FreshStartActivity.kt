@@ -15,6 +15,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.framebynavin.app.ui.theme.*
 import com.framebynavin.app.data.V382RecoveryEvidenceGuard
+import com.framebynavin.app.data.CreatorDataGate
+import com.framebynavin.app.data.TaskStore
+import com.framebynavin.app.personal.PersonalReminderStore
+import com.framebynavin.app.personal.StabilizationPersonalMutationGate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Device-only data reset. Never deletes cloud user accounts, snapshots or media. */
 internal object FreshStartPolicy {
@@ -33,7 +41,29 @@ class FreshStartActivity : ComponentActivity() {
                 var cloudAcknowledged by remember { mutableStateOf(false) }
                 var armed by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf(false) }
-                var recoveryBlocked by remember { mutableStateOf(V382RecoveryEvidenceGuard.blocksNewOperations(this@FreshStartActivity)) }
+                val scope = rememberCoroutineScope()
+                var checking by remember { mutableStateOf(true) }
+                var recoveryBlocked by remember { mutableStateOf(true) }
+                suspend fun <T> withResetFence(action: () -> T): T =
+                    withContext(Dispatchers.IO) {
+                        StabilizationPersonalMutationGate.withOwnerMutation(this@FreshStartActivity) {
+                            CreatorDataGate.transaction {
+                                check(!V382RecoveryEvidenceGuard.blocksNewOperations(this@FreshStartActivity))
+                                check(TaskStore(this@FreshStartActivity).pendingReviewedProjectDeletionIds().isEmpty())
+                                check(PersonalReminderStore(this@FreshStartActivity).pendingDeletionCleanupIds().isEmpty())
+                                action()
+                            }
+                        }
+                    }
+                suspend fun refreshResetSafety() {
+                    checking = true
+                    recoveryBlocked = try {
+                        withResetFence { false }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { true }
+                    finally { checking = false }
+                }
+                LaunchedEffect(Unit) { refreshResetSafety() }
                 Surface(color = CinemaBlack, modifier = Modifier.fillMaxSize()) {
                     Column(
                         Modifier.fillMaxSize()
@@ -81,15 +111,21 @@ class FreshStartActivity : ComponentActivity() {
                             label = { Text("Type ERASE THIS PHONE") },
                             singleLine = true,
                         )
-                        if (recoveryBlocked) {
-                            Text("Reset blocked: unfinished restore recovery evidence exists. Keep your local data and recovery files intact.", color = RecRed, modifier = Modifier.testTag("fresh-start-recovery-blocked"))
+                        if (checking) {
+                            Text("Checking local recovery and deletion status…", color = MutedText)
+                        } else if (recoveryBlocked) {
+                            Text("Reset blocked: restore recovery or deletion cleanup is unfinished, or local safety could not be verified. Keep your local data intact.", color = RecRed, modifier = Modifier.testTag("fresh-start-recovery-blocked"))
+                            TextButton(onClick = { scope.launch { refreshResetSafety() } }) { Text("Check again") }
                         }
-                        val enabled = !recoveryBlocked && FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)
+                        val enabled = !checking && !recoveryBlocked && FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)
                         Button(
                             enabled = enabled && !armed,
                             onClick = {
-                                recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(this@FreshStartActivity)
-                                if (!recoveryBlocked) armed = true
+                                checking = true
+                                scope.launch {
+                                    refreshResetSafety()
+                                    if (!recoveryBlocked && FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)) armed = true
+                                }
                             },
                             modifier = Modifier.fillMaxWidth().testTag("fresh-start-review"),
                         ) { Text("REVIEW DEVICE RESET") }
@@ -114,10 +150,17 @@ class FreshStartActivity : ComponentActivity() {
                                     modifier = Modifier.testTag("fresh-start-final-erase"),
                                     onClick = {
                                         armed = false
-                                        recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(this@FreshStartActivity)
-                                        if (!recoveryBlocked && FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)) {
-                                            val manager = getSystemService(ActivityManager::class.java)
-                                            error = manager?.clearApplicationUserData() != true
+                                        if (checking || !FreshStartPolicy.allowed(phrase, lossAcknowledged, cloudAcknowledged)) return@Button
+                                        checking = true
+                                        scope.launch {
+                                            try {
+                                                val accepted = withResetFence {
+                                                    getSystemService(ActivityManager::class.java)?.clearApplicationUserData() == true
+                                                }
+                                                error = !accepted
+                                            } catch (cancelled: CancellationException) { throw cancelled }
+                                            catch (_: Exception) { recoveryBlocked = true }
+                                            finally { checking = false }
                                         }
                                     },
                                 ) { Text("ERASE DEVICE DATA") }
