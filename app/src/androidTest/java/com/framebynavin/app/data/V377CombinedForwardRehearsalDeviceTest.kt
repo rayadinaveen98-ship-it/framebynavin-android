@@ -36,6 +36,16 @@ class V377CombinedForwardRehearsalDeviceTest {
         check(sourceDir.mkdir())
         val pass = "ci-combined-forward-only-2026".toCharArray()
         try {
+            val weekly = WeeklyScheduleStore(app)
+            val emptyWeekly = weekly.exportJsonForUnifiedReadOnlyBaseline()
+            assertEquals(emptyWeekly, weekly.exportJson())
+            val sourceSlot = WeeklyScheduleSlot(
+                id = "ci-combined-incoming-slot", title = "Incoming production",
+                dayOfWeek = java.time.DayOfWeek.MONDAY, hour = 12, minute = 0,
+                platform = "YouTube", contentType = "Long-form",
+                enabled = false,
+            )
+            weekly.save(listOf(sourceSlot))
             val incomingProject = CreatorTask(
                 id = "ci-combined-incoming-project", title = "Incoming screenplay",
                 platform = "YouTube", contentType = "Long-form", dueLabel = "Tomorrow",
@@ -49,6 +59,11 @@ class V377CombinedForwardRehearsalDeviceTest {
             }
             // Synthetic CI setup only; simulate selecting a different device's archive.
             tasks.mutate { listOf(originalProject) }
+            weekly.save(listOf(sourceSlot.copy(
+                id = "ci-combined-original-slot", title = "Original production",
+            )))
+            val originalWeekly = weekly.exportJson()
+            assertEquals(originalWeekly, weekly.exportJsonForUnifiedReadOnlyBaseline())
             val originalReminder = PersonalReminder(
                 id = "ci-combined-original-reminder", title = "Original reading",
                 startDate = LocalDate.of(2027, 1, 1), time = LocalTime.of(10, 0),
@@ -119,6 +134,13 @@ class V377CombinedForwardRehearsalDeviceTest {
             assertEquals(V344UnifiedRestoreStep.PREPARED_NO_WRITES, reserved.step)
             assertFalse(reserved.liveCreatorWrites)
             assertFalse(reserved.livePersonalWrites)
+            val reservedCheckpoint = journal.requireCheckpointReadOnly()
+            StabilizationPersonalMutationGate.withPendingCombinedReadInspection(app, reservedCheckpoint) {
+                CreatorDataGate.withPendingCombinedReadInspection(app, reservedCheckpoint) {
+                    assertEquals(originalWeekly, weekly.exportJsonForUnifiedReadOnlyBaseline())
+                    assertTrue(runCatching { weekly.exportJson() }.isFailure)
+                }
+            }
             assertTrue(runCatching { tasks.mutate { emptyList() } }.isFailure)
             assertTrue(runCatching { reminders.create(incomingReminder) }.isFailure)
             assertTrue(runCatching {
