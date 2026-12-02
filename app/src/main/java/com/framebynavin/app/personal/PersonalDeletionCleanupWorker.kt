@@ -10,9 +10,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.framebynavin.app.widget.V224WidgetUpdater
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 /**
- * Post-commit Android cleanup, never an owner-data delete.
+ * Post-commit cleanup of exact reviewed reminder links and Android alerts.
  * The DataStore tombstones survive a crash after a bulk delete; WorkManager
  * and the existing periodic reminder health lane can both retry this safely.
  */
@@ -23,9 +24,9 @@ internal class PersonalDeletionCleanup(context: Context) {
     suspend fun reconcile(): Boolean {
         val cleaned = mutableSetOf<String>()
         var failed = false
-        StabilizationPersonalMutationGate.withStableSnapshot(app) {
+        StabilizationPersonalMutationGate.withOwnerMutation(app) {
             val pending = store.pendingDeletionCleanupIds()
-            if (pending.isEmpty()) return@withStableSnapshot
+            if (pending.isEmpty()) return@withOwnerMutation
             val existingIds = store.load().mapTo(HashSet()) { it.id }
             val delivery = PersonalDeliveryCoordinator(app)
             pending.forEach { id ->
@@ -35,19 +36,23 @@ internal class PersonalDeletionCleanup(context: Context) {
                     cleaned.add(id)
                 } else {
                     try {
+                        V389PersonalDeletionReferences(app).removeLinks(setOf(id))
                         delivery.cancelPending(id)
                         PersonalPlaybackService.stopForReminder(id)
                         PersonalReminderNotifications.cancel(app, id)
                         cleaned.add(id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (error: Exception) {
                         failed = true
-                        Log.w(TAG, "Personal reminder alert cleanup needs retry for ID", error)
+                        Log.w(TAG, "Personal reminder reference or alert cleanup needs retry", error)
                     }
                 }
             }
+            // Acknowledge under the same owner gate, not after releasing it.
+            if (cleaned.isNotEmpty()) store.markDeletionCleanupFinished(cleaned)
         }
         if (cleaned.isNotEmpty()) {
-            store.markDeletionCleanupFinished(cleaned)
             runCatching { V224WidgetUpdater.refresh(app) }
                 .onFailure { Log.w(TAG, "Widgets need another refresh", it) }
         }
@@ -64,6 +69,8 @@ class PersonalDeletionCleanupWorker(
     override suspend fun doWork(): Result = try {
         if (PersonalDeletionCleanup(applicationContext).reconcile()) Result.success()
         else Result.retry()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (error: Exception) {
         Log.w("BacklotPersonalDelete", "Personal delete cleanup will retry", error)
         Result.retry()
