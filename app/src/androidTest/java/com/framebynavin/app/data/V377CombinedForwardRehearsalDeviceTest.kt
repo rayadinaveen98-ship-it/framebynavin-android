@@ -18,8 +18,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Actual combined restore rehearsal on a separately cleared offline CI emulator.
- * No fabricated checkpoint transitions, no production UI, no release authority.
- * Leave authenticated evidence intact at PERSONAL_WRITTEN after verified outcome.
+ * Real writers, reverified adjacent H4 markers and internal release only.
+ * No production UI activation; both authenticated archives retained.
  */
 @RunWith(AndroidJUnit4::class)
 class V377CombinedForwardRehearsalDeviceTest {
@@ -190,6 +190,70 @@ class V377CombinedForwardRehearsalDeviceTest {
                 "backlot-personal-space-photos/$spaceId/${photo.fileName}").readBytes())
             assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
             assertTrue(runCatching { tasks.mutate { emptyList() } }.isFailure)
+
+            // Test-only orchestration: never advance a synthetic checkpoint
+            // without re-authenticating the actual installed outcome. The
+            // production UI remains disabled. Separate consent is required.
+            val verifier = V377UnifiedFinalVerification(app)
+            val releaser = V379UnifiedReleaseCoordinator(app)
+            assertTrue(runCatching {
+                releaser.releaseOwnerVerifiedInternalOnly(true, pass)
+            }.isFailure) // no durable outcome receipt
+            var current = checkpoint
+            for (next in listOf(V344UnifiedRestoreStep.VERIFYING_BOTH,
+                V344UnifiedRestoreStep.BOTH_VERIFIED)) {
+                val before = verifier.inspectOwnerApproved(true, pass)
+                assertEquals(verified.expectedCreatorRecordSha256, before.liveCreatorRecordSha256)
+                assertEquals(verified.expectedPersonalSha256, before.livePersonalSha256)
+                val expected = current
+                current = StabilizationPersonalMutationGate.withCombinedFinalCheckpointFence(app, expected, next) {
+                    CreatorDataGate.withCombinedFinalCheckpointFence(app, expected, next) {
+                        journal.checkpoint(expected, next,
+                            maxOf(System.currentTimeMillis(), expected.updatedAtMillis + 1))
+                    }
+                }
+                val after = verifier.inspectOwnerApproved(true, pass)
+                assertEquals(verified.expectedCreatorRecordSha256, after.liveCreatorRecordSha256)
+                assertEquals(verified.expectedPersonalSha256, after.livePersonalSha256)
+                assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+            }
+            val receipt = verifier.recordVerifiedOwnerOutcomeInternalOnly(true, pass)
+            assertEquals(V344UnifiedRestoreStep.BOTH_VERIFIED, current.step)
+            assertEquals(receipt, V378UnifiedVerifiedEvidenceJournal(app).inspect())
+            assertTrue(runCatching {
+                releaser.releaseOwnerVerifiedInternalOnly(false, pass)
+            }.isFailure)
+            assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+            val released = releaser.releaseOwnerVerifiedInternalOnly(true, pass)
+            assertTrue(released.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal)
+            assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+            val history = File(app.filesDir,
+                "backlot-unified-retained-recovery-history-v1/${checkpoint.transactionId}")
+            fun digest(file: File): String {
+                assertTrue(file.isFile)
+                return MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                    .joinToString("") { "%02x".format(it) }
+            }
+            val originalFile = File(history,
+                "backlot-unified-owner-recovery-escrow-v1/original-owner-encrypted-unified.zip")
+            val targetFile = File(history,
+                "backlot-unified-owner-restore-preparation-v1/incoming-unified-encrypted.zip")
+            assertEquals(checkpoint.escrowSha256, digest(originalFile))
+            assertEquals(checkpoint.sourceSha256, digest(targetFile))
+            assertTrue(File(history, V344UnifiedRestoreJournal.ROOT_NAME).isDirectory)
+            assertTrue(File(history, "backlot-unified-owner-recovery-decision-v1/owner-choice.json").isFile)
+            assertEquals(listOf(incomingProject.id), tasks.load().map { it.id })
+            assertEquals(setOf(originalReminder.id, incomingReminder.id),
+                reminders.load().map { it.id }.toSet())
+            assertEquals(originalDone, habits.load().single { it.id == originalHabit.id }.confirmations.values.single())
+            assertEquals(incomingDone, habits.load().single { it.id == incomingHabit.id }.confirmations.values.single())
+            assertArrayEquals(jpeg, File(app.filesDir,
+                "backlot-personal-space-photos/$spaceId/${photo.fileName}").readBytes())
+            // Idempotent release must not repeat data restoration.
+            val repeated = releaser.releaseOwnerVerifiedInternalOnly(true, pass)
+            assertEquals(released.transactionId, repeated.transactionId)
+            assertEquals(checkpoint.escrowSha256, digest(originalFile))
+            assertEquals(checkpoint.sourceSha256, digest(targetFile))
         } finally {
             pass.fill('\u0000')
             // Only the synthetic input files; NEVER delete retained recovery evidence.
