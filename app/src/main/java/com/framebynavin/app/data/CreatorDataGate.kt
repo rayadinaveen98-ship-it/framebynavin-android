@@ -501,6 +501,9 @@ object CreatorDataGate {
         check(!V344UnifiedRestoreJournal.hasPendingFor(context)) {
             "Cross-domain restore is pending owner review; ordinary Creator writes are paused"
         }
+        // Replay a committed reviewed deletion before a new editor/queue write.
+        // If a separate recovery is active, retain deletion evidence for review.
+        V390CreatorProjectDeletionCleanup(context).reconcile()
         CreatorBackupManager(context).recoverPendingRestore()
         IdeaProjectConversion(context).recoverPendingUnlocked()
         block()
