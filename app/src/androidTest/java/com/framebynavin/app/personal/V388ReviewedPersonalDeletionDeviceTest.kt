@@ -61,6 +61,8 @@ class V388ReviewedPersonalDeletionDeviceTest {
         assertEquals(listOf(retainedDone), reopened.loadCompletionHistory())
         assertEquals(listOf(keep.id), reopened.validatedPreviousRevision()?.map { it.id })
         assertEquals(setOf(selected.id), reopened.pendingDeletionCleanupIds())
+        assertTrue(runCatching { reopened.exportPersonalJson() }.isFailure)
+        assertTrue(runCatching { reopened.create(selected) }.isFailure)
         assertEquals(listOf(project.id), tasks.load().map { it.id })
         assertEquals(listOf(habit), habits.load())
         assertTrue(runCatching { reopened.deleteManyReviewed(listOf(selection)) }.isFailure)
