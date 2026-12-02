@@ -77,7 +77,11 @@ class TaskStore(private val context: Context) {
             val updated = CreatorDeltaEngine.merge(base, desired, live) { it.id }
             val keys = updated.map { it.scheduleOccurrenceKey }.filter { it.isNotBlank() }
             require(keys.size == keys.toSet().size) { "Duplicate weekly occurrence" }
-            check(ids.all { id -> updated.none { it.id == id && it.archivedAtMillis >= 0L } })
+            if (ids.isNotEmpty()) {
+                val removed = live.filter { it.archivedAtMillis >= 0L }.map { it.id }.toSet() -
+                    updated.filter { it.archivedAtMillis >= 0L }.map { it.id }.toSet()
+                check(removed == ids) { "Project removal must match the reviewed IDs exactly" }
+            }
             if (updated != live) saveUnlocked(updated, reviewedRemovedIds = ids)
             else check(ids.isEmpty()) { "Reviewed deletion did not change the saved projects" }
             updated
