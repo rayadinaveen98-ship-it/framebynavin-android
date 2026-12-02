@@ -209,6 +209,16 @@ class V377CombinedForwardRehearsalDeviceTest {
                 assertEquals(1, inverse.importedPhotoRowsRemoved)
                 assertTrue(inverse.importedJpegFilesPreserved)
                 assertFalse(inverse.mayReleaseH4OrEscrow)
+                // Regression: unchanged, previously absent legacy collection
+                // must have a readable empty primary AND matching last-good.
+                val legacy = V297ChallengeStore(app)
+                assertEquals(V297ChallengeCodec.encode(emptyList()), legacy.exportJson())
+                assertEquals(emptyList<V297Challenge>(), legacy.validatedPreviousRevision())
+                val groups = V298ReminderGroupStore(app)
+                assertEquals(emptyList<V298ReminderGroup>(), groups.load())
+                assertEquals(emptyList<V298ReminderGroup>(), groups.validatedPreviousRevision())
+                assertEquals(habits.load(), habits.validatedPreviousRevision())
+                assertEquals(reminders.load(), reminders.validatedPreviousRevision())
                 val creatorInverse = reverseCreator
                     .restoreBothOriginalFromCommittedCreatorInternalOnly(true, pass)
                 assertEquals(originalCheckpoint.transactionId, creatorInverse.transactionId)
