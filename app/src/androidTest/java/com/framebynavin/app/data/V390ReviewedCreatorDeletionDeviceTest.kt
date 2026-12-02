@@ -47,6 +47,11 @@ class V390ReviewedCreatorDeletionDeviceTest {
         assertEquals(listOf(keep.id), reopened.load().map { it.id })
     }
 
+}
+
+/** Run independently on a separately cleared emulator profile. */
+@RunWith(AndroidJUnit4::class)
+class V391ReviewedCreatorDeletionDeviceTest {
     @Test fun centralSelectionRequiresConfirmationAndCurrentGeneration() = runBlocking {
         HardeningTestEnvironment.requireCiEmulator()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
