@@ -20,6 +20,6 @@ run_class() {
   grep -Eq "^OK \($count tests?\)" "$log"
   if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$log"; then return 1; fi
 }
-run_class com.framebynavin.app.data.V345UnifiedCrashSimulationAndroidTest 2 output/g2-recovery/runtime/combined-journal-simulation.txt
-run_class com.framebynavin.app.personal.B03AdditiveRestoreDeviceTest 1 output/g2-recovery/runtime/personal-restore.txt
-echo 'PASS: 3 expected tests; journal simulation and native Personal restore only' | tee output/g2-recovery/runtime/result.txt
+run_class com.framebynavin.app.personal.Phase1HabitArchiveCoverageGuardDeviceTest 1 output/g2-recovery/runtime/v2-archive-coverage-and-legacy-guard.txt
+run_class com.framebynavin.app.personal.Phase1V2OwnerRestoreDeviceTest 1 output/g2-recovery/runtime/v2-owner-restore.txt
+echo 'PASS: 2 expected version-aware Personal archive and restore tests' | tee output/g2-recovery/runtime/result.txt
