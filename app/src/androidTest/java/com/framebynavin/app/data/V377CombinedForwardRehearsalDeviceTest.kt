@@ -230,6 +230,9 @@ class V377CombinedForwardRehearsalDeviceTest {
                 assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, originalVerified.outcome)
                 assertEquals(originalVerified.expectedCreatorRecordSha256, originalVerified.liveCreatorRecordSha256)
                 assertEquals(originalVerified.expectedPersonalSha256, originalVerified.livePersonalSha256)
+                assertEquals(inverse.originalPersonalDigest, originalVerified.expectedPersonalSha256)
+                assertEquals(inverse.originalPersonalDigest, originalVerified.livePersonalSha256)
+                assertEquals(originalCheckpoint.personalOriginalSha256, creatorInverse.originalPersonalFingerprint)
                 assertEquals(1, originalVerified.preservedImportedJpegFiles)
                 assertArrayEquals(jpeg, File(app.filesDir,
                     "backlot-personal-space-photos/$spaceId/${photo.fileName}").readBytes())
