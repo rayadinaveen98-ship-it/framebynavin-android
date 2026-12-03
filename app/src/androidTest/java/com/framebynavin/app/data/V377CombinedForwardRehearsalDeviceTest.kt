@@ -249,6 +249,7 @@ class V377CombinedForwardRehearsalDeviceTest {
             assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, personal.checkpointReached)
             assertTrue(personal.personalJournalArchived)
             assertFalse(personal.combinedRestoreComplete)
+            verifyCreatorMedia(false)
             if (InstrumentationRegistry.getArguments().getString("ciReverseAfterPersonal") == "true") {
                 val originalCheckpoint = journal.requireCheckpointReadOnly()
                 val recoveryProof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
@@ -354,6 +355,7 @@ class V377CombinedForwardRehearsalDeviceTest {
                     assertEquals(listOf(originalHabit.id), habits.load().map { it.id })
                     assertEquals(originalDone, habits.load().single().confirmations.values.single())
                     assertEquals(originalWeekly, weekly.exportJson())
+                    verifyCreatorMedia(true)
                     assertArrayEquals(jpeg, File(app.filesDir,
                         "backlot-personal-space-photos/$spaceId/${photo.fileName}").readBytes())
                     val repeated = release.releaseOwnerVerifiedInternalOnly(true, pass)
@@ -441,6 +443,7 @@ class V377CombinedForwardRehearsalDeviceTest {
             assertTrue(File(history, V344UnifiedRestoreJournal.ROOT_NAME).isDirectory)
             assertTrue(File(history, "backlot-unified-owner-recovery-decision-v1/owner-choice.json").isFile)
             assertEquals(listOf(incomingProject.id), tasks.load().map { it.id })
+            verifyCreatorMedia(false)
             assertEquals(setOf(originalReminder.id, incomingReminder.id),
                 reminders.load().map { it.id }.toSet())
             assertEquals(originalDone, habits.load().single { it.id == originalHabit.id }.confirmations.values.single())
