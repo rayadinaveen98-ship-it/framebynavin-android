@@ -655,32 +655,54 @@ class V377CombinedForwardRehearsalDeviceTest {
             assertEquals(listOf("ci-combined-original-reminder"), PersonalReminderStore(app).load().map { it.id })
             assertTrue(V382RecoveryEvidenceGuard.blocksNewOperations(app))
             assertTrue(runCatching { TaskStore(app).mutate { emptyList() } }.isFailure)
-            val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
-            V347OwnerRecoveryDecisionJournal(app).recordChoice(
-                proof, V347OwnerRecoveryChoice.REQUEST_REVERSE_ORIGINAL, true,
-            )
-            val reverse = V368UnifiedCreatorNativeReverseStage(app)
-            assertTrue(runCatching {
-                reverse.restoreBothOriginalBeforePersonalWritesInternalOnly(false, pass)
-            }.isFailure)
-            val restored = reverse.restoreBothOriginalBeforePersonalWritesInternalOnly(true, pass)
-            assertEquals(cp.transactionId, restored.transactionId)
-            assertEquals(cp.creatorOriginalSha256, restored.originalCreatorFingerprint)
-            assertEquals(cp.personalOriginalSha256, restored.originalPersonalFingerprint)
-            assertTrue(restored.nativeCreatorRewound)
-            assertEquals(1, restored.originalVoiceCount)
-            assertEquals(1, restored.originalBestFrames)
+            val routed = InstrumentationRegistry.getArguments().getString("ciOwnerRecoveryRoute") == "true"
+            val flow = V392OwnerRestoreFlow(app)
+            val verified = if (routed) {
+                assertTrue(runCatching {
+                    flow.recoverInterrupted(cp, pass,
+                        V392OwnerRestoreFlow.RecoveryDirection.RESTORE_ORIGINAL, false)
+                }.isFailure)
+                assertTrue(runCatching {
+                    flow.recoverInterrupted(cp, pass,
+                        V392OwnerRestoreFlow.RecoveryDirection.CONTINUE_SELECTED, true,
+                        V392OwnerRestoreFlow.Consent(true, true, true, true))
+                }.isFailure)
+                assertEquals(cp, journal.requireCheckpointReadOnly())
+                flow.recoverInterrupted(cp, pass,
+                    V392OwnerRestoreFlow.RecoveryDirection.RESTORE_ORIGINAL, true)
+            } else {
+                val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
+                V347OwnerRecoveryDecisionJournal(app).recordChoice(
+                    proof, V347OwnerRecoveryChoice.REQUEST_REVERSE_ORIGINAL, true,
+                )
+                val reverse = V368UnifiedCreatorNativeReverseStage(app)
+                assertTrue(runCatching {
+                    reverse.restoreBothOriginalBeforePersonalWritesInternalOnly(false, pass)
+                }.isFailure)
+                val restored = reverse.restoreBothOriginalBeforePersonalWritesInternalOnly(true, pass)
+                assertEquals(cp.transactionId, restored.transactionId)
+                assertEquals(cp.creatorOriginalSha256, restored.originalCreatorFingerprint)
+                assertEquals(cp.personalOriginalSha256, restored.originalPersonalFingerprint)
+                assertTrue(restored.nativeCreatorRewound)
+                assertEquals(1, restored.originalVoiceCount)
+                assertEquals(1, restored.originalBestFrames)
+                assertFalse(File(app.filesDir, "creator_restore_recovery_v181/pending.json").exists())
+                V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
+            }
             assertFalse(File(app.filesDir, "creator_restore_recovery_v181/pending.json").exists())
-            val verified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
             assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, verified.outcome)
             assertEquals(verified.expectedCreatorRecordSha256, verified.liveCreatorRecordSha256)
             assertEquals(verified.expectedPersonalSha256, verified.livePersonalSha256)
             assertEquals(1, verified.voiceIdeaCount)
             assertEquals(1, verified.bestFrameCount)
             assertEquals(cp, journal.requireCheckpointReadOnly())
-            val receipt = V377UnifiedFinalVerification(app).recordVerifiedOwnerOutcomeInternalOnly(true, pass)
+            val receipt = if (routed) V378UnifiedVerifiedEvidenceJournal(app).inspect()
+                else V377UnifiedFinalVerification(app).recordVerifiedOwnerOutcomeInternalOnly(true, pass)
             assertEquals(verified, receipt)
-            val finalized = V379UnifiedReleaseCoordinator(app).releaseOwnerVerifiedInternalOnly(true, pass)
+            val finalized = if (routed) {
+                assertTrue(runCatching { flow.finalizeVerified(cp.transactionId, pass, false) }.isFailure)
+                flow.finalizeVerified(cp.transactionId, pass, true)
+            } else V379UnifiedReleaseCoordinator(app).releaseOwnerVerifiedInternalOnly(true, pass)
             assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, finalized.outcome)
             assertTrue(finalized.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal)
             assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
@@ -731,6 +753,30 @@ class V377CombinedForwardRehearsalDeviceTest {
             assertTrue(runCatching {
                 V362UnifiedActivePersonalResume(app).ownerApproveInternalOnly(pass, false)
             }.isFailure)
+            if (InstrumentationRegistry.getArguments().getString("ciOwnerRecoveryRoute") == "true") {
+                val flow = V392OwnerRestoreFlow(app)
+                val consent = V392OwnerRestoreFlow.Consent(true, true, true, true)
+                assertTrue(runCatching {
+                    flow.recoverInterrupted(cp, pass,
+                        V392OwnerRestoreFlow.RecoveryDirection.CONTINUE_SELECTED, true,
+                        consent.copy(personalAdditions = false))
+                }.isFailure)
+                assertEquals(cp, journal.requireCheckpointReadOnly())
+                val verified = flow.recoverInterrupted(cp, pass,
+                    V392OwnerRestoreFlow.RecoveryDirection.CONTINUE_SELECTED, true, consent)
+                assertEquals(cp.transactionId, verified.transactionId)
+                assertEquals(V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED, verified.outcome)
+                assertEquals(verified.expectedCreatorRecordSha256, verified.liveCreatorRecordSha256)
+                assertEquals(verified.expectedPersonalSha256, verified.livePersonalSha256)
+                assertTrue(verified.archivedNativePersonalVerified)
+                assertEquals(1, verified.selectedPhotoCount)
+                assertEquals(V344UnifiedRestoreStep.BOTH_VERIFIED, journal.requireCheckpointReadOnly().step)
+                assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+                val finalized = flow.finalizeVerified(cp.transactionId, pass, true)
+                assertTrue(finalized.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal)
+                assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+                return@runBlocking
+            }
             V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
             val resumed = V362UnifiedActivePersonalResume(app).ownerApproveInternalOnly(pass, true)
             assertEquals(cp.transactionId, resumed.combinedTransactionId)
