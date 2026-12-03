@@ -13,7 +13,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** User-selected document only. Never deletes a provider document on failure. */
-internal class V380VerifiedBackupExport(context: Context) {
+internal class V380VerifiedBackupExport(
+    context: Context,
+    // Instance-local instrumentation seam. Normal callers use the real
+    // provider stream unchanged; never persisted or exposed through UI.
+    private val wrapDestinationForTest: ((java.io.OutputStream) -> java.io.OutputStream)? = null,
+) {
     private val app = context.applicationContext
     private val manager = V341UnifiedBackupManager(app)
 
@@ -32,9 +37,16 @@ internal class V380VerifiedBackupExport(context: Context) {
                     val expected = file.inputStream().buffered().use { sha256(it) }
                     file.inputStream().buffered().use { manager.verify(passphrase, it) }
                     coroutineContext.ensureActive()
-                    requireNotNull(app.contentResolver.openOutputStream(uri, "wt")) {
+                    val destination = requireNotNull(app.contentResolver.openOutputStream(uri, "wt")) {
                         "Destination cannot be opened"
-                    }.buffered().use { out ->
+                    }
+                    val sink = try {
+                        wrapDestinationForTest?.invoke(destination) ?: destination
+                    } catch (error: Throwable) {
+                        runCatching { destination.close() }
+                        throw error
+                    }
+                    sink.buffered().use { out ->
                         file.inputStream().buffered().use { input ->
                             val buffer = ByteArray(64 * 1024)
                             while (true) {
