@@ -138,6 +138,107 @@ internal class V392OwnerRestoreFlow(context: Context) {
         }
     }
 
+    internal enum class RecoveryDirection { CONTINUE_SELECTED, RESTORE_ORIGINAL }
+
+    /**
+     * Resume only an explicitly reviewed, exact durable checkpoint. Never
+     * restart a partially written restore via executeReserved. The native
+     * engines still authenticate all archives and enforce their own fences.
+     * Unknown/torn stages remain blocked rather than guessing a repair.
+     */
+    internal suspend fun recoverInterrupted(
+        expected: V344UnifiedRestoreCheckpoint,
+        password: CharArray,
+        direction: RecoveryDirection,
+        ownerApproved: Boolean,
+        forwardConsent: Consent? = null,
+    ): V377UnifiedFinalReadOnlyProof = gate.withLock {
+        withContext(Dispatchers.IO) {
+            require(ownerApproved && password.size >= 12)
+            if (direction == RecoveryDirection.CONTINUE_SELECTED) {
+                require(forwardConsent?.complete == true)
+            }
+            check(journal.requireCheckpointReadOnly() == expected)
+            check(!V379UnifiedReleaseJournal(app).hasEvidence()) {
+                "Resume the already-started finalization instead"
+            }
+            val existingProof = V378UnifiedVerifiedEvidenceJournal(app).inspect()
+            if (existingProof != null) {
+                check(existingProof.transactionId == expected.transactionId &&
+                    existingProof.outcome == if (direction == RecoveryDirection.CONTINUE_SELECTED)
+                        V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED
+                    else V377VerifiedOwnerOutcome.ORIGINAL_RESTORED)
+                val verified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, password)
+                check(verified == existingProof)
+                return@withContext verified
+            }
+            val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, password)
+            check(proof.journal == expected)
+            val choices = V347OwnerRecoveryDecisionJournal(app)
+            if (direction == RecoveryDirection.CONTINUE_SELECTED) {
+                when (expected.step) {
+                    V344UnifiedRestoreStep.CREATOR_WRITTEN -> {
+                        V358UnifiedPersonalForwardStage(app).executeInternalOnly(password, true, true)
+                    }
+                    V344UnifiedRestoreStep.BEFORE_PERSONAL -> {
+                        when (V360UnifiedPersonalV2RecoveryInspector(app).inspectReadOnly()) {
+                            is V360UnifiedPersonalV2RecoveryInspector.Assessment.NativeV2Active ->
+                                V362UnifiedActivePersonalResume(app).ownerApproveInternalOnly(password, true)
+                            is V360UnifiedPersonalV2RecoveryInspector.Assessment.NativeV2CompletedAndArchived ->
+                                V361UnifiedPersonalCompletedHandoff(app).ownerApproveCheckpointOnly(password, true)
+                            else -> error("Personal recovery needs separately authenticated repair")
+                        }
+                    }
+                    V344UnifiedRestoreStep.PERSONAL_WRITTEN,
+                    V344UnifiedRestoreStep.VERIFYING_BOTH,
+                    V344UnifiedRestoreStep.BOTH_VERIFIED -> Unit
+                    else -> error("This checkpoint cannot resume the selected restore through this route")
+                }
+                V381UnifiedVerifiedForwardCompletion(app).verifyForwardAndRecordInternalOnly(true, password)
+            } else {
+                check(expected.step != V344UnifiedRestoreStep.PREPARED_NO_WRITES) {
+                    "Use the separate unwritten cancellation path"
+                }
+                if (expected.step == V344UnifiedRestoreStep.BEFORE_CREATOR) {
+                    val native = V364UnifiedCreatorPendingRecoveryProof(app).inspectReadOnly()
+                    check(native is V364UnifiedCreatorPendingRecoveryProof.Assessment.BoundOriginal ||
+                        native is V364UnifiedCreatorPendingRecoveryProof.Assessment.VoiceAllocatedBeforeNativeCreatorJournal) {
+                        "Creator original recovery evidence needs separate review"
+                    }
+                }
+                when (val existing = choices.readOnlyStatus()) {
+                    V347OwnerRecoveryDecisionJournal.ReadState.None ->
+                        choices.recordChoice(proof, V347OwnerRecoveryChoice.REQUEST_REVERSE_ORIGINAL, true)
+                    is V347OwnerRecoveryDecisionJournal.ReadState.Recorded ->
+                        check(existing.choice.choice == V347OwnerRecoveryChoice.REQUEST_REVERSE_ORIGINAL)
+                    else -> error("Existing recovery direction cannot be changed")
+                }
+                val creator = V368UnifiedCreatorNativeReverseStage(app)
+                when (expected.step) {
+                    V344UnifiedRestoreStep.BEFORE_CREATOR ->
+                        creator.restoreBothOriginalBeforePersonalWritesInternalOnly(true, password)
+                    V344UnifiedRestoreStep.CREATOR_WRITTEN ->
+                        creator.restoreBothOriginalFromCommittedCreatorInternalOnly(true, password)
+                    V344UnifiedRestoreStep.BEFORE_PERSONAL,
+                    V344UnifiedRestoreStep.PERSONAL_WRITTEN,
+                    V344UnifiedRestoreStep.VERIFYING_BOTH,
+                    V344UnifiedRestoreStep.BOTH_VERIFIED -> {
+                        val noHandoff = expected.step == V344UnifiedRestoreStep.BEFORE_PERSONAL &&
+                            V360UnifiedPersonalV2RecoveryInspector(app).inspectReadOnly() ==
+                                V360UnifiedPersonalV2RecoveryInspector.Assessment.NoHandoff
+                        if (!noHandoff) {
+                            V375UnifiedPersonalOriginalRollbackExecutor(app)
+                                .restorePersonalOriginalInternalOnly(true, password)
+                        }
+                        creator.restoreBothOriginalFromCommittedCreatorInternalOnly(true, password)
+                    }
+                    else -> error("Unsupported original recovery checkpoint")
+                }
+                V377UnifiedFinalVerification(app).recordVerifiedOwnerOutcomeInternalOnly(true, password)
+            }
+        }
+    }
+
     internal suspend fun finalizeVerified(
         transactionId: String,
         password: CharArray,
