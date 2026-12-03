@@ -245,7 +245,36 @@ class V377CombinedForwardRehearsalDeviceTest {
                 kotlinx.coroutines.delay(180_000L)
                 error("CI must force-stop the live process before Personal restoration")
             }
-            val personal = V358UnifiedPersonalForwardStage(app).executeInternalOnly(pass, true, true)
+            val interruptNative = InstrumentationRegistry.getArguments()
+                .getString("ciInterruptNativePersonal") == "true"
+            val observer: (suspend (Phase1V2RestoreStep) -> Unit)? =
+                if (!interruptNative) null else { step ->
+                    if (step == Phase1V2RestoreStep.BEFORE_PERSONAL) {
+                        val native = V360UnifiedPersonalV2RecoveryInspector(app)
+                            .inspectReadOnly() as V360UnifiedPersonalV2RecoveryInspector.Assessment.NativeV2Active
+                        val cp = journal.requireCheckpointReadOnly()
+                        check(cp.step == V344UnifiedRestoreStep.BEFORE_PERSONAL)
+                        check(native.checkpoint == Phase1V2RestoreStep.BEFORE_PERSONAL)
+                        check(reminders.load().map { it.id }.toSet() ==
+                            setOf(originalReminder.id, incomingReminder.id))
+                        check(habits.load().map { it.id } == listOf(originalHabit.id))
+                        val marker = File(app.cacheDir, "ci-native-personal-interruption-ready")
+                        check(!marker.exists())
+                        marker.outputStream().use { out ->
+                            out.write(listOf(android.os.Process.myPid().toString(),
+                                cp.transactionId, native.v2TransactionId,
+                                cp.sourceSha256, cp.escrowSha256).joinToString("\n")
+                                .toByteArray(Charsets.UTF_8))
+                            out.fd.sync()
+                        }
+                        android.util.Log.i("BacklotCiInterruption",
+                            "READY_NATIVE_PERSONAL_PID=" + android.os.Process.myPid())
+                        kotlinx.coroutines.delay(180_000L)
+                        error("CI must force-stop after native write and before WRITTEN checkpoint")
+                    }
+                }
+            val personal = V358UnifiedPersonalForwardStage(app, observer)
+                .executeInternalOnly(pass, true, true)
             assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, personal.checkpointReached)
             assertTrue(personal.personalJournalArchived)
             assertFalse(personal.combinedRestoreComplete)
@@ -483,6 +512,56 @@ class V377CombinedForwardRehearsalDeviceTest {
     }
 
     /** Separate instrumentation invocation, no pm clear: real process death at CREATOR_WRITTEN. */
+    @Test fun resumeNativePersonalAfterExternallyForcedProcessDeath() = runBlocking {
+        HardeningTestEnvironment.requireCiEmulator()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        CreatorDataGate.installUnifiedRecoveryFence(app)
+        val marker = File(app.cacheDir, "ci-native-personal-interruption-ready")
+        val recorded = marker.readLines()
+        assertEquals(5, recorded.size)
+        assertNotEquals(recorded[0].toInt(), android.os.Process.myPid())
+        val pass = "ci-combined-forward-only-2026".toCharArray()
+        try {
+            val journal = V344UnifiedRestoreJournal(app)
+            val cp = journal.requireCheckpointReadOnly()
+            assertEquals(V344UnifiedRestoreStep.BEFORE_PERSONAL, cp.step)
+            assertEquals(recorded[1], cp.transactionId)
+            assertEquals(recorded[3], cp.sourceSha256)
+            assertEquals(recorded[4], cp.escrowSha256)
+            val native = V360UnifiedPersonalV2RecoveryInspector(app).inspectReadOnly()
+                as V360UnifiedPersonalV2RecoveryInspector.Assessment.NativeV2Active
+            assertEquals(recorded[2], native.v2TransactionId)
+            assertEquals(Phase1V2RestoreStep.BEFORE_PERSONAL, native.checkpoint)
+            assertEquals(setOf("ci-combined-original-reminder", "ci-combined-incoming-reminder"),
+                PersonalReminderStore(app).load().map { it.id }.toSet())
+            assertEquals(listOf("ci-combined-original-habit"),
+                Phase1HabitStore(app).load().map { it.id })
+            assertTrue(V382RecoveryEvidenceGuard.blocksNewOperations(app))
+            assertTrue(runCatching { TaskStore(app).mutate { emptyList() } }.isFailure)
+            assertTrue(runCatching {
+                V362UnifiedActivePersonalResume(app).ownerApproveInternalOnly(pass, false)
+            }.isFailure)
+            V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
+            val resumed = V362UnifiedActivePersonalResume(app).ownerApproveInternalOnly(pass, true)
+            assertEquals(cp.transactionId, resumed.combinedTransactionId)
+            assertEquals(native.v2TransactionId, resumed.nativeTransactionId)
+            assertEquals(V344UnifiedRestoreStep.PERSONAL_WRITTEN, resumed.stage)
+            assertFalse(resumed.combinedRestoreComplete)
+            val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
+            V347OwnerRecoveryDecisionJournal(app).recordChoice(
+                proof, V347OwnerRecoveryChoice.REQUEST_FORWARD_TARGET, true,
+            )
+            val verified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
+            assertEquals(V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED, verified.outcome)
+            assertEquals(verified.expectedCreatorRecordSha256, verified.liveCreatorRecordSha256)
+            assertEquals(resumed.installedPersonalDigest, verified.livePersonalSha256)
+            assertTrue(verified.archivedNativePersonalVerified)
+            assertEquals(1, verified.selectedPhotoCount)
+            assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+            assertEquals(cp.transactionId, journal.requireCheckpointReadOnly().transactionId)
+        } finally { pass.fill('\u0000') }
+    }
+
     @Test fun resumeAfterExternallyForcedProcessDeath() = runBlocking {
         HardeningTestEnvironment.requireCiEmulator()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
