@@ -1,0 +1,57 @@
+name: Backlot G2 - storage and archive safety using latest APK pair
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-g2-storage-safety-base-20261203]
+    paths: ['.github/workflows/backlot-g2-storage-safety.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  local-fixtures:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g2-storage-safety-20261203' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact certified app and test source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:app)" = "$(git rev-parse 5f9747e2d861721ebb1e8012b70d194484493f22:app)"
+          test "$(git rev-parse HEAD:supabase)" = "$(git rev-parse 5f9747e2d861721ebb1e8012b70d194484493f22:supabase)"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47045136867
+          name: G2-native-personal-Lab-APK-pair
+          path: output/g2/apks/
+      - name: Verify pair and enable emulator hardware
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/g2/apks && sha256sum -c SHA256SUMS)
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_g2_storage_safety.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G2-storage-safety-runtime-evidence
+          path: output/g2/runtime/
+          if-no-files-found: warn
+          retention-days: 14
