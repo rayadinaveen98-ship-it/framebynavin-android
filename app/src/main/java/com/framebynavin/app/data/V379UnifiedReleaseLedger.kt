@@ -61,11 +61,27 @@ internal class V379UnifiedReleaseJournal(context: Context) {
     fun hasEvidence(): Boolean =
         Files.exists(root.toPath(), LinkOption.NOFOLLOW_LINKS)
 
-    @Synchronized fun inspect(): V379UnifiedReleaseRecord? {
-        if (!hasEvidence()) return null
+    @Synchronized fun inspect(): V379UnifiedReleaseRecord? =
+        inspectAt(root, app.filesDir)
+
+    /** Read-only access to the exact already-retained transaction receipt. */
+    @Synchronized internal fun inspectRetained(transactionId: String): V379UnifiedReleaseRecord? {
+        require(java.util.UUID.fromString(transactionId).toString() == transactionId)
+        val history = File(app.filesDir, "backlot-unified-retained-recovery-history-v1")
+        val directory = File(history, transactionId)
+        check(history.isDirectory && !Files.isSymbolicLink(history.toPath()) &&
+            history.canonicalFile.parentFile == app.filesDir.canonicalFile &&
+            directory.isDirectory && !Files.isSymbolicLink(directory.toPath()) &&
+            directory.canonicalFile.parentFile == history.canonicalFile)
+        return inspectAt(File(directory, root.name), directory)
+    }
+
+    private fun inspectAt(root: File, parent: File): V379UnifiedReleaseRecord? {
+        if (Files.notExists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
+        val active = File(root, "release.json")
         check(root.isDirectory &&
             !Files.isSymbolicLink(root.toPath()) &&
-            root.canonicalFile.parentFile == app.filesDir.canonicalFile &&
+            root.canonicalFile.parentFile == parent.canonicalFile &&
             root.list()?.toSet() == setOf(active.name) &&
             Files.isRegularFile(active.toPath(), LinkOption.NOFOLLOW_LINKS) &&
             !Files.isSymbolicLink(active.toPath()) &&
