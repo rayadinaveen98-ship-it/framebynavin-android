@@ -64,7 +64,15 @@ class PortableCreatorBackupManager(context: Context) {
         }
     }
 
-    suspend fun restore(input: InputStream): CreatorBackupManager.BackupPreview {
+    suspend fun restore(input: InputStream): CreatorBackupManager.BackupPreview =
+        restoreWithNativeCheckpointObserver(input, null)
+
+    // Existing compact native restore QA seam, forwarded only by internal
+    // disposable instrumentation. Normal public restore always passes null.
+    internal suspend fun restoreWithNativeCheckpointObserver(
+        input: InputStream,
+        afterImagesCommittedForTest: (() -> Unit)?,
+    ): CreatorBackupManager.BackupPreview {
         val staged = PortableBackupArchive.stage(input, appContext.cacheDir)
         try {
             creatorBackup.verifyPortableJsonEnvelope(staged.backupJson)
@@ -99,7 +107,7 @@ class PortableCreatorBackupManager(context: Context) {
             return try {
                 val rewritten = rewritePortableVoicePaths(original, installed, frameCount)
                 if (frameCount == null) creatorBackup.restore(rewritten)
-                else creatorBackup.restorePortableCompact(rewritten, staged.bestFrames)
+                else creatorBackup.restorePortableCompact(rewritten, staged.bestFrames, afterImagesCommittedForTest)
             } catch (error: Throwable) {
                 // During combined H4 recovery, preserve planned files even
                 // after an in-process error. Original escrow and journal-bound
