@@ -240,6 +240,59 @@ class V377CombinedForwardRehearsalDeviceTest {
                 assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
                 assertTrue(V382RecoveryEvidenceGuard.blocksNewOperations(app))
                 assertTrue(runCatching { tasks.mutate { emptyList() } }.isFailure)
+                if (InstrumentationRegistry.getArguments().getString("ciFinalizeOriginal") == "true") {
+                    // Original outcome is bound to the EXACT existing H4
+                    // checkpoint; never advance forward-only markers.
+                    val verifier = V377UnifiedFinalVerification(app)
+                    val release = V379UnifiedReleaseCoordinator(app)
+                    assertTrue(runCatching {
+                        release.releaseOwnerVerifiedInternalOnly(true, pass)
+                    }.isFailure)
+                    assertTrue(runCatching {
+                        verifier.recordVerifiedOwnerOutcomeInternalOnly(false, pass)
+                    }.isFailure)
+                    val receipt = verifier.recordVerifiedOwnerOutcomeInternalOnly(true, pass)
+                    assertEquals(originalVerified, receipt)
+                    assertEquals(receipt, V378UnifiedVerifiedEvidenceJournal(app).inspect())
+                    assertEquals(originalCheckpoint, journal.requireCheckpointReadOnly())
+                    assertTrue(runCatching {
+                        release.releaseOwnerVerifiedInternalOnly(false, pass)
+                    }.isFailure)
+                    assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+                    val finalized = release.releaseOwnerVerifiedInternalOnly(true, pass)
+                    assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, finalized.outcome)
+                    assertEquals(originalCheckpoint.transactionId, finalized.transactionId)
+                    assertTrue(finalized.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal)
+                    assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+                    val history = File(app.filesDir,
+                        "backlot-unified-retained-recovery-history-v1/${originalCheckpoint.transactionId}")
+                    fun retainedSha(relative: String): String {
+                        val file = File(history, relative)
+                        assertTrue(file.isFile)
+                        return MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                            .joinToString("") { "%02x".format(it) }
+                    }
+                    val oldZip = "backlot-unified-owner-recovery-escrow-v1/original-owner-encrypted-unified.zip"
+                    val selectedZip = "backlot-unified-owner-restore-preparation-v1/incoming-unified-encrypted.zip"
+                    assertEquals(originalCheckpoint.escrowSha256, retainedSha(oldZip))
+                    assertEquals(originalCheckpoint.sourceSha256, retainedSha(selectedZip))
+                    assertTrue(File(history, V344UnifiedRestoreJournal.ROOT_NAME).isDirectory)
+                    assertTrue(File(history, "backlot-unified-owner-recovery-decision-v1/owner-choice.json").isFile)
+                    assertTrue(File(history, "backlot-unified-creator-original-inverse-v1/original-witness.json").isFile)
+                    assertTrue(File(history, "backlot-unified-personal-v2-reverse-actions-v1").isDirectory)
+                    assertEquals(listOf(originalProject.id), tasks.load().map { it.id })
+                    assertEquals(listOf(originalReminder.id), reminders.load().map { it.id })
+                    assertEquals(listOf(originalHabit.id), habits.load().map { it.id })
+                    assertEquals(originalDone, habits.load().single().confirmations.values.single())
+                    assertEquals(originalWeekly, weekly.exportJson())
+                    assertArrayEquals(jpeg, File(app.filesDir,
+                        "backlot-personal-space-photos/$spaceId/${photo.fileName}").readBytes())
+                    val repeated = release.releaseOwnerVerifiedInternalOnly(true, pass)
+                    assertEquals(finalized.transactionId, repeated.transactionId)
+                    assertEquals(finalized.outcome, repeated.outcome)
+                    assertEquals(originalCheckpoint.escrowSha256, retainedSha(oldZip))
+                    assertEquals(originalCheckpoint.sourceSha256, retainedSha(selectedZip))
+                }
                 return@runBlocking
             }
             val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
