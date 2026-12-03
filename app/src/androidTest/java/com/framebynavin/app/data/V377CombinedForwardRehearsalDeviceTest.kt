@@ -68,12 +68,76 @@ class V377CombinedForwardRehearsalDeviceTest {
             val originalProject = incomingProject.copy(
                 id = "ci-combined-original-project", title = "Original screenplay")
             tasks.mutate { listOf(incomingProject) }
+            val withCreatorMedia = InstrumentationRegistry.getArguments()
+                .getString("ciCreatorMedia") == "true"
+            val ideas = IdeaVaultStore(app)
+            val voiceRoot = File(app.filesDir, "voice_ideas")
+            val incomingVoice = File(voiceRoot, "voice_idea_045ba519-8686-4d74-8d38-98c8b95c0041.m4a")
+            val originalVoice = File(voiceRoot, "voice_idea_045ba519-8686-4d74-8d38-98c8b95c0042.m4a")
+            // Synthetic nonempty payloads exercise media ownership and
+            // checksums, not audio decoding or playback.
+            val incomingAudio = "ci-selected-voice-bytes".toByteArray()
+            val originalAudio = "ci-original-voice-bytes".toByteArray()
+            fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256")
+                .digest(bytes).joinToString("") { "%02x".format(it) }
+            fun frame(color: Int): ByteArray {
+                val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+                return try {
+                    bitmap.eraseColor(color)
+                    ByteArrayOutputStream().also {
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }.toByteArray()
+                } finally { bitmap.recycle() }
+            }
+            val incomingFrame = frame(0xFF1166CC.toInt())
+            val originalFrame = frame(0xFFCC6611.toInt())
+            fun installFrame(bytes: ByteArray, name: String) {
+                CreatorHeroArchive.import(app, org.json.JSONArray().put(org.json.JSONObject()
+                    .put("name", name).put("sha256", digest(bytes))
+                    .put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
+                    .toString())
+            }
+            fun voiceIdea(id: String, file: File) = CreatorIdea(
+                id = id, title = id, captureType = IdeaCaptureType.VOICE,
+                audioLocalPath = file.absolutePath, audioDurationMillis = 1000,
+                audioMimeType = "audio/mp4", audioSyncState = IdeaAudioSyncState.LOCAL_ONLY,
+            )
+            suspend fun verifyCreatorMedia(originalOutcome: Boolean) {
+                if (!withCreatorMedia) return
+                val expectedIdeaId = if (originalOutcome) "ci-original-voice" else "ci-selected-voice"
+                val expectedAudio = if (originalOutcome) originalAudio else incomingAudio
+                val expectedFrame = if (originalOutcome) originalFrame else incomingFrame
+                val live = ideas.load().single()
+                assertEquals(expectedIdeaId, live.id)
+                val installed = File(live.audioLocalPath)
+                assertEquals(voiceRoot.canonicalFile, installed.canonicalFile.parentFile)
+                assertArrayEquals(expectedAudio, installed.readBytes())
+                assertArrayEquals(originalAudio, originalVoice.readBytes())
+                val frames = org.json.JSONArray(CreatorHeroArchive.captureOriginalOrder(app))
+                assertEquals(1, frames.length())
+                assertEquals(digest(expectedFrame), frames.getJSONObject(0).getString("sha256"))
+                assertArrayEquals(expectedFrame, File(app.filesDir,
+                    "best_frames_original/" + frames.getJSONObject(0).getString("name")).readBytes())
+            }
+            if (withCreatorMedia) {
+                check(voiceRoot.mkdirs() || voiceRoot.isDirectory)
+                incomingVoice.writeBytes(incomingAudio)
+                ideas.save(listOf(voiceIdea("ci-selected-voice", incomingVoice)))
+                installFrame(incomingFrame, "ci-selected-frame.png")
+            }
             val creatorFile = File(sourceDir, "creator.fbnbackup")
             creatorFile.outputStream().buffered().use {
                 PortableCreatorBackupManager(app).writeBackup(it)
             }
             // Synthetic CI setup only; simulate selecting a different device's archive.
             tasks.mutate { listOf(originalProject) }
+            if (withCreatorMedia) {
+                originalVoice.writeBytes(originalAudio)
+                ideas.save(listOf(voiceIdea("ci-original-voice", originalVoice)))
+                check(incomingVoice.delete())
+                installFrame(originalFrame, "ci-original-frame.png")
+                verifyCreatorMedia(true)
+            }
             weekly.save(listOf(sourceSlot.copy(
                 id = "ci-combined-original-slot", title = "Original production",
             )))
@@ -228,6 +292,11 @@ class V377CombinedForwardRehearsalDeviceTest {
                 assertFalse(creatorInverse.mayReleaseH4OrEscrow)
                 val originalVerified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
                 assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, originalVerified.outcome)
+                if (withCreatorMedia) {
+                    assertEquals(1, originalVerified.voiceIdeaCount)
+                    assertEquals(1, originalVerified.bestFrameCount)
+                    verifyCreatorMedia(true)
+                }
                 assertEquals(originalVerified.expectedCreatorRecordSha256, originalVerified.liveCreatorRecordSha256)
                 assertEquals(originalVerified.expectedPersonalSha256, originalVerified.livePersonalSha256)
                 assertEquals(inverse.originalPersonalDigest, originalVerified.expectedPersonalSha256)
@@ -301,6 +370,11 @@ class V377CombinedForwardRehearsalDeviceTest {
             )
             val verified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
             assertEquals(V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED, verified.outcome)
+            if (withCreatorMedia) {
+                assertEquals(1, verified.voiceIdeaCount)
+                assertEquals(1, verified.bestFrameCount)
+                verifyCreatorMedia(false)
+            }
             assertEquals(verified.expectedCreatorRecordSha256, verified.liveCreatorRecordSha256)
             assertEquals(verified.expectedPersonalSha256, verified.livePersonalSha256)
             assertTrue(verified.archivedNativePersonalVerified)
