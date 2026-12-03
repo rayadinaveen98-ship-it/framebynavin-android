@@ -88,6 +88,73 @@ class V380VerifiedBackupExportDeviceTest {
             assertEquals(saved, requireNotNull(resolver.openInputStream(uri)).use {
                 V341UnifiedBackupManager(app).verify(pass, it)
             })
+            // Use a DIFFERENT test-created document. Preserve the successful
+            // backup, and make the actual provider sink fail after 64 bytes.
+            val failedUri = requireNotNull(resolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "backlot-ci-failed-" + UUID.randomUUID() + ".backlot")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                },
+            ))
+            try {
+                val goodBytes = requireNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
+                val creatorBefore = V343UnifiedBaselineReader(app)
+                val creatorJson = CreatorBackupManager(app).createCloudBackupForUnifiedReadOnlyBaseline()
+                val personalBefore = com.framebynavin.app.personal.V301LocalRecoveryReader(app).readV2()
+                val before = creatorBefore.fingerprintUnverifiedInterrupted(creatorJson, personalBefore)
+                fun stagedNames() = app.cacheDir.listFiles().orEmpty()
+                    .filter { it.name.startsWith("backlot-unified-export-") }
+                    .map { it.name }.toSet()
+                val stagingBefore = stagedNames()
+                var written = 0
+                var closed = false
+                val failingExporter = V380VerifiedBackupExport(app) { destination ->
+                    object : java.io.OutputStream() {
+                        override fun write(b: Int) {
+                            if (written == 64) throw java.io.IOException("CI simulated destination storage full")
+                            destination.write(b)
+                            written++
+                        }
+                        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                            for (i in offset until offset + length) write(bytes[i].toInt() and 255)
+                        }
+                        override fun close() {
+                            destination.close()
+                            closed = true
+                        }
+                    }
+                }
+                val failure = runCatching { failingExporter.save(failedUri, pass) }
+                assertTrue(failure.isFailure)
+                assertTrue(failure.exceptionOrNull() is java.io.IOException)
+                assertEquals(64, written)
+                assertTrue(closed)
+                // Partial provider document is NOT deleted or advertised as
+                // valid. A verified prior backup remains byte-for-byte intact.
+                val partial = requireNotNull(resolver.openInputStream(failedUri)).use { it.readBytes() }
+                assertEquals(64, partial.size)
+                assertTrue(runCatching {
+                    V341UnifiedBackupManager(app).verify(pass, java.io.ByteArrayInputStream(partial))
+                }.isFailure)
+                assertArrayEquals(goodBytes, requireNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
+                assertEquals(stagingBefore, stagedNames())
+                val after = creatorBefore.fingerprintUnverifiedInterrupted(
+                    CreatorBackupManager(app).createCloudBackupForUnifiedReadOnlyBaseline(),
+                    com.framebynavin.app.personal.V301LocalRecoveryReader(app).readV2(),
+                )
+                assertEquals(before, after)
+                assertFalse(V382RecoveryEvidenceGuard.blocksNewOperations(app))
+                // Retry to the explicitly selected disposable destination;
+                // checksum readback must now succeed without reopening app.
+                val retried = exporter.save(failedUri, pass)
+                assertEquals(retried, requireNotNull(resolver.openInputStream(failedUri)).use {
+                    V341UnifiedBackupManager(app).verify(pass, it)
+                })
+                assertEquals(stagingBefore, stagedNames())
+            } finally { resolver.delete(failedUri, null, null) }
         } finally {
             pass.fill('\u0000')
             // Delete only the test-created MediaStore row, never owner data.
