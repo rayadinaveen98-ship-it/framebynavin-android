@@ -291,6 +291,26 @@ class V377CombinedForwardRehearsalDeviceTest {
                 assertEquals(originalCheckpoint.personalOriginalSha256, creatorInverse.originalPersonalFingerprint)
                 assertTrue(creatorInverse.bothOriginalsVerified)
                 assertFalse(creatorInverse.mayReleaseH4OrEscrow)
+                if (withCreatorMedia) {
+                    // A retained incoming copy is permitted only by its
+                    // authenticated bytes; an unrelated copy must still block.
+                    val retainedTarget = requireNotNull(voiceRoot.listFiles()).filter {
+                        it.isFile && it.readBytes().contentEquals(incomingAudio)
+                    }
+                    assertTrue(retainedTarget.isNotEmpty())
+                    val unknown = File(voiceRoot, "ci-unknown-retained-copy.m4a")
+                    check(!unknown.exists())
+                    unknown.writeBytes("ci-unapproved-media".toByteArray())
+                    try {
+                        val denied = runCatching {
+                            V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
+                        }
+                        assertTrue(denied.isFailure)
+                        assertTrue(denied.exceptionOrNull()?.message.orEmpty().contains("Unknown, altered or partial Voice Idea copy"))
+                        assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+                        assertArrayEquals("ci-unapproved-media".toByteArray(), unknown.readBytes())
+                    } finally { check(unknown.delete()) }
+                }
                 val originalVerified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
                 assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, originalVerified.outcome)
                 if (withCreatorMedia) {
