@@ -226,7 +226,33 @@ class V377CombinedForwardRehearsalDeviceTest {
                 V357UnifiedCreatorForwardStage(app).executeInternalOnly(false, pass)
             }.isFailure)
             assertEquals(V344UnifiedRestoreStep.PREPARED_NO_WRITES, journal.requireCheckpointReadOnly().step)
-            val creator = V357UnifiedCreatorForwardStage(app).executeInternalOnly(true, pass)
+            val nativeCreatorObserver: (() -> Unit)? =
+                if (InstrumentationRegistry.getArguments()
+                    .getString("ciInterruptNativeCreator") != "true") null else {
+                    {
+                        check(withCreatorMedia)
+                        val pending = File(app.filesDir, "creator_restore_recovery_v181/pending.json")
+                        check(pending.isFile)
+                        val frames = org.json.JSONArray(CreatorHeroArchive.captureOriginalOrder(app))
+                        check(frames.length() == 1)
+                        check(frames.getJSONObject(0).getString("sha256") == digest(incomingFrame))
+                        val marker = File(app.cacheDir, "ci-native-creator-interruption-ready")
+                        check(!marker.exists())
+                        marker.outputStream().use { out ->
+                            out.write(listOf(android.os.Process.myPid().toString(),
+                                reservedCheckpoint.transactionId, reservedCheckpoint.sourceSha256,
+                                reservedCheckpoint.escrowSha256, digest(originalAudio),
+                                digest(originalFrame)).joinToString("\n").toByteArray(Charsets.UTF_8))
+                            out.fd.sync()
+                        }
+                        android.util.Log.i("BacklotCiInterruption",
+                            "READY_NATIVE_CREATOR_PID=" + android.os.Process.myPid())
+                        Thread.sleep(180_000L)
+                        error("CI must force-stop after Creator images committed before native marker clear")
+                    }
+                }
+            val creator = V357UnifiedCreatorForwardStage(app, nativeCreatorObserver)
+                .executeInternalOnly(true, pass)
             assertEquals(V344UnifiedRestoreStep.CREATOR_WRITTEN, creator.checkpointReached)
             assertEquals(1, creator.restoredCreatorProjects)
             assertFalse(creator.combinedRestoreComplete)
@@ -512,6 +538,78 @@ class V377CombinedForwardRehearsalDeviceTest {
     }
 
     /** Separate instrumentation invocation, no pm clear: real process death at CREATOR_WRITTEN. */
+    @Test fun reverseNativeCreatorAfterExternallyForcedProcessDeath() = runBlocking {
+        HardeningTestEnvironment.requireCiEmulator()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        CreatorDataGate.installUnifiedRecoveryFence(app)
+        val recorded = File(app.cacheDir, "ci-native-creator-interruption-ready").readLines()
+        assertEquals(6, recorded.size)
+        assertNotEquals(recorded[0].toInt(), android.os.Process.myPid())
+        val pass = "ci-combined-forward-only-2026".toCharArray()
+        try {
+            val journal = V344UnifiedRestoreJournal(app)
+            val cp = journal.requireCheckpointReadOnly()
+            assertEquals(V344UnifiedRestoreStep.BEFORE_CREATOR, cp.step)
+            assertEquals(recorded[1], cp.transactionId)
+            assertEquals(recorded[2], cp.sourceSha256)
+            assertEquals(recorded[3], cp.escrowSha256)
+            val native = V364UnifiedCreatorPendingRecoveryProof(app).inspectReadOnly()
+                as V364UnifiedCreatorPendingRecoveryProof.Assessment.BoundOriginal
+            assertEquals(cp.creatorOriginalSha256, native.originalCreatorFingerprint)
+            assertEquals(cp.transactionId, native.combinedTransactionId)
+            assertEquals(1, native.verifiedOriginalBestFrameCount)
+            assertTrue(File(app.filesDir, "creator_restore_recovery_v181/pending.json").isFile)
+            assertEquals(listOf("ci-combined-incoming-project"), TaskStore(app).load().map { it.id })
+            assertEquals(listOf("ci-combined-original-reminder"), PersonalReminderStore(app).load().map { it.id })
+            assertTrue(V382RecoveryEvidenceGuard.blocksNewOperations(app))
+            assertTrue(runCatching { TaskStore(app).mutate { emptyList() } }.isFailure)
+            val proof = V346UnifiedInterruptedRecoveryReview(app).inspect(true, pass)
+            V347OwnerRecoveryDecisionJournal(app).recordChoice(
+                proof, V347OwnerRecoveryChoice.REQUEST_REVERSE_ORIGINAL, true,
+            )
+            val reverse = V368UnifiedCreatorNativeReverseStage(app)
+            assertTrue(runCatching {
+                reverse.restoreBothOriginalBeforePersonalWritesInternalOnly(false, pass)
+            }.isFailure)
+            val restored = reverse.restoreBothOriginalBeforePersonalWritesInternalOnly(true, pass)
+            assertEquals(cp.transactionId, restored.transactionId)
+            assertEquals(cp.creatorOriginalSha256, restored.originalCreatorFingerprint)
+            assertEquals(cp.personalOriginalSha256, restored.originalPersonalFingerprint)
+            assertTrue(restored.nativeCreatorRewound)
+            assertEquals(1, restored.originalVoiceCount)
+            assertEquals(1, restored.originalBestFrames)
+            assertFalse(File(app.filesDir, "creator_restore_recovery_v181/pending.json").exists())
+            val verified = V377UnifiedFinalVerification(app).inspectOwnerApproved(true, pass)
+            assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, verified.outcome)
+            assertEquals(verified.expectedCreatorRecordSha256, verified.liveCreatorRecordSha256)
+            assertEquals(verified.expectedPersonalSha256, verified.livePersonalSha256)
+            assertEquals(1, verified.voiceIdeaCount)
+            assertEquals(1, verified.bestFrameCount)
+            assertEquals(cp, journal.requireCheckpointReadOnly())
+            val receipt = V377UnifiedFinalVerification(app).recordVerifiedOwnerOutcomeInternalOnly(true, pass)
+            assertEquals(verified, receipt)
+            val finalized = V379UnifiedReleaseCoordinator(app).releaseOwnerVerifiedInternalOnly(true, pass)
+            assertEquals(V377VerifiedOwnerOutcome.ORIGINAL_RESTORED, finalized.outcome)
+            assertTrue(finalized.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal)
+            assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+            assertEquals(listOf("ci-combined-original-project"), TaskStore(app).load().map { it.id })
+            assertEquals(listOf("ci-combined-original-reminder"), PersonalReminderStore(app).load().map { it.id })
+            val voice = IdeaVaultStore(app).load().single()
+            assertEquals("ci-original-voice", voice.id)
+            fun digest(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            assertEquals(recorded[4], digest(File(voice.audioLocalPath)))
+            val frame = org.json.JSONArray(CreatorHeroArchive.captureOriginalOrder(app)).getJSONObject(0)
+            assertEquals(recorded[5], frame.getString("sha256"))
+            assertEquals(recorded[5], digest(File(app.filesDir, "best_frames_original/" + frame.getString("name"))))
+            val history = File(app.filesDir, "backlot-unified-retained-recovery-history-v1/" + cp.transactionId)
+            assertEquals(cp.escrowSha256, digest(File(history,
+                "backlot-unified-owner-recovery-escrow-v1/original-owner-encrypted-unified.zip")))
+            assertEquals(cp.sourceSha256, digest(File(history,
+                "backlot-unified-owner-restore-preparation-v1/incoming-unified-encrypted.zip")))
+        } finally { pass.fill('\u0000') }
+    }
+
     @Test fun resumeNativePersonalAfterExternallyForcedProcessDeath() = runBlocking {
         HardeningTestEnvironment.requireCiEmulator()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
