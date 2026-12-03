@@ -238,9 +238,65 @@ class V377CombinedForwardRehearsalDeviceTest {
                 assertEquals(listOf(incomingProject.id), tasks.load().map { it.id })
                 assertEquals(setOf(originalReminder.id, incomingReminder.id), reminders.load().map { it.id }.toSet())
                 verifyCreatorMedia(false)
-                // Until repeat-restore receipt retirement is certified, the
-                // controller must fail closed, not overwrite prior evidence.
                 assertTrue(runCatching { flow.reviewPrepared(pass) }.isFailure)
+                if (InstrumentationRegistry.getArguments().getString("ciRepeatOwnerRestore") == "true") {
+                    check(withCreatorMedia)
+                    val releaseJournal = V379UnifiedReleaseJournal(app)
+                    val terminal = kotlinx.coroutines.withTimeout(120_000L) {
+                        var state = releaseJournal.inspect()
+                        while (state?.step != V379ReleaseStep.ALARMS_RECONCILED) {
+                            kotlinx.coroutines.delay(500)
+                            state = releaseJournal.inspect()
+                        }
+                        requireNotNull(state)
+                    }
+                    assertEquals(cp.transactionId, terminal.transactionId)
+                    val history = File(app.filesDir,
+                        "backlot-unified-retained-recovery-history-v1/" + cp.transactionId)
+                    val priorOriginal = File(history,
+                        "backlot-unified-owner-recovery-escrow-v1/original-owner-encrypted-unified.zip")
+                    val priorSelected = File(history,
+                        "backlot-unified-owner-restore-preparation-v1/incoming-unified-encrypted.zip")
+                    assertEquals(cp.escrowSha256, digest(priorOriginal.readBytes()))
+                    assertEquals(cp.sourceSha256, digest(priorSelected.readBytes()))
+                    assertTrue(runCatching { flow.retainCompletedHistory(false) }.isFailure)
+                    // Simulate a death between the two atomic directory moves.
+                    // No live writes or artificially advanced alarm receipt.
+                    V379AtomicOwnerHistory.retain(app, cp.transactionId,
+                        "backlot-unified-verified-outcome-v1", true)
+                    assertFalse(V378UnifiedVerifiedEvidenceJournal(app).hasEvidence())
+                    assertEquals(receipt,
+                        V378UnifiedVerifiedEvidenceJournal(app).inspectRetained(cp.transactionId))
+                    assertEquals(terminal, releaseJournal.inspect())
+                    assertEquals(cp.transactionId, V392OwnerRestoreFlow(app).retainCompletedHistory(true))
+                    assertFalse(releaseJournal.hasEvidence())
+                    assertEquals(terminal, releaseJournal.inspectRetained(cp.transactionId))
+                    assertEquals(null, flow.retainCompletedHistory(true))
+                    // Real second restore: first transaction's independently
+                    // verified original becomes the selected source. Personal
+                    // additions from the first restore remain on the device.
+                    priorOriginal.inputStream().buffered().use {
+                        V342UnifiedRestorePreparationStore(app).prepare(it, pass, ownerRequested = true)
+                    }
+                    val nextReview = flow.reviewPrepared(pass)
+                    val next = flow.protectOriginalAndReserve(nextReview.source, pass, consent)
+                    assertNotEquals(cp.transactionId, next.transactionId)
+                    val second = flow.executeReserved(next, pass, consent)
+                    assertEquals(next.transactionId, second.transactionId)
+                    assertEquals(V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED, second.outcome)
+                    val secondRelease = flow.finalizeVerified(next.transactionId, pass, true)
+                    assertEquals(next.transactionId, secondRelease.transactionId)
+                    assertTrue(secondRelease.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal)
+                    assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+                    assertEquals(listOf(originalProject.id), tasks.load().map { it.id })
+                    assertEquals(setOf(originalReminder.id, incomingReminder.id), reminders.load().map { it.id }.toSet())
+                    verifyCreatorMedia(true)
+                    assertEquals(receipt,
+                        V378UnifiedVerifiedEvidenceJournal(app).inspectRetained(cp.transactionId))
+                    assertEquals(terminal, releaseJournal.inspectRetained(cp.transactionId))
+                    assertEquals(cp.escrowSha256, digest(priorOriginal.readBytes()))
+                    assertEquals(cp.sourceSha256, digest(priorSelected.readBytes()))
+                }
                 return@runBlocking
             }
             val original = V343UnifiedRecoveryEscrow(app).retainOriginal(true, pass)
