@@ -91,7 +91,7 @@ internal class V343UnifiedRecoveryEscrow(
                 val nonClosing = object : FilterOutputStream(file) {
                     override fun close() { flush() }
                 }
-                manager.export(passphrase, DigestOutputStream(nonClosing, digest))
+                manager.exportExactOriginal(passphrase, DigestOutputStream(nonClosing, digest))
                 file.fd.sync()
             }
             val size = rollback.length()
@@ -100,7 +100,26 @@ internal class V343UnifiedRecoveryEscrow(
 
             // Authenticate both canonical sections AND all owned media from
             // the finalized escrow, not just the in-memory export receipt.
-            rollback.inputStream().buffered().use { manager.verify(passphrase, it) }
+            rollback.inputStream().buffered().use { manager.verifyExactOriginal(passphrase, it) }
+            // Authenticate the actual inner original against the captured
+            // native baseline BEFORE publishing an escrow or reserving H4.
+            val nativeOriginalDigest = rollback.inputStream().buffered().use { input ->
+                V341UnifiedOwnerArchive.stageAndVerify(input, passphrase, app.cacheDir).use { staged ->
+                    staged.personal.inputStream().buffered().use { inner ->
+                        com.framebynavin.app.personal.V300EncryptedPersonalArchive
+                            .stageAndVerify(inner, passphrase, app.cacheDir).use { exact ->
+                                V343UnifiedBaselineReader(app).personalFingerprintForInterrupted(
+                                    com.framebynavin.app.personal.V301LocalRecoverySnapshot(
+                                        exact.components, exact.photos.map { it.photo }, true,
+                                    ),
+                                )
+                            }
+                    }
+                }
+            }
+            check(nativeOriginalDigest == before.personalSha256) {
+                "Encrypted original Personal escrow differs from exact live baseline"
+            }
             val after = V343UnifiedBaselineReader(app).capture()
             check(V343UnifiedBaselinePolicy.noDrift(before, after)) {
                 "Creator or Personal records changed while building the original-data escrow"
@@ -211,7 +230,7 @@ internal class V343UnifiedRecoveryEscrow(
                 }
                 val target = selected.inspectPrepared(password)
                 val baseline = rollback.inputStream().buffered().use {
-                    manager.verify(password, it)
+                    manager.verifyExactOriginal(password, it)
                 }
                 val current = V343UnifiedBaselineReader(app).capture()
                 V343UnifiedRecoveryReview(
