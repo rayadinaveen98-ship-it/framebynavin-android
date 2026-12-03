@@ -250,15 +250,23 @@ internal class V377UnifiedFinalVerification(context: Context) {
                             else h4Fingerprint.creatorRecordFingerprintIgnoringLocalVoicePaths(
                                 creator,
                             )
-                            val personalCurrent = if (outcome ==
-                                V377VerifiedOwnerOutcome.ORIGINAL_RESTORED)
-                                h4Fingerprint.personalFingerprintForInterrupted(personal)
-                            else Phase1V2RestoreFingerprint.calculate(
+                            // The recipe digest and H4 original fingerprint
+                            // have different canonical envelopes. Never compare
+                            // one algorithm's output against the other's digest.
+                            val personalCurrent = Phase1V2RestoreFingerprint.calculate(
                                 personal.components, personal.photos,
                             )
-                            check(creatorExpected == creatorCurrent &&
-                                personalCurrent == expectedPersonal) {
-                                "Live Creator or Personal records do not match selected owner outcome"
+                            check(creatorExpected == creatorCurrent) {
+                                "Live Creator records do not match selected owner outcome"
+                            }
+                            check(personalCurrent == expectedPersonal) {
+                                "Live Personal recipe digest does not match selected owner outcome"
+                            }
+                            if (outcome == V377VerifiedOwnerOutcome.ORIGINAL_RESTORED) {
+                                check(h4Fingerprint.personalFingerprintForInterrupted(personal) ==
+                                    cp.personalOriginalSha256) {
+                                    "Live original Personal fingerprint does not match H4 baseline"
+                                }
                             }
                             val voice = V367UnifiedCreatorOriginalVoiceSafety(app)
                                 .inspectOriginalIdeaReferencesReadOnly(
@@ -359,7 +367,7 @@ internal class V377UnifiedFinalVerification(context: Context) {
                                     check(handoff ==
                                         V359UnifiedPersonalV2HandoffJournal
                                             .Inspection.NotPrepared &&
-                                        personalCurrent ==
+                                        h4Fingerprint.personalFingerprintForInterrupted(personal) ==
                                             cp.personalOriginalSha256) {
                                         "Original Personal claim has unknown pending native v2 evidence"
                                     }
