@@ -207,6 +207,42 @@ class V377CombinedForwardRehearsalDeviceTest {
                 V342UnifiedRestorePreparationStore(app).prepare(it, pass, ownerRequested = true)
             }
             assertFalse(prepared.canCommitUnifiedRestore)
+            if (InstrumentationRegistry.getArguments().getString("ciOwnerRestoreFlow") == "true") {
+                val flow = V392OwnerRestoreFlow(app)
+                val reviewed = flow.reviewPrepared(pass)
+                val consent = V392OwnerRestoreFlow.Consent(true, true, true, true)
+                assertTrue(runCatching {
+                    flow.protectOriginalAndReserve(reviewed.source, pass,
+                        consent.copy(creatorReplacement = false))
+                }.isFailure)
+                assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+                assertEquals(listOf(originalProject.id), tasks.load().map { it.id })
+                val cp = flow.protectOriginalAndReserve(reviewed.source, pass, consent)
+                assertEquals(V344UnifiedRestoreStep.PREPARED_NO_WRITES, cp.step)
+                assertEquals(listOf(originalProject.id), tasks.load().map { it.id })
+                assertTrue(runCatching {
+                    flow.executeReserved(cp, pass, consent.copy(personalAdditions = false))
+                }.isFailure)
+                assertEquals(cp, V344UnifiedRestoreJournal(app).requireCheckpointReadOnly())
+                val receipt = flow.executeReserved(cp, pass, consent)
+                assertEquals(V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED, receipt.outcome)
+                assertEquals(cp.transactionId, receipt.transactionId)
+                assertTrue(V344UnifiedRestoreJournal.hasPendingFor(app))
+                assertTrue(runCatching {
+                    flow.finalizeVerified(cp.transactionId, pass, false)
+                }.isFailure)
+                val released = flow.finalizeVerified(cp.transactionId, pass, true)
+                assertEquals(cp.transactionId, released.transactionId)
+                assertTrue(released.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal)
+                assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+                assertEquals(listOf(incomingProject.id), tasks.load().map { it.id })
+                assertEquals(setOf(originalReminder.id, incomingReminder.id), reminders.load().map { it.id }.toSet())
+                verifyCreatorMedia(false)
+                // Until repeat-restore receipt retirement is certified, the
+                // controller must fail closed, not overwrite prior evidence.
+                assertTrue(runCatching { flow.reviewPrepared(pass) }.isFailure)
+                return@runBlocking
+            }
             val original = V343UnifiedRecoveryEscrow(app).retainOriginal(true, pass)
             val reserved = V349UnifiedRestoreReservation(app).reserveOnly(pass, true)
             val journal = V344UnifiedRestoreJournal(app)
