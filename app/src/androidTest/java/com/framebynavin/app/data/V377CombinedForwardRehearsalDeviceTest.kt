@@ -35,6 +35,7 @@ class V377CombinedForwardRehearsalDeviceTest {
         val sourceDir = File(app.cacheDir, "ci-combined-forward-fixture")
         check(sourceDir.mkdir())
         val pass = "ci-combined-forward-only-2026".toCharArray()
+        val secondPass = "ci-distinct-repeat-archive-2026".toCharArray()
         try {
             // Synthetic malformed cached identity must fail closed, not clear credentials.
             val cloudPrefs = app.getSharedPreferences("creator_cloud_v13", android.content.Context.MODE_PRIVATE)
@@ -203,6 +204,30 @@ class V377CombinedForwardRehearsalDeviceTest {
             selected.outputStream().buffered().use {
                 V341UnifiedOwnerArchive.write(creatorFile, personalFile, pass, it)
             }
+            val differentPasswordRepeat = InstrumentationRegistry.getArguments()
+                .getString("ciDifferentPasswordRepeat") == "true"
+            val secondSelected = File(sourceDir, "second-portable-unified.zip")
+            if (differentPasswordRepeat) {
+                check(withCreatorMedia)
+                check(InstrumentationRegistry.getArguments().getString("ciOwnerRestoreFlow") == "true")
+                check(InstrumentationRegistry.getArguments().getString("ciRepeatOwnerRestore") == "true")
+                check(!pass.contentEquals(secondPass))
+                // A separate real portable backup of the original live state,
+                // created BEFORE the first restore using an independent passphrase.
+                secondSelected.outputStream().buffered().use {
+                    V341UnifiedBackupManager(app).export(secondPass, it)
+                }
+                secondSelected.inputStream().buffered().use {
+                    V341UnifiedBackupManager(app).verify(secondPass, it)
+                }
+                assertTrue(runCatching {
+                    secondSelected.inputStream().buffered().use {
+                        V341UnifiedBackupManager(app).verify(pass, it)
+                    }
+                }.isFailure)
+                assertEquals(listOf(originalProject.id), tasks.load().map { it.id })
+                verifyCreatorMedia(true)
+            }
             val prepared = selected.inputStream().buffered().use {
                 V342UnifiedRestorePreparationStore(app).prepare(it, pass, ownerRequested = true)
             }
@@ -275,16 +300,26 @@ class V377CombinedForwardRehearsalDeviceTest {
                     // Real second restore: first transaction's independently
                     // verified original becomes the selected source. Personal
                     // additions from the first restore remain on the device.
-                    priorOriginal.inputStream().buffered().use {
-                        V342UnifiedRestorePreparationStore(app).prepare(it, pass, ownerRequested = true)
+                    val nextSource = if (differentPasswordRepeat) secondSelected else priorOriginal
+                    val nextPass = if (differentPasswordRepeat) secondPass else pass
+                    val nextSourceSha = digest(nextSource.readBytes())
+                    nextSource.inputStream().buffered().use {
+                        V342UnifiedRestorePreparationStore(app).prepare(it, nextPass, ownerRequested = true)
                     }
-                    val nextReview = flow.reviewPrepared(pass)
-                    val next = flow.protectOriginalAndReserve(nextReview.source, pass, consent)
+                    if (differentPasswordRepeat) {
+                        assertTrue(runCatching { flow.reviewPrepared(pass) }.isFailure)
+                        assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+                        assertEquals(listOf(incomingProject.id), tasks.load().map { it.id })
+                        verifyCreatorMedia(false)
+                    }
+                    val nextReview = flow.reviewPrepared(nextPass)
+                    val next = flow.protectOriginalAndReserve(nextReview.source, nextPass, consent)
                     assertNotEquals(cp.transactionId, next.transactionId)
-                    val second = flow.executeReserved(next, pass, consent)
+                    assertEquals(nextSourceSha, next.sourceSha256)
+                    val second = flow.executeReserved(next, nextPass, consent)
                     assertEquals(next.transactionId, second.transactionId)
                     assertEquals(V377VerifiedOwnerOutcome.SELECTED_TARGET_RESTORED, second.outcome)
-                    val secondRelease = flow.finalizeVerified(next.transactionId, pass, true)
+                    val secondRelease = flow.finalizeVerified(next.transactionId, nextPass, true)
                     assertEquals(next.transactionId, secondRelease.transactionId)
                     assertTrue(secondRelease.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal)
                     assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
@@ -296,6 +331,21 @@ class V377CombinedForwardRehearsalDeviceTest {
                     assertEquals(terminal, releaseJournal.inspectRetained(cp.transactionId))
                     assertEquals(cp.escrowSha256, digest(priorOriginal.readBytes()))
                     assertEquals(cp.sourceSha256, digest(priorSelected.readBytes()))
+                    if (differentPasswordRepeat) {
+                        val secondHistory = File(app.filesDir,
+                            "backlot-unified-retained-recovery-history-v1/" + next.transactionId)
+                        val secondOriginal = File(secondHistory,
+                            "backlot-unified-owner-recovery-escrow-v1/original-owner-encrypted-unified.zip")
+                        assertEquals(next.escrowSha256, digest(secondOriginal.readBytes()))
+                        secondOriginal.inputStream().buffered().use {
+                            V341UnifiedOwnerArchive.stageAndVerify(it, secondPass, app.cacheDir).use { _ -> }
+                        }
+                        assertTrue(runCatching {
+                            secondOriginal.inputStream().buffered().use {
+                                V341UnifiedOwnerArchive.stageAndVerify(it, pass, app.cacheDir).use { _ -> }
+                            }
+                        }.isFailure)
+                    }
                 }
                 return@runBlocking
             }
@@ -624,6 +674,7 @@ class V377CombinedForwardRehearsalDeviceTest {
             assertEquals(checkpoint.sourceSha256, digest(targetFile))
         } finally {
             pass.fill('\u0000')
+            secondPass.fill('\u0000')
             // Only the synthetic input files; NEVER delete retained recovery evidence.
             sourceDir.deleteRecursively()
         }
