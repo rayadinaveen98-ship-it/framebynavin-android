@@ -25,7 +25,12 @@ import kotlinx.coroutines.withContext
  * writes after any crash; interrupted v2 transactions require owner consent
  * and BOTH ZIP passwords to resume. No background auto-recovery.
  */
-internal class Phase1V2OwnerRestoreCoordinator(context: Context) {
+internal class Phase1V2OwnerRestoreCoordinator(
+    context: Context,
+    // Per-instance internal QA observer only. Null in every normal caller;
+    // never a persisted setting, broadcast, preference or mutation permit.
+    private val afterDomainWriteBeforeCheckpoint: (suspend (Phase1V2RestoreStep) -> Unit)? = null,
+) {
     private val app = context.applicationContext
     private val reader = V301LocalRecoveryReader(app)
     private val legacyRoot = StabilizationPersonalMutationGate.journalRootFor(app)
@@ -291,6 +296,9 @@ internal class Phase1V2OwnerRestoreCoordinator(context: Context) {
                 }
             }
             write()
+            // At this boundary the real domain write has completed, but the
+            // durable journal still says BEFORE. Recovery must replay safely.
+            afterDomainWriteBeforeCheckpoint?.invoke(before)
             journal.checkpoint(before, done, System.currentTimeMillis())
         }
 
