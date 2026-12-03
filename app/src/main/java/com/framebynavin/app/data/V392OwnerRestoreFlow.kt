@@ -47,6 +47,7 @@ internal class V392OwnerRestoreFlow(context: Context) {
             check(!V382RecoveryEvidenceGuard.blocksNewOperations(app)) {
                 "Existing recovery evidence must be reviewed first"
             }
+            V393CompletedRestoreRetention(app).retainCompleted()
             requireFreshReceiptSlots()
             // Validate the actual file selected by the owner, then retain
             // the encrypted bytes. Never rely on the original provider URI
@@ -148,6 +149,14 @@ internal class V392OwnerRestoreFlow(context: Context) {
                 "Verified outcome is missing or belongs to a different restore"
             }
             V379UnifiedReleaseCoordinator(app).releaseOwnerVerifiedInternalOnly(true, password)
+        }
+    }
+
+    /** Retry terminal receipt retirement only, without starting a new restore. */
+    internal suspend fun retainCompletedHistory(ownerConfirmed: Boolean): String? = gate.withLock {
+        withContext(Dispatchers.IO) {
+            require(ownerConfirmed)
+            V393CompletedRestoreRetention(app).retainCompleted()
         }
     }
 
