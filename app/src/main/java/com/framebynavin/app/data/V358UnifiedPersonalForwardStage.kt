@@ -35,7 +35,11 @@ import kotlinx.coroutines.withContext
  * This class cannot finish or release a combined restore. Actual owner-
  * reviewed partial-write forward/rollback still must be implemented first.
  */
-internal class V358UnifiedPersonalForwardStage(context: Context) {
+internal class V358UnifiedPersonalForwardStage(
+    context: Context,
+    private val afterDomainWriteBeforeCheckpoint:
+        (suspend (com.framebynavin.app.personal.Phase1V2RestoreStep) -> Unit)? = null,
+) {
     private val app = context.applicationContext
     private val journal = V344UnifiedRestoreJournal(app)
     private val ownerArchives = V346UnifiedInterruptedRecoveryReview(app)
@@ -124,7 +128,7 @@ internal class V358UnifiedPersonalForwardStage(context: Context) {
                             app, before,
                         ) {
                             unpacked.personal.inputStream().buffered().use { personalZip ->
-                                Phase1V2OwnerRestoreCoordinator(app).restoreOwnerApproved(
+                                Phase1V2OwnerRestoreCoordinator(app, afterDomainWriteBeforeCheckpoint).restoreOwnerApproved(
                                     selectedArchive = personalZip,
                                     selectedPassphrase = passphrase,
                                     escrowPassphrase = passphrase,
