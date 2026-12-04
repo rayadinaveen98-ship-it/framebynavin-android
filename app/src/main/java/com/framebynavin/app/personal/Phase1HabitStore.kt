@@ -288,6 +288,14 @@ internal class Phase1HabitStore(context: Context) {
         return mutate(preservePreviousForRecovery = false) { target }
     }
 
+    /** Restore exact original challenge history, with no target resurrection. */
+    internal suspend fun restoreCoveredCloudOriginal(raw: String): List<Phase1HabitChallenge> {
+        StabilizationPersonalMutationGate.requireCoveredReplacementWrite(
+            app, Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY, rollback = true)
+        val original = validateImport(raw)
+        return mutate(preservePreviousForRecovery = false) { original }
+    }
+
     suspend fun validatedPreviousRevision(): List<Phase1HabitChallenge>? =
         data.data.first()[lastGood]?.let { readChecked(it) }
 
