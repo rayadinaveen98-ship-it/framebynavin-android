@@ -5,7 +5,9 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -87,6 +89,35 @@ internal class V383DriveBinaryApi {
             } finally { conn.disconnect() }
         }
 
+    /** Lists metadata only. Remote entries are not proof of archive integrity. */
+    suspend fun listEncryptedCopies(accessToken: String, pageToken: String?): V383DriveInventoryPage =
+        withContext(Dispatchers.IO) {
+            pageToken?.let(::requirePageToken)
+            val fields = "nextPageToken,incompleteSearch,files(id,name,mimeType,size,createdTime,appProperties)"
+            val query = "trashed = false and name contains 'backlot-encrypted-v1-' " +
+                "and appProperties has { key='backlotFormat' and value='encrypted-unified-v1' }"
+            val params = linkedMapOf(
+                "spaces" to "appDataFolder", "corpora" to "user",
+                "pageSize" to MAX_INVENTORY_PAGE.toString(), "orderBy" to "createdTime desc",
+                "fields" to fields, "q" to query,
+            )
+            if (pageToken != null) params["pageToken"] = pageToken
+            val encoded = params.entries.joinToString("&") {
+                "${it.key}=${URLEncoder.encode(it.value, StandardCharsets.UTF_8.name())}"
+            }
+            currentCoroutineContext().ensureActive()
+            val conn = connection("https://www.googleapis.com/drive/v3/files?$encoded", "GET", accessToken)
+            try {
+                check(conn.responseCode == 200) { "Drive backup inventory could not be loaded" }
+                val result = conn.inputStream.use { parseInventoryPage(readMetadata(it)) }
+                check(result.nextPageToken == null || result.nextPageToken != pageToken) {
+                    "Drive inventory did not advance"
+                }
+                currentCoroutineContext().ensureActive()
+                result
+            } finally { conn.disconnect() }
+        }
+
     private fun connection(url: String, method: String, token: String): HttpURLConnection {
         require(token.isNotBlank() && token.none { it.isWhitespace() })
         return (URL(url).openConnection() as HttpURLConnection).apply {
@@ -112,6 +143,37 @@ internal class V383DriveBinaryApi {
     }
 
     companion object {
+        private const val MAX_INVENTORY_PAGE = 30
+        private fun requirePageToken(token: String) {
+            require(token.length in 1..2048 && token.none { it.isWhitespace() || it.isISOControl() })
+        }
+
+        internal fun parseInventoryPage(raw: String): V383DriveInventoryPage {
+            check(raw.toByteArray(StandardCharsets.UTF_8).size <= 65_536) { "Oversized Drive response" }
+            val json = JSONObject(raw)
+            check(!json.has("incompleteSearch") || !json.getBoolean("incompleteSearch")) { "Drive backup inventory is incomplete" }
+            val token = if (json.isNull("nextPageToken")) null else json.getString("nextPageToken")
+            token?.let(::requirePageToken)
+            val files = json.getJSONArray("files")
+            check(files.length() <= MAX_INVENTORY_PAGE)
+            val entries = List(files.length()) { i ->
+                val file = files.getJSONObject(i)
+                check(file.getString("mimeType") == "application/octet-stream")
+                check(file.getJSONObject("appProperties").getString("backlotFormat") == "encrypted-unified-v1")
+                val name = file.getString("name")
+                val id = file.getString("id")
+                check(name.matches(Regex("""backlot-encrypted-v1-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.backlot""")))
+                check(id.matches(Regex("[A-Za-z0-9_-]{1,256}")))
+                val size = file.getString("size").toLong()
+                check(size in 1..V383EncryptedDriveTransfer.MAX_ENCRYPTED_BYTES)
+                val createdAt = Instant.parse(file.getString("createdTime")).toEpochMilli()
+                check(createdAt > 0)
+                V383DriveInventoryEntry(id, createdAt, size)
+            }
+            check(entries.map { it.fileId }.distinct().size == entries.size)
+            return V383DriveInventoryPage(entries, token)
+        }
+
         internal fun requireUploadLocation(raw: String) {
             val uri = URI(raw)
             require(uri.scheme == "https" && uri.host == "www.googleapis.com" &&
