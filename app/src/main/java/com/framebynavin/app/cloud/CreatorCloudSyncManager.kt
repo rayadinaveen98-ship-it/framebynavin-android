@@ -253,7 +253,7 @@ class CreatorCloudSyncManager(context: Context) {
             current?.contentSha256 != cloud?.contentSha256) {
             return conflict(identity, prepared, current)
         }
-        return pushPrepared(session, identity, prepared, cloud?.contentSha256, true)
+        return pushPrepared(session, identity, prepared, cloud?.contentSha256, true, cloud?.revision)
     }
 
     private suspend fun pushPrepared(
@@ -262,6 +262,7 @@ class CreatorCloudSyncManager(context: Context) {
         prepared: PreparedCreatorSnapshot,
         expectedContentSha256: String?,
         bindWorkspace: Boolean,
+        expectedRevision: Long? = null,
     ): CreatorCloudSyncResult {
         requireCreatorWrite(identity)
         val pushed = api.pushCreatorSyncSnapshot(
@@ -276,10 +277,22 @@ class CreatorCloudSyncManager(context: Context) {
             projectCount = prepared.preview.projectCount,
             ideaCount = prepared.preview.ideaCount,
             deviceId = state.deviceId(),
+            expectedRevision = expectedRevision,
+            exactCas = CreatorExactCasReleaseGate.CERTIFIED,
         )
         return when (pushed.status) {
             "accepted", "unchanged" -> {
                 requireCreatorWrite(identity)
+                if (CreatorExactCasReleaseGate.CERTIFIED) {
+                    val confirmed = requireNotNull(api.fetchCreatorSyncHead(session))
+                    verifyRemote(confirmed)
+                    val revision = if (pushed.status == "accepted")
+                        Math.addExact(expectedRevision ?: 0L, 1L) else requireNotNull(expectedRevision)
+                    check(confirmed.revision == revision && pushed.revision == revision &&
+                        confirmed.contentSha256 == prepared.contentSha256 &&
+                        (pushed.status == "unchanged" || confirmed.payloadSha256 == prepared.payloadSha256))
+                    requireCreatorWrite(identity)
+                }
                 if (bindWorkspace) state.bindWorkspace(session.userId)
                 state.recordSuccess(session.userId, pushed.contentSha256.ifBlank { prepared.contentSha256 }, pushed.revision)
                 CreatorCloudSyncResult.Synced(pushed.revision, if (pushed.status == "accepted") "Creator records synced. Original Best Frames stay on this phone; export a separate Creator backup for photos." else "Creator records are up to date. Original Best Frames are not included in new cloud copies.")
@@ -457,3 +470,6 @@ private class CreatorCloudSyncStateStore(context: Context) {
         private const val KEY_WORKSPACE_OWNER = "workspace_owner_user_id"
     }
 }
+
+/** Closed until exact server CAS and compatible rollout are certified. */
+internal object CreatorExactCasReleaseGate { const val CERTIFIED = false }
