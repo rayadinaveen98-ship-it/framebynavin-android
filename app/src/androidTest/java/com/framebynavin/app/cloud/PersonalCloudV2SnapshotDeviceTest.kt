@@ -57,4 +57,52 @@ class PersonalCloudV2SnapshotDeviceTest {
         assertEquals(habit, PersonalCloudPortableSnapshotCodec.decode(combined.payload)
             .singleActivityChallenges().single())
     }
+
+    @Test fun reviewedV2AdditionsUseNativeJournalAndPreserveOriginalHistory() = runBlocking {
+        HardeningTestEnvironment.requireCiEmulator()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        val habits = Phase1HabitStore(app)
+        val reminders = PersonalReminderStore(app)
+        check(habits.load().isEmpty() && reminders.load().isEmpty())
+        val day = LocalDate.of(2026, 11, 7)
+        val old = Phase1HabitChallenge(
+            id = "ci-v2-original", activity = "Read screenplay", startDate = day,
+            zoneId = "Asia/Kolkata",
+        ).confirmToday(Instant.parse("2026-11-07T04:00:00Z"))
+        habits.create(old)
+        val incoming = old.copy(id = "ci-v2-incoming", activity = "Practice editing",
+            confirmations = emptyMap()).confirmToday(Instant.parse("2026-11-07T05:00:00Z"))
+            .noteForDay(day, "Completed exercise")
+        val personal = com.framebynavin.app.personal.PersonalCompletionBackupCodec.encode(
+            listOf(PersonalReminder(id = "ci-v2-incoming-reminder", title = "Read script",
+                startDate = LocalDate.of(2027, 1, 1), time = LocalTime.of(10, 0),
+                createdAtMillis = 100L, updatedAtMillis = 100L)), emptyList())
+        fun head(raw: String) = PersonalCloudHead(1L, java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }, raw)
+        fun bundle(habit: Phase1HabitChallenge) = head(PersonalCloudPortableSnapshotCodec.encode(
+            personal, com.framebynavin.app.personal.Phase1HabitCodec.encode(listOf(habit))))
+        val selected = bundle(incoming)
+        val adapter = PersonalCloudV2RestoreAdapter(app)
+        val password = "ci-v2-local-recovery-password".toCharArray()
+        try {
+            assertTrue(runCatching { adapter.review(head(personal)) }.isFailure)
+            assertTrue(runCatching { adapter.review(selected.copy(payloadSha256 = "0".repeat(64))) }.isFailure)
+            assertTrue(runCatching { adapter.review(bundle(incoming.copy(linkedSpaceId = "missing-space"))) }.isFailure)
+            assertTrue(runCatching { adapter.review(bundle(old.copy(activity = "Conflicting edit"))) }.isFailure)
+            val review = adapter.review(selected)
+            assertTrue(review.additions >= 2)
+            assertTrue(runCatching {
+                adapter.restoreReviewed(selected, review, password, false, true)
+            }.isFailure)
+            assertTrue(runCatching {
+                adapter.restoreReviewed(selected, review.copy(targetDigest = "0".repeat(64)), password, true, true)
+            }.isFailure)
+            assertEquals(listOf(old), habits.load())
+            assertTrue(reminders.load().isEmpty())
+            val result = adapter.restoreReviewed(selected, review, password, true, true)
+            assertTrue(result.completedAndJournalArchived)
+            assertEquals(setOf(old, incoming), habits.load().toSet())
+            assertEquals(listOf("ci-v2-incoming-reminder"), reminders.load().map { it.id })
+        } finally { password.fill('\u0000') }
+    }
 }
