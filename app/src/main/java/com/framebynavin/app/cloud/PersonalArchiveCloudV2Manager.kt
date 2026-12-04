@@ -5,6 +5,12 @@ import com.framebynavin.app.personal.Phase1V2ArchiveDryRun
 import com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator
 import com.framebynavin.app.personal.Phase1V2ArchiveDryRunReport
 import com.framebynavin.app.personal.V300PersonalArchiveSource
+import com.framebynavin.app.personal.V300EncryptedPersonalArchive
+import com.framebynavin.app.personal.V301LocalRecoveryReader
+import com.framebynavin.app.personal.Phase1V2RestoreTargetPolicy
+import com.framebynavin.app.personal.StabilizationPersonalMutationGate
+import com.framebynavin.app.personal.V382UnifiedPortableSelectedPolicy
+import com.framebynavin.app.data.V382RecoveryEvidenceGuard
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -31,6 +37,10 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
         val revision: Long,
         val verifiedEncryptedBytes: Int,
         val report: Phase1V2ArchiveDryRunReport,
+        val ownerId: String,
+        val head: PersonalArchiveCloudV2Head,
+        val baselineDigest: String?,
+        val targetDigest: String?,
     )
 
     /**
@@ -96,10 +106,7 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
             // ZIP decryption and all private JPEG byte checks happen before
             // comparing current phone's Personal/Spaces/Done receipts.
             verifyCompletePortableArchive(password, zipped)
-            val report = Phase1V2ArchiveDryRun(app).check(
-                ByteArrayInputStream(zipped), password,
-            )
-            CloudPreview(cloud.revision, zipped.size, report)
+            inspectExactCopy(session.userId, cloud, zipped, password)
         }
     }
 
@@ -113,13 +120,26 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
     suspend fun restoreOwnerApprovedFromCloud(
         password: CharArray,
         ownerApprovedAdditions: Boolean,
+        reviewedPreview: CloudPreview? = null,
+        acknowledgedNonPortableAlarmsAndSongs: Boolean = false,
     ): Phase1V2OwnerRestoreCoordinator.Finished {
-        require(ownerApprovedAdditions && password.size >= 12) {
-            "Explicit owner review and private archive passphrase required"
+        require(ownerApprovedAdditions && acknowledgedNonPortableAlarmsAndSongs &&
+            password.size >= 12 && reviewedPreview != null) {
+            "Explicit reviewed additions, device limitations and private archive passphrase required"
         }
+        check(reviewedPreview.baselineDigest != null && reviewedPreview.targetDigest != null &&
+            reviewedPreview.report.eligibleForOwnerReviewedAdditivePlanning)
         return account.withFreshSession { session ->
             val head = checkNotNull(api.head(session)) {
                 "There is no Personal cloud snapshot to restore"
+            }
+            check(reviewedPreview.ownerId == session.userId &&
+                reviewedPreview.head == head && reviewedPreview.revision == head.revision) {
+                "Account or cloud backup changed; inspect again"
+            }
+            val priorOwner = cursor.ownerUserId()
+            check(priorOwner == null || priorOwner == session.userId) {
+                "Another account owns this phone's Personal workspace"
             }
             require(head.objectPath.startsWith(session.userId + "/")) {
                 "Encrypted cloud object does not belong to signed-in account"
@@ -130,11 +150,9 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
                 "Private cloud archive checksum or size is invalid"
             }
             verifyCompletePortableArchive(password, data)
-            val reviewed = Phase1V2ArchiveDryRun(app).check(
-                ByteArrayInputStream(data), password,
-            )
-            require(reviewed.conflicts == 0) {
-                "Conflicting Personal cloud records require owner resolution"
+            val freshReview = inspectExactCopy(session.userId, head, data, password)
+            check(freshReview == reviewedPreview && api.head(session) == head) {
+                "Reviewed local state or cloud revision changed; inspect again"
             }
             val independentEscrowPassword = password.copyOf()
             try {
@@ -144,6 +162,8 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
                     escrowPassphrase = independentEscrowPassword,
                     ownerConfirmedAdditions = true,
                     acknowledgedNonPortableAlarmsAndSongs = true,
+                    expectedReviewedBaselineDigest = reviewedPreview.baselineDigest,
+                    expectedReviewedTargetDigest = reviewedPreview.targetDigest,
                 )
             } finally {
                 independentEscrowPassword.fill('\u0000')
@@ -224,6 +244,37 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
                 "Cloud revision pointer differs from confirmed encrypted upload"
             }
             updated.revision
+        }
+    }
+
+    /** Authenticate the exact cloud bytes and bind the displayed review to
+     * both local/target fingerprints. A conflict preview has no write plan.
+     */
+    private suspend fun inspectExactCopy(
+        ownerId: String,
+        head: PersonalArchiveCloudV2Head,
+        bytes: ByteArray,
+        password: CharArray,
+    ): CloudPreview = StabilizationPersonalMutationGate.withStableSnapshot(app) {
+        withContext(Dispatchers.IO) {
+            check(!V382RecoveryEvidenceGuard.blocksNewOperations(app))
+            check(sha(bytes) == head.sha256)
+            PersonalArchiveCloudV2Rules.validateObject(head.objectPath, ownerId)
+            val baseline = V301LocalRecoveryReader(app).readV2()
+            V300EncryptedPersonalArchive.stageAndVerify(
+                ByteArrayInputStream(bytes), password, app.cacheDir,
+            ).use { staged ->
+                V382UnifiedPortableSelectedPolicy.inspectSelected(staged.components)
+                val photos = staged.photos.map { it.photo }
+                val report = com.framebynavin.app.personal.Phase1V2ArchiveDryRunPolicy.compare(
+                    baseline, staged.components, photos,
+                )
+                val plan = if (report.eligibleForOwnerReviewedAdditivePlanning)
+                    Phase1V2RestoreTargetPolicy.propose(baseline, staged.components, photos)
+                else null
+                CloudPreview(head.revision, bytes.size, report, ownerId, head,
+                    plan?.baselineDigest, plan?.targetDigest)
+            }
         }
     }
 
