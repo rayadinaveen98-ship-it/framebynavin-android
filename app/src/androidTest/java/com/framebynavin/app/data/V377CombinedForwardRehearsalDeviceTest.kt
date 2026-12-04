@@ -206,6 +206,9 @@ class V377CombinedForwardRehearsalDeviceTest {
             }
             val differentPasswordRepeat = InstrumentationRegistry.getArguments()
                 .getString("ciDifferentPasswordRepeat") == "true"
+            val historicalVoicePreflight = InstrumentationRegistry.getArguments()
+                .getString("ciHistoricalVoicePreflight") == "true"
+            check(!historicalVoicePreflight || differentPasswordRepeat)
             val secondSelected = File(sourceDir, "second-portable-unified.zip")
             if (differentPasswordRepeat) {
                 check(withCreatorMedia)
@@ -214,8 +217,22 @@ class V377CombinedForwardRehearsalDeviceTest {
                 check(!pass.contentEquals(secondPass))
                 // A separate real portable backup of the original live state,
                 // created BEFORE the first restore using an independent passphrase.
-                secondSelected.outputStream().buffered().use {
-                    V341UnifiedBackupManager(app).export(secondPass, it)
+                if (historicalVoicePreflight) {
+                    // Third distinct Creator state C, with no Voice Idea references.
+                    // A and B recordings are distinct and A must be preserved after A->B.
+                    tasks.mutate { listOf(originalProject.copy(
+                        id = "ci-third-project", title = "Third screenplay")) }
+                    ideas.save(emptyList())
+                }
+                try {
+                    secondSelected.outputStream().buffered().use {
+                        V341UnifiedBackupManager(app).export(secondPass, it)
+                    }
+                } finally {
+                    if (historicalVoicePreflight) {
+                        tasks.mutate { listOf(originalProject) }
+                        ideas.save(listOf(voiceIdea("ci-original-voice", originalVoice)))
+                    }
                 }
                 secondSelected.inputStream().buffered().use {
                     V341UnifiedBackupManager(app).verify(secondPass, it)
@@ -313,6 +330,35 @@ class V377CombinedForwardRehearsalDeviceTest {
                         verifyCreatorMedia(false)
                     }
                     val nextReview = flow.reviewPrepared(nextPass)
+                    if (historicalVoicePreflight) {
+                        // A is now unreferenced and absent from both B and C.
+                        // Reject BEFORE H4 reservation, not at final verification.
+                        val before = V343UnifiedBaselineReader(app).capture()
+                        assertTrue(before.valid)
+                        val rejection = runCatching {
+                            flow.protectOriginalAndReserve(nextReview.source, nextPass, consent)
+                        }.exceptionOrNull()
+                        assertNotNull(rejection)
+                        assertTrue(rejection?.message.orEmpty().contains(
+                            "Unknown, altered or partial Voice Idea copy"))
+                        assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+                        assertEquals(before, V343UnifiedBaselineReader(app).capture())
+                        assertEquals(nextReview.source,
+                            V342UnifiedRestorePreparationStore(app).status())
+                        assertTrue(V343UnifiedRecoveryEscrow(app).status() is
+                            V343UnifiedRecoveryEscrow.Status.BaselineRetained)
+                        assertEquals(listOf(incomingProject.id), tasks.load().map { it.id })
+                        assertEquals(setOf(originalReminder.id, incomingReminder.id),
+                            reminders.load().map { it.id }.toSet())
+                        verifyCreatorMedia(false)
+                        assertArrayEquals(originalAudio, originalVoice.readBytes())
+                        assertEquals(cp.escrowSha256, digest(priorOriginal.readBytes()))
+                        assertEquals(cp.sourceSha256, digest(priorSelected.readBytes()))
+                        assertEquals(receipt,
+                            V378UnifiedVerifiedEvidenceJournal(app).inspectRetained(cp.transactionId))
+                        assertEquals(terminal, releaseJournal.inspectRetained(cp.transactionId))
+                        return@runBlocking
+                    }
                     val next = flow.protectOriginalAndReserve(nextReview.source, nextPass, consent)
                     assertNotEquals(cp.transactionId, next.transactionId)
                     assertEquals(nextSourceSha, next.sourceSha256)
