@@ -81,8 +81,14 @@ class MainActivity : ComponentActivity() {
                             Text(startupError.orEmpty(), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f), fontSize = 14.sp)
                             Spacer(Modifier.height(16.dp))
                             Button(onClick = { beginStartup() }) { Text("RETRY RECOVERY") }
-                            TextButton(onClick = { startActivity(Intent(this@MainActivity, com.framebynavin.app.ui.BackupActivity::class.java)) }) {
-                                Text("OPEN BACKUP TOOLS")
+                            TextButton(onClick = {
+                                val destination = if (packageName == "com.framebynavin.app.lab")
+                                    com.framebynavin.app.ui.V269DataPrivacyActivity::class.java
+                                else com.framebynavin.app.ui.BackupActivity::class.java
+                                startActivity(Intent(this@MainActivity, destination))
+                            }) {
+                                Text(if (packageName == "com.framebynavin.app.lab")
+                                    "OPEN DATA & PRIVACY" else "OPEN BACKUP TOOLS")
                             }
                         }
                     }
@@ -106,8 +112,8 @@ class MainActivity : ComponentActivity() {
                 check(!com.framebynavin.app.data.V344UnifiedRestoreJournal
                     .hasPendingFor(applicationContext)) {
                     "An interrupted combined restore needs owner review. " +
-                        "Do not retry automatic recovery. Open Backup Tools " +
-                        "to inspect the original and selected encrypted copies."
+                        "Open the recovery tools to review the original and selected encrypted copies. " +
+                        "After verified recovery, return here and retry startup."
                 }
                 CreatorBackupManager(applicationContext).recoverPendingRestore()
                 VoiceIdeaRecorder.cleanupAbandonedWorkingFiles(applicationContext)
