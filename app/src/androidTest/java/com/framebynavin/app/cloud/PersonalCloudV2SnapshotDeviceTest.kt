@@ -58,6 +58,74 @@ class PersonalCloudV2SnapshotDeviceTest {
             .singleActivityChallenges().single())
     }
 
+    @Test fun coveredReplacementInterruptsThenResumesExactTargetWithoutReplayingAdditiveImport() = runBlocking {
+        HardeningTestEnvironment.requireCiEmulator()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        val habits = Phase1HabitStore(app)
+        val reminders = PersonalReminderStore(app)
+        check(habits.load().isEmpty() && reminders.load().isEmpty())
+        val day = LocalDate.of(2026, 11, 7)
+        val old = Phase1HabitChallenge(
+            id = "ci-cloud-replace-habit", activity = "Read screenplay",
+            startDate = day, zoneId = "Asia/Kolkata",
+        ).confirmToday(Instant.parse("2026-11-07T04:00:00Z"))
+        habits.create(old)
+        reminders.create(PersonalReminder(
+            id = "ci-cloud-replace-delete", title = "Remove after review",
+            startDate = LocalDate.of(2027, 1, 1), time = LocalTime.of(10, 0),
+            createdAtMillis = 100L, updatedAtMillis = 100L,
+        ))
+        val changed = old.noteForDay(day, "Completed chapter")
+        val payload = PersonalCloudPortableSnapshotCodec.encode(
+            com.framebynavin.app.personal.PersonalCompletionBackupCodec.encode(emptyList(), emptyList()),
+            com.framebynavin.app.personal.Phase1HabitCodec.encode(listOf(changed)))
+        val head = PersonalCloudHead(2L, java.security.MessageDigest.getInstance("SHA-256")
+            .digest(payload.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }, payload)
+        val reader = com.framebynavin.app.personal.V301LocalRecoveryReader(app)
+        val original = reader.readV2()
+        val reviewed = PersonalCloudV2ReplacementPolicy.propose(original, head)
+        val password = "ci-reviewed-replacement-password".toCharArray()
+        val wrong = "ci-wrong-recovery-password".toCharArray()
+        val normal = com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator(app)
+        try {
+            assertTrue(runCatching {
+                normal.replaceCoveredCloudReviewed(head, reviewed, password, false, true) {}
+            }.isFailure)
+            assertEquals(original, reader.readV2())
+            assertTrue(runCatching {
+                normal.replaceCoveredCloudReviewed(head, reviewed, password, true, true) {
+                    error("synthetic stale identity")
+                }
+            }.isFailure)
+            assertEquals(original, reader.readV2())
+            val interrupted = com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator(app) { step ->
+                if (step == com.framebynavin.app.personal.Phase1V2RestoreStep.BEFORE_PERSONAL)
+                    error("synthetic interruption after atomic reminder write")
+            }
+            assertTrue(runCatching {
+                interrupted.replaceCoveredCloudReviewed(head, reviewed, password, true, true) {}
+            }.isFailure)
+            assertTrue(normal.hasPendingOwnerRecovery())
+            assertTrue(runCatching { normal.resumeOwnerApproved(password, password, true) }.isFailure)
+            assertTrue(runCatching { normal.resumeCoveredCloudReplacement(wrong, true) }.isFailure)
+            assertTrue(runCatching { normal.resumeCoveredCloudReplacement(password, false) }.isFailure)
+            assertTrue(normal.hasPendingOwnerRecovery())
+            val result = normal.resumeCoveredCloudReplacement(password, true)
+            assertTrue(result.completedAndJournalArchived)
+            assertFalse(normal.hasPendingOwnerRecovery())
+            val after = reader.readV2()
+            assertEquals(reviewed.components, after.components)
+            assertEquals(original.photos, after.photos)
+            assertEquals(listOf(changed), habits.load())
+            assertTrue(reminders.load().isEmpty())
+            assertEquals(listOf(changed), habits.validatedPreviousRevision())
+            assertTrue(reminders.validatedPreviousRevision().orEmpty().isEmpty())
+        } finally {
+            password.fill('\u0000')
+            wrong.fill('\u0000')
+        }
+    }
+
     @Test fun reviewedV2AdditionsUseNativeJournalAndPreserveOriginalHistory() = runBlocking {
         HardeningTestEnvironment.requireCiEmulator()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
