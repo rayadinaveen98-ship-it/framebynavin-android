@@ -121,13 +121,14 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
 
     fun resolveCloud(restore: Boolean) {
         if (busy || cloudChecking) return
+        val selected = syncResult
         busy = true
         cloudChecking = true
         message = null
         scope.launch {
             try {
-                val result = if (syncResult is CreatorCloudSyncResult.PersonalConflict)
-                    cloud.resolvePersonalConflict(restore)
+                val result = if (selected is CreatorCloudSyncResult.PersonalConflict)
+                    cloud.resolvePersonalConflict(restore, selected.review)
                 else if (restore) cloud.restoreCloud() else cloud.keepThisPhone()
                 syncResult = result
                 syncStatus = cloud.status()
@@ -361,6 +362,12 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
                             Text("Phone: ${personalConflict.localCount} Personal Reminders", color = MutedText, fontSize = 12.sp)
                             Text("Cloud: ${personalConflict.cloudCount} Personal Reminders", color = MutedText, fontSize = 12.sp)
                             Text("Choosing a copy replaces Personal Reminders and completion history only.", color = MutedText, fontSize = 12.sp)
+                            if (personalConflict.review?.let { review ->
+                                    review.workspaceOwnerId != null && review.workspaceOwnerId != review.accountId
+                                } == true) {
+                                Text("This phone belongs to another workspace account. Sign in to the original account before syncing.",
+                                    color = MutedGold, fontSize = 12.sp)
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = { resolveCloud(true) }, enabled = !busy && (conflict?.cloudRevision ?: personalConflict?.cloudRevision ?: 0L) > 0L, modifier = Modifier.fillMaxWidth()) {
