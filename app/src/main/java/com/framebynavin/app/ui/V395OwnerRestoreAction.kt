@@ -329,7 +329,11 @@ internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit
                                 else "The requested step could not finish. Check the passphrase, backup integrity, storage and recovery status. Do not uninstall or clear app storage."
                             } finally {
                                 secret.fill('\u0000')
-                                state = null; refresh++; busy = false; onBusyChanged(false)
+                                state = null
+                                onStateChanged()
+                                refresh++
+                                busy = false
+                                onBusyChanged(false)
                             }
                         }
                     }) { Text("Confirm") }
