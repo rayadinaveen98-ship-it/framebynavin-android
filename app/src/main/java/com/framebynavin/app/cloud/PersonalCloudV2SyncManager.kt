@@ -36,6 +36,7 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         val remoteHash: String,
         val nativeReview: PersonalCloudV2ReplacementPolicy.Review?,
         val details: PersonalCloudConflictDetails.Review,
+        val reviewToken: String?,
     )
 
     /** Read-only until a distinct owner-approved replacement action. */
@@ -55,7 +56,8 @@ internal class PersonalCloudV2SyncManager(context: Context) {
             val details = PersonalCloudConflictDetails.compare(local.payload, head.payload)
             requireEligible(identity)
             check(source.capture() == local && api.fetchPersonalSyncHead(session) == head)
-            ReviewedReplacement(identity, local.sha256, head.revision, head.payloadSha256, native, details)
+            ReviewedReplacement(identity, local.sha256, head.revision, head.payloadSha256, native, details,
+                cursor.pendingReviewToken())
         }
 
     suspend fun replaceReviewed(
@@ -73,8 +75,14 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         requireKnownHeadContinuity(identity, head)
         check(head.revision == reviewed.remoteRevision && head.payloadSha256 == reviewed.remoteHash &&
             source.capture().sha256 == reviewed.localHash) { "Reviewed copies changed" }
+        val nativeReview = requireNotNull(reviewed.nativeReview)
+        check(nativeReview.originalDigest != nativeReview.targetDigest)
+        requireEligible(identity)
+        // Persist BEFORE any native recovery write. Even a crash after journal
+        // retirement or rollback cannot turn an old cursor into upload authority.
+        val fence = cursor.beginReviewedReplacement(identity.userId, reviewed.reviewToken)
         val installed = com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator(app)
-            .replaceCoveredCloudReviewed(head, requireNotNull(reviewed.nativeReview), passphrase,
+            .replaceCoveredCloudReviewed(head, nativeReview, passphrase,
                 ownerApprovedReplacement, acknowledgedDeviceSettings) { requireEligible(identity) }
         requireEligible(identity)
         val localAfter = source.capture()
@@ -82,7 +90,7 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         remoteAfter?.let(::verifyHead)
         requireEligible(identity)
         if (remoteAfter == head && localAfter.sha256 == head.payloadSha256) {
-            cursor.record(identity.userId, head.payloadSha256, head.revision)
+            cursor.record(identity.userId, head.payloadSha256, head.revision, fence)
             PersonalCloudResult.Restored(localAfter.reminderCount, installed.deliveryAttentionNeeded)
         } else PersonalCloudResult.Failure(
             "Reviewed Personal replacement saved. Copies still differ; synchronization not confirmed.", false)
@@ -103,6 +111,7 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         verifyHead(head)
         requireKnownHeadContinuity(identity, head)
         val local = source.capture()
+        check(cursor.pendingReviewToken() == reviewed.reviewToken) { "Recovery review changed" }
         check(head.revision == reviewed.remoteRevision && head.payloadSha256 == reviewed.remoteHash &&
             local.sha256 == reviewed.localHash &&
             PersonalCloudConflictDetails.compare(local.payload, head.payload) == reviewed.details) {
@@ -110,9 +119,10 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         }
         if (local.sha256 == head.payloadSha256) {
             requireEligible(identity)
-            cursor.record(identity.userId, head.payloadSha256, head.revision)
+            cursor.record(identity.userId, head.payloadSha256, head.revision, reviewed.reviewToken)
             PersonalCloudResult.Synced(local.reminderCount, "Covered copies already match.")
-        } else publish(session, identity, local, head, explicitReviewedOverwrite = true)
+        } else publish(session, identity, local, head, explicitReviewedOverwrite = true,
+            clearReviewedToken = reviewed.reviewToken)
     }
 
     private fun requireEligible(identity: CloudWorkIdentity) {
@@ -153,6 +163,8 @@ internal class PersonalCloudV2SyncManager(context: Context) {
     suspend fun syncNow(identity: CloudWorkIdentity): PersonalCloudResult =
         account.withWorkSession(identity) { session ->
             requireEligible(identity)
+            if (cursor.pendingReviewToken() != null) return@withWorkSession PersonalCloudResult.Failure(
+                "Personal recovery needs a fresh phone/cloud review. Automatic synchronization is paused.", false)
             val local = source.capture()
             val remote = api.fetchPersonalSyncHead(session)
             remote?.let(::verifyHead)
@@ -189,10 +201,13 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         session: CloudSession, identity: CloudWorkIdentity,
         selected: PersonalCloudV2Snapshot, remote: PersonalCloudHead?,
         explicitReviewedOverwrite: Boolean = false,
+        clearReviewedToken: String? = null,
     ): PersonalCloudResult {
         requireEligible(identity)
         check(source.capture() == selected) { "Phone copy changed before upload" }
         requireEligible(identity)
+        check(cursor.pendingReviewToken() == clearReviewedToken &&
+            (clearReviewedToken == null || explicitReviewedOverwrite)) { "Recovery review changed" }
         val priorRevision = cursor.lastRevision(identity.userId)
         if (!explicitReviewedOverwrite && priorRevision != null && remote?.revision != priorRevision) {
             return PersonalCloudResult.Failure(
@@ -212,7 +227,7 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         check(confirmed.revision == expectedNext && confirmed.payloadSha256 == selected.sha256 &&
             confirmed.payload == selected.payload) { "Personal cloud readback differs from uploaded copy" }
         requireEligible(identity)
-        cursor.record(identity.userId, confirmed.payloadSha256, confirmed.revision)
+        cursor.record(identity.userId, confirmed.payloadSha256, confirmed.revision, clearReviewedToken)
         return if (source.capture().sha256 == selected.sha256)
             PersonalCloudResult.Synced(selected.reminderCount,
                 "Covered Personal records and single-activity challenges backed up.")
@@ -252,6 +267,10 @@ internal class PersonalCloudV2SyncManager(context: Context) {
             "Personal copies changed since review"
         }
         requireEligible(identity)
+        check(cursor.pendingReviewToken() == null) {
+            "Resolve pending Personal recovery through the exact replacement review."
+        }
+        val fence = cursor.beginReviewedReplacement(identity.userId, null)
         restore.restoreReviewed(head, reviewed.nativeReview, passphrase,
             ownerApproved, acknowledgedPartialCoverage) { requireEligible(identity) }
         requireEligible(identity)
@@ -260,7 +279,7 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         verifyHead(remoteAfter)
         requireEligible(identity)
         if (remoteAfter == head && localAfter.sha256 == head.payloadSha256) {
-            cursor.record(identity.userId, head.payloadSha256, head.revision)
+            cursor.record(identity.userId, head.payloadSha256, head.revision, fence)
             PersonalCloudResult.Restored(localAfter.reminderCount, false)
         } else PersonalCloudResult.Failure(
             "Reviewed additions restored. Copies still differ; synchronization not confirmed.", false)
