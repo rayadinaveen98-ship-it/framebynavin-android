@@ -111,8 +111,9 @@ internal class PersonalCloudSyncManager(context: Context) {
             // An existing Personal workspace must never silently upload to a
             // different Google identity after sign-out/account switch.
             val owner = cursor.ownerUserId()
-            if (owner != null && owner != session.userId &&
-                (local.count > 0 || local.completions > 0)) {
+            // Even an empty covered subset may have other Personal domains.
+            // Never silently rebind an established workspace to another owner.
+            if (owner != null && owner != session.userId) {
                 return@withWorkSession conflict(identity, local, remote)
             }
             val last = cursor.lastHash(session.userId)
@@ -121,6 +122,8 @@ internal class PersonalCloudSyncManager(context: Context) {
                 lastSyncedHash = last, localIsEmpty = local.count == 0 && local.completions == 0,
             )) {
                 CreatorCloudReconciliationAction.NO_CHANGE -> {
+                    account.requireWorkIdentity(identity)
+                    check(prepareLocal().hash == local.hash) { "Phone copy changed; sync again." }
                     if (remote != null) cursor.record(session.userId, local.hash)
                     PersonalCloudResult.Synced(local.count,
                         if (remote == null) "No Personal Reminders to sync yet."
