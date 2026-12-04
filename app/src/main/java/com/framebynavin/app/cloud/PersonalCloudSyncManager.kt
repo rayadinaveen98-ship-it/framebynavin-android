@@ -87,11 +87,15 @@ internal class PersonalCloudSyncManager(context: Context) {
     private val transfer = PersonalBackupTransfer(app)
     private val cursor = PersonalCloudCursor(app)
 
-    suspend fun syncNow(expectedUserId: String? = null): PersonalCloudResult = safely {
+    suspend fun syncNow(
+        expectedUserId: String? = null,
+        expectedIdentity: CloudWorkIdentity? = null,
+    ): PersonalCloudResult = safely {
+        val identity = expectedIdentity ?: account.workIdentity() ?: throw CloudAccountChanged()
         requireChallengeCoverage()
-        account.withFreshSession { session ->
+        account.withWorkSession(identity) { session ->
             if (expectedUserId != null && expectedUserId != session.userId) {
-                return@withFreshSession PersonalCloudResult.Failure(
+                return@withWorkSession PersonalCloudResult.Failure(
                     "Account changed before Personal sync. No Personal data was transferred.", false,
                 )
             }
@@ -112,7 +116,7 @@ internal class PersonalCloudSyncManager(context: Context) {
                     check(sha256(it.payload) == it.payloadSha256) { "Personal cloud integrity failure" }
                     transfer.preview(it.payload).reminderCount
                 } ?: 0
-                return@withFreshSession PersonalCloudResult.Conflict(
+                return@withWorkSession PersonalCloudResult.Conflict(
                     local.count, cloudCount, remote?.revision ?: 0L,
                 )
             }
