@@ -39,17 +39,17 @@ class CloudSyncManager(context: Context) {
         val result = resultTransition {
             runCatching { CreatorCloudSyncWorker.cancelForAccountTransition(app) }
             runCatching { V386EncryptedDriveScheduler.cancel(app) }
-        runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
-        val session = api.signInWithGoogle(idToken)
-        // A Drive token belongs to the previously authorized Google account and is intentionally
-        // process-only. Never let a new account transition inherit it, even if an email is reused.
-        DriveVaultTokenMemory.clear()
-        local.saveSession(session)
-        local.clearCreatorProfile()
-        val profile = api.fetchCreatorProfile(session)
-        require(profile == null || profile.userId == session.userId) { "Creator identity mismatch" }
-        profile?.let(local::saveCreatorProfile)
-        CloudOperationResult.Success(if (profile?.username.isNullOrBlank()) "Google account connected" else "Welcome back")
+            runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
+            val session = api.signInWithGoogle(idToken)
+            // A Drive token belongs to the previously authorized Google account and is intentionally
+            // process-only. Never let a new account transition inherit it, even if an email is reused.
+            DriveVaultTokenMemory.clear()
+            local.saveSession(session)
+            local.clearCreatorProfile()
+            val profile = api.fetchCreatorProfile(session)
+            require(profile == null || profile.userId == session.userId) { "Creator identity mismatch" }
+            profile?.let(local::saveCreatorProfile)
+            CloudOperationResult.Success(if (profile?.username.isNullOrBlank()) "Google account connected" else "Welcome back")
         }
         // The transition gate is released before capturing the new login.
         // If superseded, workIdentity() refuses the pending generation.
@@ -100,9 +100,15 @@ class CloudSyncManager(context: Context) {
     internal suspend fun <T> withWorkSession(
         expected: CloudWorkIdentity,
         block: suspend (CloudSession) -> T,
-    ): T = withFreshSession { session ->
+    ): T = current { epoch ->
+        // Reject stale work before refreshing any token, not only before
+        // the data operation. A queued worker cannot adopt a new session.
+        accountGate.requireCurrent(expected.generation, epoch)
         requireWorkIdentity(expected)
-        if (session.userId != expected.userId) throw CloudAccountChanged()
+        val initial = local.loadSession() ?: throw CloudAccountChanged()
+        if (initial.userId != expected.userId) throw CloudAccountChanged()
+        val session = freshSession(initial, epoch)
+        requireWorkIdentity(expected)
         val result = block(session)
         requireWorkIdentity(expected)
         result
