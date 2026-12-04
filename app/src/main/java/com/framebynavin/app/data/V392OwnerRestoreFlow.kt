@@ -253,6 +253,52 @@ internal class V392OwnerRestoreFlow(context: Context) {
         }
     }
 
+    /** Owner-confirmed cancellation of the exact unwritten checkpoint only.
+     * Retain the encrypted source and original until a separate discard action.
+     */
+    internal suspend fun cancelUnwritten(
+        expected: V344UnifiedRestoreCheckpoint,
+        password: CharArray,
+        ownerConfirmed: Boolean,
+    ): V348PrewriteAbortReceipt = gate.withLock {
+        withContext(Dispatchers.IO) {
+            require(ownerConfirmed && expected.step == V344UnifiedRestoreStep.PREPARED_NO_WRITES)
+            requireFreshReceiptSlots()
+            check(journal.requireCheckpointReadOnly() == expected)
+            V348UnifiedPrewriteAbort(app).abortOwnerApproved(password, true)
+        }
+    }
+
+    /** Explicitly discard only staged copies with no active combined or
+     * native recovery. Never use this to clear an interrupted live restore.
+     */
+    internal suspend fun discardUnwrittenCopies(ownerConfirmed: Boolean) = gate.withLock {
+        withContext(Dispatchers.IO) {
+            require(ownerConfirmed)
+            check(!V344UnifiedRestoreJournal.hasPendingFor(app) &&
+                !V347OwnerRecoveryDecisionJournal.hasPendingFor(app) &&
+                !V378UnifiedVerifiedEvidenceJournal(app).hasEvidence() &&
+                !V379UnifiedReleaseJournal(app).hasEvidence() &&
+                !IdeaProjectConversion(app).hasPendingRecovery())
+            val root = app.filesDir
+            val native = java.io.File(root, "creator_restore_recovery_v181")
+            check(!native.exists() || (native.isDirectory &&
+                !java.nio.file.Files.isSymbolicLink(native.toPath()) &&
+                listOf("pending.json", "pending.json.new", "pending.json.bak").none {
+                    !java.nio.file.Files.notExists(java.io.File(native, it).toPath(),
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                }))
+            val personal = com.framebynavin.app.personal.StabilizationPersonalMutationGate.journalRootFor(app)
+            val personalV2 = com.framebynavin.app.personal.Phase1V2RecoveryRoots.alongsideLegacy(personal)
+            check(listOf(personal, personalV2).all {
+                java.nio.file.Files.notExists(it.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+            })
+            // Escrow first; never orphan an active escrow from its source.
+            escrow.discard(true)
+            source.discard(true)
+        }
+    }
+
     /** Retry terminal receipt retirement only, without starting a new restore. */
     internal suspend fun retainCompletedHistory(ownerConfirmed: Boolean): String? = gate.withLock {
         withContext(Dispatchers.IO) {
