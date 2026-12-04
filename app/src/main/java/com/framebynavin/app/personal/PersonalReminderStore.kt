@@ -269,6 +269,16 @@ internal class PersonalReminderStore(context: Context) {
         ) { authenticated.reminders }
     }
 
+    /** Forward cloud replacement only: no borrowing the original rollback permit. */
+    internal suspend fun replaceFromReviewedCoveredCloudTarget(raw: String): List<PersonalReminder> {
+        StabilizationPersonalMutationGate.requireCoveredReplacementWrite(
+            app, Phase1V2RestoreStep.BEFORE_PERSONAL)
+        val target = PersonalCompletionBackupCodec.decode(raw)
+        return mutate(replacementHistory = target.completions, redactDeletedRecoveryCopies = true) {
+            target.reminders
+        }
+    }
+
     /** Read-only recovery data, never auto-overwrite a damaged primary. */
     suspend fun validatedPreviousRevision(): List<PersonalReminder>? {
         val prior = data.data.first()[lastGoodKey] ?: return null
