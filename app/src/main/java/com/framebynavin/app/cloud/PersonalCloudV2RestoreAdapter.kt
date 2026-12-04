@@ -45,6 +45,7 @@ internal class PersonalCloudV2RestoreAdapter(context: Context) {
         recoveryPassphrase: CharArray,
         ownerApproved: Boolean,
         acknowledgedPartialCoverage: Boolean,
+        beforeCloudJournalPrepare: (() -> Unit)? = null,
     ): Phase1V2OwnerRestoreCoordinator.Finished {
         require(ownerApproved && acknowledgedPartialCoverage &&
             recoveryPassphrase.size in 12..1024)
@@ -68,6 +69,7 @@ internal class PersonalCloudV2RestoreAdapter(context: Context) {
                 acknowledgedNonPortableAlarmsAndSongs = true,
                 expectedReviewedBaselineDigest = reviewed.baselineDigest,
                 expectedReviewedTargetDigest = reviewed.targetDigest,
+                beforeCloudJournalPrepare = beforeCloudJournalPrepare,
             )
         } finally {
             escrowPassword.fill('\u0000')
