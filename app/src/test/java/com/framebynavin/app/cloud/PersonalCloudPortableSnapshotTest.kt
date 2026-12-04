@@ -30,6 +30,40 @@ class PersonalCloudPortableSnapshotTest {
             decoded.singleActivityChallenges().single().confirmations.values.single())
     }
 
+    @Test fun cloudProjectionPreservesExactReceiptsNotesAndLinksWithoutDeviceGrants() {
+        val source = activity.copy(
+            dayNotes = mapOf(activity.startDate to "Read a chapter"),
+            linkedSpaceId = "reading-space",
+            linkedGroupId = "reading-group",
+            voiceMusicMode = com.framebynavin.app.reminders.ReminderMusicMode.CUSTOM,
+            voiceMusicUri = "content://ci.example/music/1",
+        ).checked()
+        val portable = PersonalCloudHabitPortablePolicy.project(source)
+        assertEquals(source.confirmations, portable.confirmations)
+        assertEquals(source.dayNotes, portable.dayNotes)
+        assertEquals(source.linkedSpaceId, portable.linkedSpaceId)
+        assertEquals(source.linkedGroupId, portable.linkedGroupId)
+        assertEquals(com.framebynavin.app.reminders.ReminderMusicMode.OFF, portable.voiceMusicMode)
+        assertEquals("", portable.voiceMusicUri)
+        assertEquals("content://ci.example/music/1", source.voiceMusicUri)
+        assertEquals(portable, PersonalCloudHabitPortablePolicy.project(portable))
+        val decoded = PersonalCloudPortableSnapshotCodec.decode(
+            PersonalCloudPortableSnapshotCodec.encode(personal, Phase1HabitCodec.encode(listOf(portable))))
+        assertEquals(portable, decoded.singleActivityChallenges().single())
+    }
+
+    @Test fun rejectsUnexpectedBundleFieldsAndOversizeUtf8() {
+        val raw = PersonalCloudPortableSnapshotCodec.encode(personal, habits)
+        val extra = org.json.JSONObject(raw).put("futureDomain", "unrecognized").toString()
+        assertThrows(IllegalArgumentException::class.java) {
+            PersonalCloudPortableSnapshotCodec.decode(extra)
+        }
+        val oversized = "\u0C15".repeat(3_000_000)
+        assertThrows(IllegalArgumentException::class.java) {
+            PersonalCloudPortableSnapshotCodec.decode(oversized)
+        }
+    }
+
     @Test fun originalPersonalOnlyCloudPayloadIsReadableButUncovered() {
         val old = PersonalCloudPortableSnapshotCodec.decode(personal)
         assertTrue(old.legacyPersonalOnly)
