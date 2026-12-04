@@ -240,6 +240,9 @@ internal class Phase1V2OwnerRestoreCoordinator(
         escrowPassphrase: CharArray,
         selectedPassphrase: CharArray,
     ): Finished {
+                check(checkpoint.mode == Phase1V2RestoreMode.ADDITIVE) {
+                    "Covered cloud replacement requires its dedicated recovery path"
+                }
                 val dir = requireKnownTransactionDirectory(checkpoint.transactionId)
                 val originalFile = File(dir, "original-escrow-encrypted.zip")
                 val incomingFile = File(dir, "incoming-encrypted.zip")
