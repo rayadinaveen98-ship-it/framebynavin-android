@@ -250,9 +250,18 @@ internal fun CoveredCloudReplacementAction(
                                     val coordinator = Phase1V2OwnerRestoreCoordinator(app)
                                     val done = if (returnOriginal) coordinator.rollbackCoveredCloudReplacement(secret, true)
                                         else coordinator.resumeCoveredCloudReplacement(secret, true)
-                                    if (done.deliveryAttentionNeeded) "Local recovery finished. Check alarm delivery."
-                                    else if (returnOriginal) "Original phone copy restored. Cloud copy unchanged; review before syncing."
-                                    else "Local recovery finished. Sync again to confirm the cloud copy."
+                                    val recoveryStatus = if (returnOriginal) {
+                                        "Original phone copy restored. This recovery did not change the cloud copy."
+                                    } else {
+                                        "Local recovery finished."
+                                    }
+                                    val nextStep = if (PersonalCloudV2ReleaseGate.CERTIFIED) {
+                                        "Open Backup & Sync, choose Review cloud copy, then confirm which copy to keep before syncing."
+                                    } else {
+                                        "Automatic Personal sync will not resume until you review the phone and cloud copies."
+                                    }
+                                    val deliveryStatus = if (done.deliveryAttentionNeeded) " Check alarm delivery." else ""
+                                    "$recoveryStatus $nextStep$deliveryStatus"
                                 } else {
                                     when (val result = manager.replaceReviewed(requireNotNull(selected), secret, true, true, true)) {
                                         is PersonalCloudResult.Restored -> if (result.needsAttention)
