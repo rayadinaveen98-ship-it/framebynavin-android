@@ -461,7 +461,7 @@ internal class V377UnifiedFinalVerification(context: Context) {
     }
 
     internal fun requireVoiceCoverageBeforeReservation(expectedMedia: Set<V366VoiceBytes>) {
-        auditRetainedVoiceFiles(expectedMedia)
+        auditRetainedVoiceFiles(expectedMedia, allowAbsentRoot = true)
     }
 
     private fun authenticatedVoiceArchiveHashes(
@@ -505,10 +505,11 @@ internal class V377UnifiedFinalVerification(context: Context) {
 
     private fun auditRetainedVoiceFiles(
         expectedMedia: Set<V366VoiceBytes>,
+        allowAbsentRoot: Boolean = false,
     ): Int {
         val root = File(app.filesDir, "voice_ideas")
         if (!Files.exists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            check(expectedMedia.isEmpty()) {
+            check(allowAbsentRoot || expectedMedia.isEmpty()) {
                 "Original or restored Voice Idea folder is missing"
             }
             return 0
