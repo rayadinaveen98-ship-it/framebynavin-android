@@ -27,6 +27,8 @@ export interface Accepted extends RequestBinding {
   readonly acceptedAtMs: number;
   readonly completedAtMs: number | null;
 }
+export type ReceiptRecord = Omit<Accepted, "userId">;
+
 export interface RequestInput {
   readonly requestId: string;
   readonly receiptHash: string;
@@ -48,14 +50,14 @@ export interface RequestAdapter {
    * unknown or mismatched credentials; never disclose another owner's job.
    * Only active, unexpired receipt credentials may return a row.
    */
-  lookupReceipt(backendId: string, requestId: string, hash: string): Promise<Accepted | null>;
+  lookupReceipt(backendId: string, requestId: string, hash: string): Promise<ReceiptRecord | null>;
 }
 export interface PublicStatus {
   readonly status: RequestStatus;
   readonly acceptedAtMs: number;
   readonly completedAtMs: number | null;
 }
-function publicStatus(row: Accepted, now: number): PublicStatus {
+function publicStatus(row: ReceiptRecord, now: number): PublicStatus {
   const statuses: RequestStatus[] = ["requested", "processing", "retry_wait", "needs_support", "completed"];
   if (!statuses.includes(row.status) || !Number.isSafeInteger(row.acceptedAtMs) ||
       row.acceptedAtMs <= 0 || row.acceptedAtMs > now ||
