@@ -26,13 +26,13 @@ data class CreatorOsSettings(
     val quietHoursEndMinute: Int = QuietHoursPolicy.DEFAULT_END_MINUTE,
 )
 
-class CreatorOsSettingsStore(context: Context) {
+class CreatorOsSettingsStore(context: Context, initializeLegacyState: Boolean = true) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val cloudLocal = CloudLocalStore(appContext)
 
     init {
-        if (!prefs.contains(KEY_GUIDED_TOUR_VERSION)) {
+        if (initializeLegacyState && !prefs.contains(KEY_GUIDED_TOUR_VERSION)) {
             // Never force the new tour on creators who already completed setup before v124.
             val legacyCreatorSetupComplete = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
             val initial = CreatorGuidedTourPolicy.initialCompletedVersion(legacyCreatorSetupComplete)
@@ -42,7 +42,9 @@ class CreatorOsSettingsStore(context: Context) {
         }
     }
 
-    fun snapshot(): CreatorOsSettings {
+    fun snapshot(): CreatorOsSettings = snapshotInternal(allowMigration = true)
+
+    private fun snapshotInternal(allowMigration: Boolean): CreatorOsSettings {
         val creatorSetupComplete = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         val accountComplete = if (prefs.contains(KEY_ACCOUNT_ONBOARDING_COMPLETE)) {
             prefs.getBoolean(KEY_ACCOUNT_ONBOARDING_COMPLETE, false)
@@ -53,7 +55,10 @@ class CreatorOsSettingsStore(context: Context) {
         val legacyCategory = prefs.getString(KEY_CREATOR_CATEGORY, "") ?: ""
         val primaryMode = prefs.getString(KEY_PRIMARY_CREATOR_MODE, legacyCategory) ?: legacyCategory
         val storedDisplayName = prefs.getString(KEY_CREATOR_NAME, "").orEmpty()
-        val connectedSession = if (storedDisplayName.isBlank()) runCatching { cloudLocal.loadSession() }.getOrNull() else null
+        val connectedSession = if (storedDisplayName.isBlank()) {
+            if (allowMigration) runCatching { cloudLocal.loadSession() }.getOrNull()
+            else cloudLocal.readSessionForUnifiedSnapshot()
+        } else null
         val connectedProfile = connectedSession?.let { session ->
             runCatching { cloudLocal.loadCreatorProfile() }.getOrNull()?.takeIf { it.userId == session.userId }
         }
@@ -62,7 +67,7 @@ class CreatorOsSettingsStore(context: Context) {
             cachedAccountName = connectedProfile?.displayName.orEmpty(),
             googleAccountName = connectedSession?.displayName.orEmpty(),
         )
-        if (storedDisplayName.isBlank() && resolvedDisplayName.isNotBlank()) {
+        if (allowMigration && storedDisplayName.isBlank() && resolvedDisplayName.isNotBlank()) {
             // v143 migration: older upgrades could mark account onboarding complete without copying
             // the connected Google identity into the local creator setup. Preserve explicit names.
             prefs.edit().putString(KEY_CREATOR_NAME, resolvedDisplayName).apply()
@@ -82,7 +87,8 @@ class CreatorOsSettingsStore(context: Context) {
                 weeklyPublishingTarget = prefs.getInt(KEY_WEEKLY_PUBLISHING_TARGET, 2).coerceIn(1, 14),
                 setupSchemaVersion = prefs.getInt(KEY_SETUP_SCHEMA_VERSION, 1),
             ).normalized(),
-            guidedTourVersion = prefs.getInt(KEY_GUIDED_TOUR_VERSION, 0).coerceAtLeast(0),
+            guidedTourVersion = prefs.getInt(KEY_GUIDED_TOUR_VERSION,
+                CreatorGuidedTourPolicy.initialCompletedVersion(creatorSetupComplete)).coerceAtLeast(0),
             defaultVoicePersona = runCatching {
                 VoicePersona.valueOf(prefs.getString(KEY_DEFAULT_VOICE, VoicePersona.WARM.name) ?: VoicePersona.WARM.name)
             }.getOrDefault(VoicePersona.WARM),
@@ -98,8 +104,12 @@ class CreatorOsSettingsStore(context: Context) {
         )
     }
 
-    fun exportJson(): String {
-        val value = snapshot()
+    fun exportJson(): String = encodeSnapshot(snapshot())
+
+    internal fun exportJsonForUnifiedReadOnlyBaseline(): String =
+        encodeSnapshot(snapshotInternal(allowMigration = false))
+
+    private fun encodeSnapshot(value: CreatorOsSettings): String {
         val profile = value.creatorProfile
         return JSONObject()
             .put("accountOnboardingComplete", value.accountOnboardingComplete)

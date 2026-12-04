@@ -28,7 +28,10 @@ import kotlinx.coroutines.withContext
  * Personal data is never touched by this stage; all ordinary writers remain
  * blocked until the full owner recovery protocol eventually completes.
  */
-internal class V357UnifiedCreatorForwardStage(context: Context) {
+internal class V357UnifiedCreatorForwardStage(
+    context: Context,
+    private val afterImagesCommittedForTest: (() -> Unit)? = null,
+) {
     private val app = context.applicationContext
     private val journal = V344UnifiedRestoreJournal(app)
     private val verifiedSource = V346UnifiedInterruptedRecoveryReview(app)
@@ -109,7 +112,9 @@ internal class V357UnifiedCreatorForwardStage(context: Context) {
                             app, beforeCreator, ownerConfirmed = true,
                         ) {
                             unpacked.creator.inputStream().buffered().use { creatorZip ->
-                                PortableCreatorBackupManager(app).restore(creatorZip)
+                                PortableCreatorBackupManager(app).restoreWithNativeCheckpointObserver(
+                                    creatorZip, afterImagesCommittedForTest,
+                                )
                             }
                         }
                         journal.checkpoint(

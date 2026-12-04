@@ -159,7 +159,19 @@ internal class V377UnifiedFinalVerification(context: Context) {
         // target restore. Authenticate its independent archive bytes so
         // the live private Voice folder can be checked against the UNION
         // of approved old/selected SHA values (including orphan copies).
-        val originalVoiceHashes = originalVoiceArchiveHashes(passphrase)
+        // Audit the OTHER archive as well as the chosen live outcome.
+        // On reverse-original, retained incoming copies are still legitimate
+        // only when their exact bytes authenticate against the sealed target.
+        val reversing = outcome == V377VerifiedOwnerOutcome.ORIGINAL_RESTORED
+        val otherFolder = if (reversing) "backlot-unified-owner-restore-preparation-v1"
+            else "backlot-unified-owner-recovery-escrow-v1"
+        val otherFilename = if (reversing) "incoming-unified-encrypted.zip"
+            else "original-owner-encrypted-unified.zip"
+        val otherOuterSha = if (reversing) cp.sourceSha256 else cp.escrowSha256
+        val otherCreatorSha = if (reversing) pair.targetCreatorSha256 else pair.originalCreatorSha256
+        val otherVoiceHashes = authenticatedVoiceArchiveHashes(
+            otherFolder, otherFilename, passphrase, otherOuterSha, otherCreatorSha,
+        )
 
         // Both sealed archives were authenticated above. Stage only ONE
         // Creator section here; its media manifest independently SHA-checks
@@ -228,6 +240,7 @@ internal class V377UnifiedFinalVerification(context: Context) {
                                 )) == (if (outcome ==
                                     V377VerifiedOwnerOutcome.ORIGINAL_RESTORED)
                                     cp.escrowSha256 else cp.sourceSha256) &&
+                                sha(ownerArchive(otherFolder, otherFilename)) == otherOuterSha &&
                                 !IdeaProjectConversion(app).hasPendingRecovery()) {
                                 "Owner choice, encrypted source or conversion journal changed"
                             }
@@ -250,15 +263,23 @@ internal class V377UnifiedFinalVerification(context: Context) {
                             else h4Fingerprint.creatorRecordFingerprintIgnoringLocalVoicePaths(
                                 creator,
                             )
-                            val personalCurrent = if (outcome ==
-                                V377VerifiedOwnerOutcome.ORIGINAL_RESTORED)
-                                h4Fingerprint.personalFingerprintForInterrupted(personal)
-                            else Phase1V2RestoreFingerprint.calculate(
+                            // The recipe digest and H4 original fingerprint
+                            // have different canonical envelopes. Never compare
+                            // one algorithm's output against the other's digest.
+                            val personalCurrent = Phase1V2RestoreFingerprint.calculate(
                                 personal.components, personal.photos,
                             )
-                            check(creatorExpected == creatorCurrent &&
-                                personalCurrent == expectedPersonal) {
-                                "Live Creator or Personal records do not match selected owner outcome"
+                            check(creatorExpected == creatorCurrent) {
+                                "Live Creator records do not match selected owner outcome"
+                            }
+                            check(personalCurrent == expectedPersonal) {
+                                "Live Personal recipe digest does not match selected owner outcome"
+                            }
+                            if (outcome == V377VerifiedOwnerOutcome.ORIGINAL_RESTORED) {
+                                check(h4Fingerprint.personalFingerprintForInterrupted(personal) ==
+                                    cp.personalOriginalSha256) {
+                                    "Live original Personal fingerprint does not match H4 baseline"
+                                }
                             }
                             val voice = V367UnifiedCreatorOriginalVoiceSafety(app)
                                 .inspectOriginalIdeaReferencesReadOnly(
@@ -275,7 +296,7 @@ internal class V377UnifiedFinalVerification(context: Context) {
                             // refuses to release the recovery journal. No
                             // media is deleted or renamed in this audit.
                             auditRetainedVoiceFiles(
-                                originalVoiceHashes.values.toSet() +
+                                otherVoiceHashes.values.toSet() +
                                     stagedVoice.values.toSet(),
                             )
                             val originalFrameOrder =
@@ -359,7 +380,7 @@ internal class V377UnifiedFinalVerification(context: Context) {
                                     check(handoff ==
                                         V359UnifiedPersonalV2HandoffJournal
                                             .Inspection.NotPrepared &&
-                                        personalCurrent ==
+                                        h4Fingerprint.personalFingerprintForInterrupted(personal) ==
                                             cp.personalOriginalSha256) {
                                         "Original Personal claim has unknown pending native v2 evidence"
                                     }
@@ -417,30 +438,63 @@ internal class V377UnifiedFinalVerification(context: Context) {
         }
     }
 
-    private fun originalVoiceArchiveHashes(
+    /** Pre-reservation check only. Both encrypted inputs were independently
+     * authenticated by precommit; never accept older orphan bytes merely
+     * because a prior transaction exists. No media mutation or authority.
+     */
+    internal fun currentPairVoiceBytes(
+        cp: V344UnifiedRestoreCheckpoint,
+        pair: V345UnifiedAuthenticatedPairProof,
         passphrase: CharArray,
-    ): Map<String, V366VoiceBytes> {
-        val original = ownerArchive(
+    ): Set<V366VoiceBytes> {
+        check(cp.step == V344UnifiedRestoreStep.PREPARED_NO_WRITES &&
+            V345UnifiedAuthenticatedPairPolicy.matchesCheckpoint(pair, cp))
+        return authenticatedVoiceArchiveHashes(
             "backlot-unified-owner-recovery-escrow-v1",
-            "original-owner-encrypted-unified.zip",
-        )
-        return original.inputStream().buffered().use { input ->
+            "original-owner-encrypted-unified.zip", passphrase,
+            cp.escrowSha256, pair.originalCreatorSha256,
+        ).values.toSet() + authenticatedVoiceArchiveHashes(
+            "backlot-unified-owner-restore-preparation-v1",
+            "incoming-unified-encrypted.zip", passphrase,
+            cp.sourceSha256, pair.targetCreatorSha256,
+        ).values.toSet()
+    }
+
+    internal fun requireVoiceCoverageBeforeReservation(expectedMedia: Set<V366VoiceBytes>) {
+        auditRetainedVoiceFiles(expectedMedia, allowAbsentRoot = true)
+    }
+
+    private fun authenticatedVoiceArchiveHashes(
+        folder: String,
+        filename: String,
+        passphrase: CharArray,
+        outerSha: String,
+        creatorSha: String,
+    ): Map<String, V366VoiceBytes> {
+        val archive = ownerArchive(folder, filename)
+        check(sha(archive) == outerSha) {
+            "Retained opposite owner archive changed after authentication"
+        }
+        return archive.inputStream().buffered().use { input ->
             V341UnifiedOwnerArchive.stageAndVerify(
                 input, passphrase, app.cacheDir,
             ).use { verified ->
+                check(sha(verified.creator) == creatorSha) {
+                    "Retained opposite Creator archive differs from authenticated pair"
+                }
                 val staged = verified.creator.inputStream().buffered().use {
                     PortableBackupArchive.stage(it, app.cacheDir)
                 }
                 try {
                     check(staged.isArchive) {
-                        "Retained original Creator archive must carry a voice media manifest"
+                        "Retained opposite Creator archive must carry a voice media manifest"
                     }
                     staged.mediaByIdeaId.mapValues { (_, file) ->
                         check(Files.isRegularFile(
                             file.toPath(), LinkOption.NOFOLLOW_LINKS,
                         ) && !Files.isSymbolicLink(file.toPath()) &&
                             file.length() in 1L..(512L * 1024L * 1024L)) {
-                            "Invalid ORIGINAL encrypted Voice Idea file"
+                            "Invalid authenticated opposite Voice Idea file"
                         }
                         V366VoiceBytes(file.length(), sha(file))
                     }
@@ -451,10 +505,11 @@ internal class V377UnifiedFinalVerification(context: Context) {
 
     private fun auditRetainedVoiceFiles(
         expectedMedia: Set<V366VoiceBytes>,
+        allowAbsentRoot: Boolean = false,
     ): Int {
         val root = File(app.filesDir, "voice_ideas")
         if (!Files.exists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            check(expectedMedia.isEmpty()) {
+            check(allowAbsentRoot || expectedMedia.isEmpty()) {
                 "Original or restored Voice Idea folder is missing"
             }
             return 0

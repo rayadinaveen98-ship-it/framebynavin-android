@@ -31,6 +31,15 @@ internal object PersonalCloudPortableSnapshotCodec {
     private const val FORMAT = "backlot.personal.cloud-bundle"
     private const val VERSION = 2
     private const val MAX_CLOUD_CHARS = 6_000_000
+    private const val MAX_CLOUD_UTF8_BYTES = 8_000_000
+    private val bundleKeys = setOf("format", "version", "personal", "singleActivityChallenges", "contentsSha256")
+
+    private fun requireTransportSize(raw: String) {
+        require(raw.length <= MAX_CLOUD_CHARS &&
+            raw.toByteArray(Charsets.UTF_8).size <= MAX_CLOUD_UTF8_BYTES) {
+            "Personal cloud bundle exceeds supported size"
+        }
+    }
 
     fun encode(personalJson: String, singleActivityJson: String): String {
         PersonalCompletionBackupCodec.decode(personalJson)
@@ -42,9 +51,7 @@ internal object PersonalCloudPortableSnapshotCodec {
             .put("singleActivityChallenges", singleActivityJson)
             .put("contentsSha256", digest(personalJson, singleActivityJson))
             .toString()
-        require(encoded.length <= MAX_CLOUD_CHARS) {
-            "Personal cloud bundle exceeds supported size"
-        }
+        requireTransportSize(encoded)
         return encoded
     }
 
@@ -53,15 +60,14 @@ internal object PersonalCloudPortableSnapshotCodec {
      * a successful single-activity backup or implicitly importing data.
      */
     fun decode(raw: String): PersonalCloudPortableSnapshot {
-        require(raw.length <= MAX_CLOUD_CHARS) {
-            "Personal cloud bundle exceeds supported size"
-        }
+        requireTransportSize(raw)
         val root = JSONObject(raw)
         if (root.optString("format") != FORMAT) {
             PersonalCompletionBackupCodec.decode(raw)
             return PersonalCloudPortableSnapshot(raw, null, legacyPersonalOnly = true)
         }
-        require(root.getInt("version") == VERSION &&
+        require(root.keys().asSequence().toSet() == bundleKeys &&
+            root.getInt("version") == VERSION &&
             root.has("personal") && root.has("singleActivityChallenges") &&
             root.has("contentsSha256") &&
             !root.isNull("personal") && !root.isNull("singleActivityChallenges")) {

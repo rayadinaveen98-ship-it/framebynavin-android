@@ -44,6 +44,34 @@ internal class V300PersonalArchiveSource(context: Context) {
         }
     }
 
+    /**
+     * Private original-data escrow ONLY. Unlike a portable transfer, retain
+     * the exact local reminder state (including local delivery leases and
+     * music grants) so authenticated inverse and additive recipes can match
+     * the current native baseline. Never expose as a portable export.
+     */
+    internal suspend fun exportExactOriginal(password: CharArray, output: OutputStream) =
+        StabilizationPersonalMutationGate.withStableSnapshot(app) {
+            withContext(Dispatchers.IO) {
+                val baseline = V301LocalRecoveryReader(app).readV2()
+                check(baseline.localIntegrityVerified)
+                val root = File(app.filesDir, "backlot-personal-space-photos")
+                val sources = baseline.photos.map { row ->
+                    val checked = V290PhotoTimelinePolicy.validate(row)
+                    val folder = File(root, checked.spaceId)
+                    val file = File(folder, checked.fileName)
+                    check(!java.nio.file.Files.isSymbolicLink(root.toPath()) &&
+                        !java.nio.file.Files.isSymbolicLink(folder.toPath()) &&
+                        folder.canonicalFile.parentFile == root.canonicalFile &&
+                        file.canonicalFile.parentFile == folder.canonicalFile &&
+                        java.nio.file.Files.isRegularFile(file.toPath(),
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    V300PhotoSource(checked, file.length()) { file.inputStream() }
+                }
+                V300EncryptedPersonalArchive.write(baseline.components, sources, password, output)
+            }
+        }
+
     /** Checks and stages the archive. A future restore needs separate owner consent. */
     suspend fun verify(
         password: CharArray,

@@ -20,6 +20,12 @@ internal data class Phase1V2ArchiveDryRunReport(
     val conflicts: Int get() = eightDomains.conflicts + newChallenges.conflicts
     val needsOwnerReview: Boolean get() =
         eightDomains.requiresConflictReview || newChallenges.needsOwnerReview
+    // A review prompt includes legitimate additions and local-only challenges.
+    // It is not equivalent to conflicting data or missing integrity evidence.
+    // This property is a planning prerequisite ONLY, not owner consent or a write permit.
+    val eligibleForOwnerReviewedAdditivePlanning: Boolean get() =
+        eightDomains.localIntegrityVerified &&
+            newChallenges.archiveHasChallengeCoverage && conflicts == 0
     val canRestore: Boolean get() = false
     val canScheduleAlarms: Boolean get() = false
 }

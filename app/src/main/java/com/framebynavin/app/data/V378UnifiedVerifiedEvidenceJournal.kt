@@ -31,10 +31,26 @@ internal class V378UnifiedVerifiedEvidenceJournal(context: Context) {
     fun hasEvidence(): Boolean =
         Files.exists(root.toPath(), LinkOption.NOFOLLOW_LINKS)
 
-    fun inspect(): V377UnifiedFinalReadOnlyProof? {
-        if (!hasEvidence()) return null
+    fun inspect(): V377UnifiedFinalReadOnlyProof? =
+        inspectAt(root, app.filesDir)
+
+    /** Read-only access to the exact already-retained transaction receipt. */
+    internal fun inspectRetained(transactionId: String): V377UnifiedFinalReadOnlyProof? {
+        require(java.util.UUID.fromString(transactionId).toString() == transactionId)
+        val history = File(app.filesDir, "backlot-unified-retained-recovery-history-v1")
+        val directory = File(history, transactionId)
+        check(history.isDirectory && !Files.isSymbolicLink(history.toPath()) &&
+            history.canonicalFile.parentFile == app.filesDir.canonicalFile &&
+            directory.isDirectory && !Files.isSymbolicLink(directory.toPath()) &&
+            directory.canonicalFile.parentFile == history.canonicalFile)
+        return inspectAt(File(directory, root.name), directory)
+    }
+
+    private fun inspectAt(root: File, parent: File): V377UnifiedFinalReadOnlyProof? {
+        if (Files.notExists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
+        val active = File(root, "verified.json")
         check(root.isDirectory && !Files.isSymbolicLink(root.toPath()) &&
-            root.canonicalFile.parentFile == app.filesDir.canonicalFile &&
+            root.canonicalFile.parentFile == parent.canonicalFile &&
             root.list()?.toSet() == setOf(active.name) &&
             Files.isRegularFile(active.toPath(), LinkOption.NOFOLLOW_LINKS) &&
             !Files.isSymbolicLink(active.toPath()) &&

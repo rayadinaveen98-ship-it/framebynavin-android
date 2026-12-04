@@ -44,6 +44,26 @@ class Phase1V2RestoreTargetPolicyTest {
         assertNotEquals(plan.baselineDigest, plan.targetDigest)
     }
 
+    @Test fun additiveReviewIsNotAConflictButStillCannotAuthorizeWrites() {
+        val original = bundle(listOf(confirmed))
+        val diff = Phase1V2ArchiveDryRunPolicy.compare(device(original),
+            bundle(listOf(newHabit)), emptyList())
+        assertTrue(diff.needsOwnerReview)
+        assertEquals(0, diff.conflicts)
+        assertTrue(diff.eligibleForOwnerReviewedAdditivePlanning)
+        assertFalse(diff.canRestore)
+        assertFalse(diff.canScheduleAlarms)
+        val unverified = Phase1V2ArchiveDryRunPolicy.compare(device(original, false),
+            bundle(listOf(newHabit)), emptyList())
+        assertFalse(unverified.eligibleForOwnerReviewedAdditivePlanning)
+        val modified = confirmed.copy(confirmations = mapOf(
+            LocalDate.of(2026, 11, 7) to Instant.parse("2026-11-07T07:00:00Z")))
+        val conflict = Phase1V2ArchiveDryRunPolicy.compare(device(original),
+            bundle(listOf(modified)), emptyList())
+        assertTrue(conflict.conflicts > 0)
+        assertFalse(conflict.eligibleForOwnerReviewedAdditivePlanning)
+    }
+
     @Test fun sameIdAndSameDoneReceiptAreIdempotentNotDuplicated() {
         val original = bundle(listOf(confirmed))
         val planned = Phase1V2RestoreTargetPolicy.propose(

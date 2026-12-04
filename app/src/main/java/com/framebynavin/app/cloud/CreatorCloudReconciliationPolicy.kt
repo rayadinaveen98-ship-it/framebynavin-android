@@ -31,3 +31,37 @@ internal object CreatorCloudReconciliationPolicy {
         }
     }
 }
+
+/** Exact-mode cursor continuity. A current revision CAS alone does not
+ * authorize an automatic overwrite after unseen remote revisions (ABA).
+ * Never infer an empty workspace from project/idea counts. */
+internal object CreatorExactContinuityPolicy {
+    fun requireKnownHead(lastRevision: Long, lastHash: String, remoteRevision: Long?, remoteHash: String?) {
+        require(lastRevision >= 0L)
+        require((remoteRevision == null) == (remoteHash == null))
+        if (lastRevision > 0L) {
+            check(lastHash.matches(Regex("[a-f0-9]{64}"))) { "Creator cursor integrity requires review" }
+            check(remoteRevision != null && remoteRevision >= lastRevision) {
+                "Previously confirmed Creator cloud revision is missing or older; recovery review required."
+            }
+            if (remoteRevision == lastRevision) check(remoteHash == lastHash) {
+                "Known Creator cloud revision has different content."
+            }
+        }
+    }
+
+    fun decide(localHash: String, remoteHash: String?, remoteRevision: Long?,
+        lastHash: String, lastRevision: Long): CreatorCloudReconciliationAction {
+        requireKnownHead(lastRevision, lastHash, remoteRevision, remoteHash)
+        if (remoteHash == null) {
+            check(lastHash.isBlank()) { "Previously confirmed Creator cloud copy is missing." }
+            return CreatorCloudReconciliationAction.UPLOAD_LOCAL
+        }
+        if (localHash == remoteHash) return CreatorCloudReconciliationAction.NO_CHANGE
+        // Explicitly review incoming replacement on a fresh or unbound phone.
+        // In particular, task/project counts cannot prove an empty workspace.
+        return if (lastRevision > 0L && remoteRevision == lastRevision && remoteHash == lastHash)
+            CreatorCloudReconciliationAction.UPLOAD_LOCAL
+        else CreatorCloudReconciliationAction.REQUIRE_CHOICE
+    }
+}

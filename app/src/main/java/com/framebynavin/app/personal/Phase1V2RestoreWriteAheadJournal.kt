@@ -37,6 +37,9 @@ internal class Phase1V2RestoreWriteAheadJournal(private val root: File) {
             "V2 journal cannot reuse v1 recovery directory"
         }
         val checked = Phase1V2RestoreJournalCodec.validate(initial)
+        require(checked.mode != Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK) {
+            "Rollback requires authenticated existing replacement evidence"
+        }
         require(checked.step == Phase1V2RestoreStep.PREPARED) {
             "V2 recovery must start at PREPARED"
         }
@@ -97,7 +100,8 @@ internal class Phase1V2RestoreWriteAheadJournal(private val root: File) {
             staged.preparedId == last.preparedId &&
             staged.escrowId == last.escrowId &&
             staged.originalDigest == last.originalDigest &&
-            staged.targetDigest == last.targetDigest &&
+            staged.targetDigest == last.targetDigest && staged.mode == last.mode &&
+            staged.rollbackFromStep == last.rollbackFromStep &&
             staged.createdAtMillis == last.createdAtMillis &&
             staged.updatedAtMillis >= last.updatedAtMillis &&
             staged.step.ordinal == last.step.ordinal + 1) {
@@ -117,6 +121,17 @@ internal class Phase1V2RestoreWriteAheadJournal(private val root: File) {
         val advanced = Phase1V2RestoreJournalCodec.advance(current, next, atMillis)
         save(advanced)
         return advanced
+    }
+
+    /** Called only under the authenticated owner recovery permit. The
+     * durable direction decision precedes every inverse store write. */
+    @Synchronized
+    fun chooseOriginal(expected: Phase1V2RestoreCheckpoint, atMillis: Long): Phase1V2RestoreCheckpoint {
+        check(inspectAfterRestart() == expected) { "Stale original rollback decision" }
+        val decided = Phase1V2RestoreJournalCodec.chooseOriginal(expected, atMillis)
+        save(decided)
+        check(inspectAfterRestart() == decided)
+        return decided
     }
 
     private fun save(record: Phase1V2RestoreCheckpoint) {

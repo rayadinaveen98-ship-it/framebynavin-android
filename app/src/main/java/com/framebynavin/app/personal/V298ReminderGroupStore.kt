@@ -85,6 +85,9 @@ internal class V298ReminderGroupStore(context: Context) {
             if (!preservePreviousForRecovery) {
                 // The stored original must also be the recovery copy after
                 // an idempotent owner inverse; never retain imported target.
+                // Even an unchanged empty collection must materialize both
+                // revisions together. Never create an orphan recovery copy.
+                prefs[primary] = serialized
                 prefs[lastGood] = serialized
             }
             result = updated
@@ -92,6 +95,35 @@ internal class V298ReminderGroupStore(context: Context) {
         result
         }
     }
+
+    /** Idempotent deletion cleanup. Filter both revisions independently;
+     * keep unrelated previous group history and never remove an entire group.
+     */
+    internal suspend fun removeDeletedReminderLinks(ids: Set<String>) =
+        StabilizationPersonalMutationGate.withOwnerMutation(app) {
+            groupMutationMutex.withLock {
+                data.edit { prefs ->
+                    val raw = prefs[primary]
+                    check(raw != null || prefs[lastGood] == null) {
+                        "Group primary missing; preserve recovery evidence"
+                    }
+                    fun filtered(value: String): String {
+                        val old = readChecked(value)
+                        val next = old.map { group ->
+                            val remaining = group.reminderIds.filterNot { it in ids }
+                            if (remaining == group.reminderIds) group else group.copy(
+                                reminderIds = remaining,
+                                updatedAtMillis = maxOf(group.updatedAtMillis, System.currentTimeMillis()),
+                            ).checked()
+                        }
+                        return if (next == old) value else V298ReminderGroupCodec.encode(next)
+                    }
+                    raw?.let { prefs[primary] = filtered(it) }
+                    prefs[lastGood]?.let { prefs[lastGood] = filtered(it) }
+                }
+                check(load().none { group -> group.reminderIds.any { it in ids } })
+            }
+        }
 
     /** An explicit owner export of groups/IDs only, NOT a complete reminder backup. */
     suspend fun exportJson(): String = groupMutationMutex.withLock {

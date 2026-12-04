@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
  * CreatorCloudSyncManager but uses this manager's generation-fenced authenticated session.
  */
 class CloudSyncManager(context: Context) {
+    private val app = context.applicationContext
     private val local = CloudLocalStore(context.applicationContext)
     private val api = CloudApiClient()
 
@@ -19,22 +20,44 @@ class CloudSyncManager(context: Context) {
 
     fun localState(): CloudUiState = CloudUiState(local.loadSession())
 
+    internal fun workIdentity(): CloudWorkIdentity? {
+        if (accountGate.transitionPending()) return null
+        val identity = local.workIdentity()
+        return identity?.takeIf { !accountGate.transitionPending() }
+    }
+
+    internal fun requireWorkIdentity(expected: CloudWorkIdentity) {
+        expected.requireMatches(workIdentity())
+    }
+
     fun cachedCreatorProfile(): CloudCreatorProfile? {
         val user = local.loadSession()?.userId ?: return null
         return local.loadCreatorProfile()?.takeIf { it.userId == user }
     }
 
-    suspend fun completeGoogleSignIn(idToken: String): CloudOperationResult = resultTransition {
-        val session = api.signInWithGoogle(idToken)
-        // A Drive token belongs to the previously authorized Google account and is intentionally
-        // process-only. Never let a new account transition inherit it, even if an email is reused.
-        DriveVaultTokenMemory.clear()
-        local.saveSession(session)
-        local.clearCreatorProfile()
-        val profile = api.fetchCreatorProfile(session)
-        require(profile == null || profile.userId == session.userId) { "Creator identity mismatch" }
-        profile?.let(local::saveCreatorProfile)
-        CloudOperationResult.Success(if (profile?.username.isNullOrBlank()) "Google account connected" else "Welcome back")
+    suspend fun completeGoogleSignIn(idToken: String): CloudOperationResult {
+        val result = resultTransition {
+            runCatching { CreatorCloudSyncWorker.cancelForAccountTransition(app) }
+            runCatching { V386EncryptedDriveScheduler.cancel(app) }
+            runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
+            val session = api.signInWithGoogle(idToken)
+            // A Drive token belongs to the previously authorized Google account and is intentionally
+            // process-only. Never let a new account transition inherit it, even if an email is reused.
+            DriveVaultTokenMemory.clear()
+            local.saveSession(session)
+            local.clearCreatorProfile()
+            val profile = api.fetchCreatorProfile(session)
+            require(profile == null || profile.userId == session.userId) { "Creator identity mismatch" }
+            profile?.let(local::saveCreatorProfile)
+            CloudOperationResult.Success(if (profile?.username.isNullOrBlank()) "Google account connected" else "Welcome back")
+        }
+        // The transition gate is released before capturing the new login.
+        // If superseded, workIdentity() refuses the pending generation.
+        if (result is CloudOperationResult.Success) {
+            runCatching { CreatorCloudSyncWorker.ensurePeriodic(app) }
+            runCatching { CreatorCloudSyncWorker.enqueueSoon(app) }
+        }
+        return result
     }
 
     suspend fun refreshCreatorIdentity(): Result<CloudCreatorProfile?> = runCatching {
@@ -73,8 +96,29 @@ class CloudSyncManager(context: Context) {
         result
     }
 
+    /** A delayed operation must not adopt a newer login even for the same user. */
+    internal suspend fun <T> withWorkSession(
+        expected: CloudWorkIdentity,
+        block: suspend (CloudSession) -> T,
+    ): T = current { epoch ->
+        // Reject stale work before refreshing any token, not only before
+        // the data operation. A queued worker cannot adopt a new session.
+        accountGate.requireCurrent(expected.generation, epoch)
+        requireWorkIdentity(expected)
+        val initial = local.loadSession() ?: throw CloudAccountChanged()
+        if (initial.userId != expected.userId) throw CloudAccountChanged()
+        val session = freshSession(initial, epoch)
+        requireWorkIdentity(expected)
+        val result = block(session)
+        requireWorkIdentity(expected)
+        result
+    }
+
     suspend fun signOut(): CloudOperationResult = try {
         transition { _ ->
+            runCatching { CreatorCloudSyncWorker.cancelForAccountTransition(app) }
+            runCatching { V386EncryptedDriveScheduler.cancel(app) }
+            runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
             val current = local.loadSession()
             if (current != null) runCatching { api.logout(current.accessToken) }
             DriveVaultTokenMemory.clear()

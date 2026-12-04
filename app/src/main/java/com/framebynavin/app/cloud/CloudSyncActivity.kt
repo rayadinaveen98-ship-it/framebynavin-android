@@ -82,6 +82,7 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
     var driveListAvailable by remember(session?.email) { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var restoreTarget by remember { mutableStateOf<DriveVaultRestorePoint?>(null) }
+    androidx.activity.compose.BackHandler(enabled = busy || cloudChecking) { /* preserve active operation */ }
 
     fun reloadIdentity() {
         session = accountManager.localState().session
@@ -121,14 +122,18 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
 
     fun resolveCloud(restore: Boolean) {
         if (busy || cloudChecking) return
+        val selected = syncResult
         busy = true
         cloudChecking = true
         message = null
         scope.launch {
             try {
-                val result = if (syncResult is CreatorCloudSyncResult.PersonalConflict)
-                    cloud.resolvePersonalConflict(restore)
-                else if (restore) cloud.restoreCloud() else cloud.keepThisPhone()
+                val result = if (selected is CreatorCloudSyncResult.PersonalConflict)
+                    cloud.resolvePersonalConflict(restore, selected.review)
+                else if (selected is CreatorCloudSyncResult.Conflict) {
+                    if (restore) cloud.restoreCloud(selected.review)
+                    else cloud.keepThisPhone(selected.review)
+                } else CreatorCloudSyncResult.Failure("Sync again to review both copies.", false)
                 syncResult = result
                 syncStatus = cloud.status()
                 message = describe(result)
@@ -264,7 +269,7 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
                 .padding(horizontal = 20.dp).padding(bottom = 32.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.ArrowBack, "Back", tint = ProjectorIvory) }
+                IconButton(onClick = onClose, enabled = !busy && !cloudChecking) { Icon(Icons.Outlined.ArrowBack, "Back", tint = ProjectorIvory) }
                 Column {
                     Text("BACKUP & SYNC", color = RecRed, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                     Text("Backup & Recovery", color = ProjectorIvory, fontSize = 24.sp, fontWeight = FontWeight.Black)
@@ -349,9 +354,26 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
                     }
                 }
 
+                if (PersonalCloudV2ReleaseGate.CERTIFIED || CoveredCloudRecoveryRoute.pending(context)) {
+                    Spacer(Modifier.height(12.dp))
+                    CloudCard {
+                        CoveredCloudReplacementAction(
+                            enabled = !busy && !cloudChecking,
+                            recoveryOnly = false,
+                            onBusyChanged = { busy = it },
+                            onStateChanged = {
+                                syncResult = null
+                                reloadIdentity()
+                            },
+                        )
+                    }
+                }
                 if (conflict != null || personalConflict != null) {
                     Spacer(Modifier.height(12.dp))
                     CloudCard {
+                        val reviewed = conflict?.review ?: personalConflict?.review
+                        val canChoose = reviewed != null &&
+                            (reviewed.workspaceOwnerId == null || reviewed.workspaceOwnerId == reviewed.accountId)
                         Text("TWO DIFFERENT COPIES FOUND", color = MutedGold, fontSize = 10.sp, fontWeight = FontWeight.Black)
                         Text("Your work is safe", color = ProjectorIvory, fontSize = 17.sp, fontWeight = FontWeight.Black)
                         if (conflict != null) {
@@ -361,13 +383,21 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
                             Text("Phone: ${personalConflict.localCount} Personal Reminders", color = MutedText, fontSize = 12.sp)
                             Text("Cloud: ${personalConflict.cloudCount} Personal Reminders", color = MutedText, fontSize = 12.sp)
                             Text("Choosing a copy replaces Personal Reminders and completion history only.", color = MutedText, fontSize = 12.sp)
+                            if (personalConflict.review?.let { review ->
+                                    review.workspaceOwnerId != null && review.workspaceOwnerId != review.accountId
+                                } == true) {
+                                Text("This phone belongs to another workspace account. Sign in to the original account before syncing.",
+                                    color = MutedGold, fontSize = 12.sp)
+                            }
                         }
+                        if (!canChoose) Text("Review both copies under the original workspace account before choosing.",
+                            color = MutedGold, fontSize = 12.sp)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = { resolveCloud(true) }, enabled = !busy && (conflict?.cloudRevision ?: personalConflict?.cloudRevision ?: 0L) > 0L, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = { resolveCloud(true) }, enabled = !busy && !cloudChecking && canChoose && (conflict?.cloudRevision ?: personalConflict?.cloudRevision ?: 0L) > 0L, modifier = Modifier.fillMaxWidth()) {
                             Text("USE CLOUD COPY")
                         }
                         Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { resolveCloud(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { resolveCloud(false) }, enabled = !busy && !cloudChecking && canChoose, modifier = Modifier.fillMaxWidth()) {
                             Text("KEEP PHONE COPY", color = ProjectorIvory)
                         }
                     }
@@ -375,7 +405,7 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
 
                 Spacer(Modifier.height(20.dp))
                 Text("MANUAL BACKUP", color = ProjectorIvory, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                Text("Google Drive is optional for saving or loading a manual backup.", color = MutedText, fontSize = 11.sp, lineHeight = 16.sp)
+                Text("Legacy Drive copies contain Creator data only. They are not Backlot passphrase-encrypted archives and do not cover Personal data. Daily and weekly encrypted Drive backup is not available yet.", color = MutedText, fontSize = 11.sp, lineHeight = 16.sp)
                 Spacer(Modifier.height(8.dp))
                 CloudCard {
                     if (driveToken == null) {

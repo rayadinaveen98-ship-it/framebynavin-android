@@ -66,6 +66,26 @@ class PersonalArchiveCloudV2RulesTest {
         }
     }
 
+    @Test fun cloudArchiveBufferRejectsOversizedWritesBeforeAccumulatingBytes() {
+        val output = PersonalCloudBoundedArchiveBuffer(4)
+        output.write(byteArrayOf(1, 2), 0, 2)
+        assertThrows(IllegalArgumentException::class.java) {
+            output.write(byteArrayOf(3, 4, 5), 0, 3)
+        }
+        assertArrayEquals(byteArrayOf(1, 2), output.toByteArray())
+        output.write(3)
+        output.write(byteArrayOf(4))
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), output.toByteArray())
+        assertThrows(IllegalArgumentException::class.java) { output.write(5) }
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), output.toByteArray())
+    }
+
+    @Test fun cloudArchiveBufferCannotExceedExistingProviderLimit() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PersonalCloudBoundedArchiveBuffer(PersonalArchiveCloudV2Rules.MAX_BYTES + 1)
+        }
+    }
+
     @Test fun invalidAccountAndHashCannotEnterCloudCas() {
         assertThrows(IllegalArgumentException::class.java) {
             PersonalArchiveCloudV2Rules.validateAccount("../other")

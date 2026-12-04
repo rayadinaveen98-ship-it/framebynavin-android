@@ -31,7 +31,15 @@ internal class V341UnifiedBackupManager(context: Context) {
     private val personal = V300PersonalArchiveSource(app)
 
     suspend fun export(passphrase: CharArray, output: OutputStream): V341UnifiedBackupPreview =
-        withContext(Dispatchers.IO) {
+        exportInternal(passphrase, output, exactOriginal = false)
+
+    internal suspend fun exportExactOriginal(
+        passphrase: CharArray, output: OutputStream,
+    ): V341UnifiedBackupPreview = exportInternal(passphrase, output, exactOriginal = true)
+
+    private suspend fun exportInternal(
+        passphrase: CharArray, output: OutputStream, exactOriginal: Boolean,
+    ): V341UnifiedBackupPreview = withContext(Dispatchers.IO) {
             require(passphrase.size >= 12) { "Use a passphrase with at least 12 characters" }
             runCatching { V341UnifiedTempCleanup.prune(app.cacheDir) }
             val staging = createStageDirectory("backlot-unified-export-")
@@ -45,12 +53,13 @@ internal class V341UnifiedBackupManager(context: Context) {
                 // One password is chosen by the owner, with INDEPENDENT salt
                 // and authenticated encryption for Personal's inner archive.
                 personalFile.outputStream().buffered().use {
-                    personal.export(passphrase, it)
+                    if (exactOriginal) personal.exportExactOriginal(passphrase, it)
+                    else personal.export(passphrase, it)
                 }
 
                 val creatorPreview = creatorFile.inputStream().buffered().use(creator::validate)
                 val personalPreview = personalFile.inputStream().buffered().use {
-                    personal.verify(passphrase, it, requireUnifiedPortable = true)
+                    personal.verify(passphrase, it, requireUnifiedPortable = !exactOriginal)
                 }
                 V341UnifiedOwnerArchive.write(
                     creatorFile, personalFile, passphrase, output,
@@ -69,12 +78,20 @@ internal class V341UnifiedBackupManager(context: Context) {
      * formats. No live Creator/Personal data, schedules or photos are modified.
      */
     suspend fun verify(passphrase: CharArray, input: InputStream): V341UnifiedBackupPreview =
-        withContext(Dispatchers.IO) {
+        verifyInternal(passphrase, input, exactOriginal = false)
+
+    internal suspend fun verifyExactOriginal(
+        passphrase: CharArray, input: InputStream,
+    ): V341UnifiedBackupPreview = verifyInternal(passphrase, input, exactOriginal = true)
+
+    private suspend fun verifyInternal(
+        passphrase: CharArray, input: InputStream, exactOriginal: Boolean,
+    ): V341UnifiedBackupPreview = withContext(Dispatchers.IO) {
             runCatching { V341UnifiedTempCleanup.prune(app.cacheDir) }
             V341UnifiedOwnerArchive.stageAndVerify(input, passphrase, app.cacheDir).use { staged ->
                 val creatorPreview = staged.creator.inputStream().buffered().use(creator::validate)
                 val personalPreview = staged.personal.inputStream().buffered().use {
-                    personal.verify(passphrase, it, requireUnifiedPortable = true)
+                    personal.verify(passphrase, it, requireUnifiedPortable = !exactOriginal)
                 }
                 V341UnifiedBackupPreview(
                     creatorPreview, personalPreview,

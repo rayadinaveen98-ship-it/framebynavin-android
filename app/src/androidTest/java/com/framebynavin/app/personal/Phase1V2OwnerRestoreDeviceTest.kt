@@ -149,11 +149,38 @@ class Phase1V2OwnerRestoreDeviceTest {
             assertEquals(originalReminder.withoutDeviceAlarmLease(),
                 personal.load().single().withoutDeviceAlarmLease())
 
+            // Cloud review binding: reject stale original or target while
+            // still before escrow/journal and preserve exact owner data.
+            val baseline = V301LocalRecoveryReader(app).readV2()
+            val reviewed = Phase1V2RestoreTargetPolicy.propose(baseline, imported, listOf(photo))
+            for ((expectedBaseline, expectedTarget) in listOf(
+                "0".repeat(64) to reviewed.targetDigest,
+                reviewed.baselineDigest to "0".repeat(64),
+            )) {
+                val rejected = runCatching {
+                    coordinator.restoreOwnerApproved(
+                        ByteArrayInputStream(encrypted), pass, escrowPass,
+                        ownerConfirmedAdditions = true,
+                        acknowledgedNonPortableAlarmsAndSongs = true,
+                        expectedReviewedBaselineDigest = expectedBaseline,
+                        expectedReviewedTargetDigest = expectedTarget,
+                    )
+                }
+                assertTrue(rejected.exceptionOrNull()?.message.orEmpty()
+                    .contains("Reviewed Personal restore changed"))
+                assertFalse(marker.exists())
+                val unchanged = V301LocalRecoveryReader(app).readV2()
+                assertEquals(reviewed.baselineDigest, Phase1V2RestoreFingerprint.calculate(
+                    unchanged.components, unchanged.photos))
+            }
+
             val completed = coordinator.restoreOwnerApproved(
                 ByteArrayInputStream(encrypted),
                 pass, escrowPass,
                 ownerConfirmedAdditions = true,
                 acknowledgedNonPortableAlarmsAndSongs = true,
+                expectedReviewedBaselineDigest = reviewed.baselineDigest,
+                expectedReviewedTargetDigest = reviewed.targetDigest,
             )
             assertTrue(completed.completedAndJournalArchived)
             assertFalse("Durable v2 journal released only after full verification",

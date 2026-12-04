@@ -64,7 +64,10 @@ internal class PersonalBackupTransfer(context: Context) {
         return restoreApproved(previous)
     }
 
-    suspend fun restoreApproved(raw: String): PersonalBackupRestoreReceipt {
+    suspend fun restoreApproved(
+        raw: String,
+        beforeCloudReplace: (suspend () -> Unit)? = null,
+    ): PersonalBackupRestoreReceipt {
         val snapshot = PersonalCompletionBackupCodec.decode(raw)
         val clean = PersonalBackupPolicy.resetDeviceLeases(snapshot.reminders)
         // Unlike the encrypted whole-Personal archive, this legacy import
@@ -78,6 +81,7 @@ internal class PersonalBackupTransfer(context: Context) {
         // The inner Personal store mutation borrows the scoped same-root
         // permit and keeps its own independent durable pre-restore copy.
         StabilizationPersonalMutationGate.withOwnerMutation(app) {
+            beforeCloudReplace?.invoke()
             PersonalLinkedReferenceGuard(app).verifyIncomingIds(
                 clean.mapTo(HashSet()) { it.id },
             )

@@ -25,6 +25,22 @@ class CloudApiClient {
         return parseSession(JSONObject(request("POST", "/auth/v1/token?grant_type=refresh_token", body = body.toString(), authenticated = false)), current)
     }
 
+    /** Authenticated server identity, never editable user_metadata or email matching. */
+    internal suspend fun verifiedGoogleSubject(session: CloudSession): String {
+        val user = JSONObject(request("GET", "/auth/v1/user", token = session.accessToken))
+        check(user.getString("id") == session.userId)
+        val identities = user.getJSONArray("identities")
+        val subjects = (0 until identities.length()).map { identities.getJSONObject(it) }
+            .filter { it.optString("provider") == "google" }
+            .map {
+                check(it.getString("user_id") == session.userId)
+                val subject = it.getString("provider_id")
+                require(subject.matches(Regex("[0-9]{1,128}")))
+                subject
+            }.distinct()
+        return subjects.single()
+    }
+
     suspend fun logout(accessToken: String) {
         request("POST", "/auth/v1/logout", token = accessToken, body = "{}")
     }
@@ -86,6 +102,8 @@ class CloudApiClient {
         projectCount: Int,
         ideaCount: Int,
         deviceId: String,
+        expectedRevision: Long? = null,
+        exactCas: Boolean = false,
     ): CloudCreatorPushResult {
         require(contentSha256.matches(SHA256))
         require(payloadSha256.matches(SHA256))
@@ -101,9 +119,15 @@ class CloudApiClient {
             .put("p_project_count", projectCount)
             .put("p_idea_count", ideaCount)
             .put("p_device_id", deviceId)
+        if (exactCas) {
+            require((expectedRevision == null) == (expectedContentSha256 == null))
+            require(expectedRevision == null || expectedRevision > 0L)
+            body.put("p_expected_revision", expectedRevision ?: JSONObject.NULL)
+        }
         val o = JSONObject(request(
             "POST",
-            "/rest/v1/rpc/push_creator_sync_snapshot",
+            if (exactCas) "/rest/v1/rpc/push_creator_sync_snapshot_exact"
+            else "/rest/v1/rpc/push_creator_sync_snapshot",
             token = session.accessToken,
             body = body.toString(),
         ))
@@ -147,6 +171,68 @@ class CloudApiClient {
             token = session.accessToken, body = body.toString(),
         ))
         return response.getString("status")
+    }
+
+    internal suspend fun pushPersonalSyncSnapshotExact(
+        session: CloudSession, expectedRevision: Long?, expectedSha256: String?,
+        payload: String, sha: String,
+    ): String {
+        require((expectedRevision == null) == (expectedSha256 == null))
+        require(expectedRevision == null || expectedRevision > 0L)
+        require(expectedSha256 == null || expectedSha256.matches(SHA256))
+        require(payload.length <= 6_000_000 && sha.matches(SHA256))
+        val body = JSONObject()
+            .put("p_expected_revision", expectedRevision ?: JSONObject.NULL)
+            .put("p_expected_sha256", expectedSha256 ?: JSONObject.NULL)
+            .put("p_payload", payload)
+            .put("p_payload_sha256", sha)
+        return JSONObject(request(
+            "POST", "/rest/v1/rpc/push_personal_sync_snapshot_exact",
+            token = session.accessToken, body = body.toString(),
+        )).getString("status")
+    }
+
+    /** Metadata-only listing. History is not a current synchronization head. */
+    internal suspend fun listPersonalPriorHeads(
+        session: CloudSession, beforeRevision: Long?, limit: Int,
+    ): List<PersonalPriorRevision> {
+        require(beforeRevision == null || beforeRevision > 0L)
+        require(limit in 1..32)
+        val body = JSONObject().put("p_before_revision", beforeRevision ?: JSONObject.NULL)
+            .put("p_limit", limit)
+        val array = JSONArray(request("POST", "/rest/v1/rpc/list_personal_sync_prior_heads",
+            token = session.accessToken, body = body.toString(), maxResponseChars = 64_000))
+        require(array.length() <= limit)
+        return (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            PersonalPriorRevision(item.getLong("revision"), item.getString("payload_sha256"),
+                item.getLong("bytes"), item.getString("updated_at"), item.getString("retained_at"))
+        }.also { items ->
+            require(items.all { beforeRevision == null || it.revision < beforeRevision })
+            require(items.zipWithNext().all { (a,b) -> a.revision > b.revision })
+        }
+    }
+
+    internal suspend fun fetchPersonalPriorHead(
+        session: CloudSession, selected: PersonalPriorRevision,
+    ): String? {
+        val body = JSONObject().put("p_revision", selected.revision)
+            .put("p_expected_sha256", selected.sha256)
+        val raw = request("POST", "/rest/v1/rpc/get_personal_sync_prior_head",
+            token = session.accessToken, body = body.toString(), maxResponseChars = 48_100_000)
+        if (raw.trim() == "null") return null
+        val item = JSONObject(raw)
+        require(item.getLong("revision") == selected.revision &&
+            item.getString("payload_sha256") == selected.sha256)
+        val payload = item.getString("payload")
+        require(payload.length <= 6_000_000)
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        require(bytes.size.toLong() == selected.bytes)
+        val actual = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        require(actual == selected.sha256) { "Retained Personal copy failed integrity verification" }
+        PersonalCloudPortableSnapshotCodec.decode(payload)
+        return payload
     }
 
     suspend fun deleteCreatorSyncData(session: CloudSession) {
@@ -193,6 +279,7 @@ class CloudApiClient {
         token: String? = null,
         body: String? = null,
         authenticated: Boolean = true,
+        maxResponseChars: Int? = null,
     ): String = withContext(Dispatchers.IO) {
         val connection = (URL(CloudConfig.SUPABASE_URL + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -212,7 +299,23 @@ class CloudApiClient {
         try {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use(BufferedReader::readText) }.orEmpty()
+            val text = stream?.let {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader ->
+                    if (maxResponseChars == null) reader.readText()
+                    else {
+                        val limit = if (status in 200..299) maxResponseChars else minOf(maxResponseChars,64_000)
+                        val buffer = CharArray(8192)
+                        val out = StringBuilder()
+                        while (true) {
+                            val n = reader.read(buffer)
+                            if (n < 0) break
+                            require(n <= limit - out.length) { "Cloud response exceeded supported size" }
+                            out.append(buffer,0,n)
+                        }
+                        out.toString()
+                    }
+                }
+            }.orEmpty()
             if (status !in 200..299) {
                 val message = runCatching {
                     val e = JSONObject(text)

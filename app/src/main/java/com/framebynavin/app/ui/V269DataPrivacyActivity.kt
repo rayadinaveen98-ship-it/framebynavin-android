@@ -26,12 +26,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.framebynavin.app.cloud.CloudOperationResult
 import com.framebynavin.app.cloud.CloudSyncActivity
 import com.framebynavin.app.cloud.CloudSyncManager
+import com.framebynavin.app.cloud.CreatorCloudSyncManager
+import com.framebynavin.app.data.V382RecoveryEvidenceGuard
+import java.text.DateFormat
+import java.util.Date
 import com.framebynavin.app.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -53,7 +59,7 @@ class V269DataPrivacyActivity : ComponentActivity() {
 internal object V269DataPrivacyPolicy {
     const val CREATOR_SCOPE = "Creator exports cover supported projects and app-owned recordings. Keep original project files and external media separately."
     const val PERSONAL_SCOPE = "Personal Reminders use a separate backup. The exported JSON contains reminder names and notes and is not encrypted."
-    const val CLOUD_SCOPE = "Unified Cloud Sync saves Creator records and Personal Reminders (including completion history) in separate account-private records. Device-only alarm tokens, original Best Frames, and custom music files do not sync. Android permissions must be granted per phone. Signing out does not erase cloud or phone data."
+    const val CLOUD_SCOPE = "Cloud sync uses separate account-private Creator and Personal records. Single-activity challenge progress is not supported by Personal cloud sync; it blocks that operation. Original Best Frames, custom music files and device-only alarm tokens do not sync. Android permissions must be granted per phone. Signing out does not erase cloud or phone data."
     const val DELETION_STATUS = "Full Backlot account deletion is not available in this preview. No deletion request can be submitted here. Signing out or deleting a Creator backup is not the same as deleting an account."
     const val NO_DELETION_SENT = "No account deletion request was sent."
 }
@@ -64,7 +70,13 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val manager = remember(context) { CloudSyncManager(context.applicationContext) }
     var session by remember { mutableStateOf(manager.localState().session) }
+    val cloud = remember(context) { CreatorCloudSyncManager(context.applicationContext) }
+    var cloudStatus by remember { mutableStateOf(cloud.status()) }
+    var recoveryBlocked by remember { mutableStateOf(V382RecoveryEvidenceGuard.blocksNewOperations(context)) }
     var signingOut by remember { mutableStateOf(false) }
+    var restoreBusy by remember { mutableStateOf(false) }
+    var coveredRecovery by remember { mutableStateOf(com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(context)) }
+    androidx.activity.compose.BackHandler(enabled = restoreBusy) { /* preserve active recovery */ }
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -81,6 +93,9 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     message = null
                 }
                 session = refreshed
+                cloudStatus = cloud.status()
+                recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
+                coveredRecovery = com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -97,7 +112,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) {
+                IconButton(onClick = onClose, enabled = !restoreBusy) {
                     Icon(Icons.Outlined.ArrowBack, "Back to Backlot", tint = ProjectorIvory)
                 }
                 Column(Modifier.weight(1f)) {
@@ -114,17 +129,44 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 )
             }
 
+            if (recoveryBlocked) {
+                V269PrivacyCard("Recovery needs attention") {
+                    Text(
+                        "Unfinished restore recovery evidence exists. New unified backup, inspection and in-app device reset are blocked to protect the retained data. Do not clear app storage or uninstall while recovery is unresolved.",
+                        color = MutedGold, fontSize = 12.sp, lineHeight = 18.sp,
+                        modifier = Modifier.testTag("v382-recovery-blocked"),
+                    )
+                }
+            }
+
             V269PrivacyCard("Connected account & cloud") {
                 Text(
-                    session?.email?.let { "Connected: $it" } ?: "No Creator cloud account is connected.",
+                    session?.let { "Saved account: ${it.email}" } ?: "No Creator cloud account is connected.",
                     color = ProjectorIvory, fontSize = 12.sp,
                 )
                 Text(V269DataPrivacyPolicy.CLOUD_SCOPE, color = MutedText, fontSize = 12.sp, lineHeight = 18.sp)
+                if (session != null && cloudStatus.signedIn && cloudStatus.email == session?.email) {
+                    val statusText = when {
+                        cloudStatus.needsResolution -> "Creator sync needs your review."
+                        !cloudStatus.lastError.isNullOrBlank() -> "Creator sync needs attention."
+                        cloudStatus.lastSuccessMillis > 0L -> "Last recorded Creator sync: " +
+                            DateFormat.getDateTimeInstance().format(Date(cloudStatus.lastSuccessMillis))
+                        else -> "No confirmed Creator sync recorded on this phone."
+                    }
+                    Text(statusText, color = ProjectorIvory, fontSize = 12.sp,
+                        modifier = Modifier.testTag("v269-creator-sync-status"))
+                }
+                Text("This is local account status, not verification of a complete backup.", color = MutedText, fontSize = 12.sp)
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(context, CloudSyncActivity::class.java)) },
+                    enabled = !signingOut && !restoreBusy && !recoveryBlocked,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v269-open-cloud"),
+                ) { Text("Open existing backup & sync") }
                 if (session != null) {
                     Spacer(Modifier.height(6.dp))
                     TextButton(
                         onClick = { showSignOutConfirmation = true },
-                        enabled = !signingOut,
+                        enabled = !signingOut && !restoreBusy && !recoveryBlocked,
                         modifier = Modifier.fillMaxWidth().testTag("v269-sign-out"),
                     ) {
                         Icon(Icons.Outlined.Logout, null)
@@ -134,6 +176,72 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 }
             }
 
+            V269PrivacyCard("Back up your data") {
+                Text(
+                    "Create one encrypted portable copy of supported Creator and Personal data. Keep original external project files and custom reminder media separately. The two domains are captured sequentially.",
+                    color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                )
+                V380UnifiedBackupAction(enabled = !signingOut && !recoveryBlocked && !restoreBusy)
+                V384DriveBackupPreferences(accountUserId = session?.userId, enabled = !signingOut && !recoveryBlocked && !restoreBusy)
+            }
+
+            V269PrivacyCard("Restore your data") {
+                if (coveredRecovery) {
+                    com.framebynavin.app.cloud.CoveredCloudReplacementAction(
+                        enabled = !signingOut && !restoreBusy,
+                        recoveryOnly = true,
+                        onBusyChanged = { restoreBusy = it },
+                        onStateChanged = {
+                            recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
+                            coveredRecovery = com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(context)
+                            if (!recoveryBlocked) message = "Local recovery completed. Check reminder delivery and sync again before assuming the cloud is current."
+                        },
+                    )
+                } else if (context.packageName == "com.framebynavin.app.lab") {
+                    V395OwnerRestoreAction(
+                        enabled = !signingOut,
+                        onStateChanged = {
+                            recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
+                        },
+                        onBusyChanged = { restoreBusy = it },
+                    )
+                } else {
+                    Text(
+                        "Inspect an encrypted backup before recovery. Actual combined restore remains unavailable until integrated safety checks pass.",
+                        color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                    )
+                    V381UnifiedRestorePreviewAction(enabled = !signingOut && !recoveryBlocked && !restoreBusy)
+                }
+            }
+
+            V269PrivacyCard("Manage backups") {
+                Text(
+                    "Review retained local Creator recovery copies. These are separate from encrypted unified exports and Google Drive copies.",
+                    color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                )
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(context, RecoveryCopiesActivity::class.java)) },
+                    enabled = !signingOut && !recoveryBlocked && !restoreBusy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v387-manage-local-recovery"),
+                ) { Text("Manage local Creator recovery copies") }
+                V269UnavailableAction("Manage encrypted Drive copies", "Remote listing and deletion are not available yet.", "v269-manage-backups-unavailable")
+                Text("Use your file manager to review separately exported backup files.", color = MutedText, fontSize = 12.sp)
+            }
+
+            V269PrivacyCard("Delete data on this phone") {
+                Text(
+                    "For a device-only reset, use Settings > Advanced > Start fresh on this phone. This does not delete cloud data or your Backlot account.",
+                    color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                )
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(context, FreshStartActivity::class.java)) },
+                    enabled = !signingOut && !recoveryBlocked && !restoreBusy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v269-open-device-reset"),
+                ) { Text("Review device-only reset") }
+                V388PersonalDeletionAction(enabled = !signingOut && !recoveryBlocked && !restoreBusy)
+                V391CreatorDeletionAction(enabled = !signingOut && !recoveryBlocked && !restoreBusy)
+            }
+
             V269PrivacyCard("Delete Backlot account") {
                 Text(
                     V269DataPrivacyPolicy.DELETION_STATUS,
@@ -141,7 +249,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     modifier = Modifier.testTag("v269-deletion-unavailable"),
                 )
                 Text(
-                    "Your Google account is separate. Personal Reminders and separately exported files are not deleted by a Creator cloud operation.",
+                    "The planned account deletion covers Creator and Personal cloud records and owned server media. Your Google account is separate. Local phone data and independently exported or Drive files require separate review.",
                     color = MutedGold, fontSize = 11.sp, lineHeight = 16.sp,
                 )
             }
@@ -166,7 +274,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
             },
             confirmButton = {
                 TextButton(
-                    enabled = !signingOut,
+                    enabled = !signingOut && !restoreBusy && !recoveryBlocked,
                     onClick = {
                         if (signingOut) return@TextButton
                         signingOut = true
@@ -178,6 +286,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                                 is CloudOperationResult.Skipped -> result.message
                             }
                             session = manager.localState().session
+                            cloudStatus = cloud.status()
                             showSignOutConfirmation = false
                             signingOut = false
                         }
@@ -185,7 +294,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 ) { Text("SIGN OUT", color = RecRed) }
             },
             dismissButton = {
-                TextButton(enabled = !signingOut, onClick = { showSignOutConfirmation = false }) {
+                TextButton(enabled = !signingOut && !restoreBusy && !recoveryBlocked, onClick = { showSignOutConfirmation = false }) {
                     Text("CANCEL", color = MutedText)
                 }
             },
@@ -202,8 +311,19 @@ private fun V269PrivacyCard(title: String, content: @Composable ColumnScope.() -
         border = BorderStroke(1.dp, CinemaLine),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(title, color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
             content()
         }
+    }
+}
+
+/** A truthful placeholder, deliberately without an operation or navigation callback. */
+@Composable
+private fun V269UnavailableAction(title: String, status: String, tag: String) {
+    Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TextButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(title)
+        }
+        Text(status, color = MutedText, fontSize = 11.sp, lineHeight = 16.sp)
     }
 }

@@ -26,6 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.framebynavin.app.MainActivity
 import com.framebynavin.app.data.CreatorBackupManager
+import com.framebynavin.app.data.V387RecoveryCopyDeletion
+import com.framebynavin.app.data.V387RecoveryCopyDeletionPolicy
+import com.framebynavin.app.data.V387RecoveryCopyTicket
+import com.framebynavin.app.data.V382RecoveryEvidenceGuard
+import kotlinx.coroutines.CancellationException
 import com.framebynavin.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,7 +55,7 @@ private fun RecoveryCopiesScreen(onClose: () -> Unit) {
     var files by remember { mutableStateOf(manager.recoveryCopies()) }
     var exportFile by remember { mutableStateOf<File?>(null) }
     var restoreFile by remember { mutableStateOf<File?>(null) }
-    var deleteFile by remember { mutableStateOf<File?>(null) }
+    var deleteFile by remember { mutableStateOf<V387RecoveryCopyTicket?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
@@ -124,13 +129,13 @@ private fun RecoveryCopiesScreen(onClose: () -> Unit) {
                 files.forEach { file ->
                     RecoveryCopyCard(
                         file = file,
-                        enabled = !busy,
+                        enabled = !busy && !V382RecoveryEvidenceGuard.blocksNewOperations(context),
                         onExport = {
                             exportFile = file
                             createDocument.launch(file.name)
                         },
                         onRestore = { restoreFile = file },
-                        onDelete = { deleteFile = file },
+                        onDelete = { deleteFile = V387RecoveryCopyDeletionPolicy.ticket(file) },
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -183,19 +188,31 @@ private fun RecoveryCopiesScreen(onClose: () -> Unit) {
         )
     }
 
-    deleteFile?.let { file ->
+    deleteFile?.let { ticket ->
         AlertDialog(
             onDismissRequest = { deleteFile = null },
             containerColor = CinemaSurfaceRaised,
             title = { Text("Delete recovery copy?", color = ProjectorIvory, fontWeight = FontWeight.Black) },
-            text = { Text("This permanently deletes the selected recovery file, not your current projects. It cannot be undone and may remove your only older recovery point.", color = MutedText) },
+            text = { Text("Delete the selected local Creator recovery file dated " + DateFormat.getDateTimeInstance().format(Date(ticket.modified)) + "? This does not delete current projects, cloud copies or exported files. It cannot be undone.", color = MutedText) },
             confirmButton = {
-                TextButton(onClick = {
-                    val deleted = runCatching { file.delete() }.getOrDefault(false)
+                TextButton(enabled = !busy, onClick = {
                     deleteFile = null
-                    refresh()
-                    isError = !deleted
-                    message = if (deleted) "Selected recovery file deleted. Your current creator work was not changed." else "Could not delete the recovery copy."
+                    busy = true
+                    scope.launch {
+                        try {
+                            val deleted = V387RecoveryCopyDeletion(context).deleteReviewed(ticket, confirmed = true)
+                            isError = !deleted
+                            message = if (deleted) "Selected local recovery file deleted. Current Creator work was not changed." else "Deletion could not be confirmed."
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            isError = true
+                            message = "Deletion was not confirmed. A file may have changed or pending recovery may need review."
+                        } finally {
+                            busy = false
+                            refresh()
+                        }
+                    }
                 }) { Text("DELETE", color = RecRed, fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { deleteFile = null }) { Text("CANCEL") } },

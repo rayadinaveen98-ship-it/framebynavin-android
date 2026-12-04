@@ -228,6 +228,9 @@ internal class Phase1HabitStore(context: Context) {
                 if (!preservePreviousForRecovery) {
                 // The stored original must also be the recovery copy after
                 // an idempotent owner inverse; never retain imported target.
+                // Even an unchanged empty collection must materialize both
+                // revisions together. Never create an orphan recovery copy.
+                prefs[primary] = encoded
                 prefs[lastGood] = encoded
             }
             result = updated
@@ -275,6 +278,22 @@ internal class Phase1HabitStore(context: Context) {
         // Inverse is a new OWNER baseline: last-good must NOT retain the
         // imported target and resurrect its confirmed 21-day challenges.
         return mutate(preservePreviousForRecovery = false) { previous }
+    }
+
+    /** Forward cloud replacement only at its exact native journal checkpoint. */
+    internal suspend fun replaceFromReviewedCoveredCloudTarget(raw: String): List<Phase1HabitChallenge> {
+        StabilizationPersonalMutationGate.requireCoveredReplacementWrite(
+            app, Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY)
+        val target = validateImport(raw)
+        return mutate(preservePreviousForRecovery = false) { target }
+    }
+
+    /** Restore exact original challenge history, with no target resurrection. */
+    internal suspend fun restoreCoveredCloudOriginal(raw: String): List<Phase1HabitChallenge> {
+        StabilizationPersonalMutationGate.requireCoveredReplacementWrite(
+            app, Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY, rollback = true)
+        val original = validateImport(raw)
+        return mutate(preservePreviousForRecovery = false) { original }
     }
 
     suspend fun validatedPreviousRevision(): List<Phase1HabitChallenge>? =

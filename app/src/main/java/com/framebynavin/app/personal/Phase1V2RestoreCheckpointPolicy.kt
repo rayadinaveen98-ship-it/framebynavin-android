@@ -25,6 +25,10 @@ internal enum class Phase1V2RestoreStep {
     VERIFYING,
 }
 
+internal enum class Phase1V2RestoreMode {
+    ADDITIVE, COVERED_CLOUD_REPLACEMENT, COVERED_CLOUD_ROLLBACK,
+}
+
 internal data class Phase1V2RestoreCheckpoint(
     val transactionId: String,
     val preparedId: String,
@@ -34,6 +38,8 @@ internal data class Phase1V2RestoreCheckpoint(
     val step: Phase1V2RestoreStep,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    val mode: Phase1V2RestoreMode = Phase1V2RestoreMode.ADDITIVE,
+    val rollbackFromStep: Phase1V2RestoreStep? = null,
 ) {
     val canRestoreLiveData: Boolean get() = false
     val canFinalizeOrReleaseJournal: Boolean get() = false
@@ -47,6 +53,8 @@ internal data class Phase1V2RestoreCheckpoint(
  */
 internal object Phase1V2RestoreJournalCodec {
     private const val FORMAT = "backlot.personal.live-restore-journal.v2"
+    private const val REPLACEMENT_FORMAT = "backlot.personal.covered-cloud-replacement-journal.v1"
+    private const val ROLLBACK_FORMAT = "backlot.personal.covered-cloud-original-rollback-journal.v1"
     private const val MAX_BYTES = 4096
     private val uuidPattern = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
     private val hashPattern = Regex("[a-f0-9]{64}")
@@ -65,16 +73,26 @@ internal object Phase1V2RestoreJournalCodec {
             value.updatedAtMillis >= value.createdAtMillis) {
             "Invalid v2 recovery chronology"
         }
+        require((value.mode == Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK) == (value.rollbackFromStep != null)) {
+            "Original rollback must bind its prior forward checkpoint"
+        }
         return value
     }
 
     fun encode(value: Phase1V2RestoreCheckpoint): ByteArray {
         val record = validate(value)
-        val payload = listOf(
-            FORMAT, record.transactionId, record.preparedId, record.escrowId,
+        val fields = listOf(
+            when (record.mode) {
+                Phase1V2RestoreMode.ADDITIVE -> FORMAT
+                Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT -> REPLACEMENT_FORMAT
+                Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK -> ROLLBACK_FORMAT
+            },
+            record.transactionId, record.preparedId, record.escrowId,
             record.originalDigest, record.targetDigest, record.step.name,
             record.createdAtMillis.toString(), record.updatedAtMillis.toString(),
-        ).joinToString("\n", postfix = "\n")
+        )
+        val payload = (fields + listOfNotNull(record.rollbackFromStep?.name))
+            .joinToString("\n", postfix = "\n")
         val bytes = (payload + sha256(payload.toByteArray(Charsets.UTF_8)) + "\n")
             .toByteArray(Charsets.UTF_8)
         require(bytes.size in 1..MAX_BYTES)
@@ -84,11 +102,16 @@ internal object Phase1V2RestoreJournalCodec {
     fun decode(bytes: ByteArray): Phase1V2RestoreCheckpoint {
         require(bytes.size in 1..MAX_BYTES) { "Invalid v2 journal length" }
         val lines = bytes.toString(Charsets.UTF_8).split('\n')
-        require(lines.size == 11 && lines.last().isEmpty() && lines[0] == FORMAT) {
-            "Unsupported or incomplete v2 recovery checkpoint"
+        val mode = when (lines.firstOrNull()) {
+            FORMAT -> Phase1V2RestoreMode.ADDITIVE
+            REPLACEMENT_FORMAT -> Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT
+            ROLLBACK_FORMAT -> Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK
+            else -> throw IllegalArgumentException("Unknown recovery format")
         }
-        val payload = lines.take(9).joinToString("\n", postfix = "\n")
-        require(lines[9] == sha256(payload.toByteArray(Charsets.UTF_8))) {
+        val checksumIndex = if (mode == Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK) 10 else 9
+        require(lines.size == checksumIndex + 2 && lines.last().isEmpty())
+        val payload = lines.take(checksumIndex).joinToString("\n", postfix = "\n")
+        require(lines[checksumIndex] == sha256(payload.toByteArray(Charsets.UTF_8))) {
             "V2 recovery checkpoint checksum mismatch"
         }
         return validate(Phase1V2RestoreCheckpoint(
@@ -96,6 +119,9 @@ internal object Phase1V2RestoreJournalCodec {
             originalDigest = lines[4], targetDigest = lines[5],
             step = Phase1V2RestoreStep.valueOf(lines[6]),
             createdAtMillis = lines[7].toLong(), updatedAtMillis = lines[8].toLong(),
+            mode = mode,
+            rollbackFromStep = if (mode == Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK)
+                Phase1V2RestoreStep.valueOf(lines[9]) else null,
         ))
     }
 
@@ -111,6 +137,14 @@ internal object Phase1V2RestoreJournalCodec {
             "V2 recovery must not skip, repeat or rewind a checkpoint"
         }
         return old.copy(step = next, updatedAtMillis = atMillis)
+    }
+
+    /** One-way decision only, never accepted by the normal advance API. */
+    fun chooseOriginal(old: Phase1V2RestoreCheckpoint, atMillis: Long): Phase1V2RestoreCheckpoint {
+        validate(old)
+        require(old.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT && atMillis >= old.updatedAtMillis)
+        return validate(old.copy(mode = Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK,
+            rollbackFromStep = old.step, step = Phase1V2RestoreStep.PREPARED, updatedAtMillis = atMillis))
     }
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

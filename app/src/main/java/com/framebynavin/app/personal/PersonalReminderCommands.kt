@@ -227,11 +227,11 @@ internal class PersonalReminderCommands(context: Context) {
         try {
             val cleaned = PersonalDeletionCleanup(app).reconcile()
             if (!cleaned) {
-                cleanupWarning = "Reminders deleted, but one or more Android " +
+                cleanupWarning = "Reminders deleted, but one or more reference or Android " +
                     "alerts need background cleanup. Recovery will retry."
             }
         } catch (error: Exception) {
-            cleanupWarning = "Reminders deleted, but Android alert cleanup " +
+            cleanupWarning = "Reminders deleted, but reference or Android alert cleanup " +
                 "needs attention; the recovery job will retry."
         }
         if (queueFailed && cleanupWarning != null) {

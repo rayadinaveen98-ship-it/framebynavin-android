@@ -60,6 +60,37 @@ class IdeaVaultStore(private val context: Context) {
         }
     }
 
+    /** Remove only obsolete project references from both stored revisions.
+     * Do not run audio cleanup or rewrite unrelated idea fields.
+     */
+    internal suspend fun unlinkDeletedProjects(projectIds: Set<String>) =
+        CreatorDataGate.transaction {
+            mutationMutex.withLock {
+                if (projectIds.isEmpty()) return@withLock
+                context.ideaVaultDataStore.edit { prefs ->
+                    val raw = prefs[ideasKey]
+                    check(raw != null || prefs[backupKey] == null) {
+                        "Idea primary missing; preserve existing recovery evidence"
+                    }
+                    fun redact(value: String): String {
+                        decode(value)
+                        val rows = JSONArray(value)
+                        var changed = false
+                        for (i in 0 until rows.length()) {
+                            val idea = rows.getJSONObject(i)
+                            if (idea.optString("projectTaskId") in projectIds) {
+                                idea.put("projectTaskId", "")
+                                changed = true
+                            }
+                        }
+                        return if (changed) rows.toString() else value
+                    }
+                    raw?.let { prefs[ideasKey] = redact(it) }
+                    prefs[backupKey]?.let { prefs[backupKey] = redact(it) }
+                }
+            }
+        }
+
     /** Append a quick capture against the latest vault, never a previously loaded list.
      * The caller captures the epoch before queuing work so a restore cannot replay an old edit.
      */

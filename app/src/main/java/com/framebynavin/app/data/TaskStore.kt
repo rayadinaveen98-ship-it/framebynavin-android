@@ -20,6 +20,7 @@ class TaskStore(private val context: Context) {
     private val workflowTimeline = CreatorWorkflowTimelineStore(context.applicationContext)
     private val tasksKey = stringPreferencesKey("tasks_json")
     private val tasksBackupKey = stringPreferencesKey("tasks_json_last_good")
+    private val pendingDeletionKey = stringPreferencesKey("reviewed_project_deletion_pending_v1")
 
     val tasksFlow: Flow<List<CreatorTask>> = context.creatorDataStore.data.map { prefs ->
         val raw = prefs[tasksKey] ?: return@map emptyList()
@@ -58,26 +59,86 @@ class TaskStore(private val context: Context) {
         base: List<CreatorTask>,
         desired: List<CreatorTask>,
         expectedGeneration: Long,
+        reviewedProjectDeletion: List<CreatorTask> = emptyList(),
     ): List<CreatorTask> = CreatorDataGate.transaction {
         creatorTaskMutationMutex.withLock {
             if (CreatorDataGate.generation(context) != expectedGeneration)
                 throw CreatorWriteConflict("The app data changed during restore. Your older edit was not applied.")
-            val updated = CreatorDeltaEngine.merge(base, desired, load()) { it.id }
+            val live = load()
+            val ids = reviewedProjectDeletion.map { it.id }.toSet()
+            require(ids.size == reviewedProjectDeletion.size && ids.size <= 500)
+            if (ids.isNotEmpty()) {
+                check(!V382RecoveryEvidenceGuard.blocksNewOperations(context))
+                val byId = live.associateBy { it.id }
+                check(reviewedProjectDeletion.all { it.archivedAtMillis >= 0L && byId[it.id] == it }) {
+                    "A selected project changed before deletion. Review again."
+                }
+            }
+            val updated = CreatorDeltaEngine.merge(base, desired, live) { it.id }
             val keys = updated.map { it.scheduleOccurrenceKey }.filter { it.isNotBlank() }
             require(keys.size == keys.toSet().size) { "Duplicate weekly occurrence" }
-            if (updated != load()) saveUnlocked(updated)
+            if (ids.isNotEmpty()) {
+                val removed = live.filter { it.archivedAtMillis >= 0L }.map { it.id }.toSet() -
+                    updated.filter { it.archivedAtMillis >= 0L }.map { it.id }.toSet()
+                check(removed == ids) { "Project removal must match the reviewed IDs exactly" }
+            }
+            if (updated != live) saveUnlocked(updated, reviewedRemovedIds = ids)
+            else check(ids.isEmpty()) { "Reviewed deletion did not change the saved projects" }
             updated
         }
     }
 
-    private suspend fun saveUnlocked(tasks: List<CreatorTask>, recordWorkflowTimeline: Boolean = true) {
+    internal suspend fun pendingReviewedProjectDeletionIds(): Set<String> =
+        decodeDeletionIds(context.creatorDataStore.data.first()[pendingDeletionKey])
+
+    internal suspend fun acknowledgeReviewedProjectDeletion(ids: Set<String>) =
+        CreatorDataGate.transaction {
+            creatorTaskMutationMutex.withLock {
+                context.creatorDataStore.edit { prefs ->
+                    val pending = decodeDeletionIds(prefs[pendingDeletionKey])
+                    check(ids.all { it in pending })
+                    val live = prefs[tasksKey]?.let(::decode).orEmpty()
+                    check(live.none { it.id in ids && it.archivedAtMillis >= 0L })
+                    prefs[pendingDeletionKey] = encodeDeletionIds(pending - ids)
+                }
+            }
+        }
+
+    private fun decodeDeletionIds(raw: String?): Set<String> {
+        if (raw == null) return emptySet()
+        val array = JSONArray(raw)
+        require(array.length() <= 1000)
+        val ids = (0 until array.length()).map { array.getString(it) }
+        require(ids.distinct().size == ids.size && ids.all { it.isNotBlank() && it.length <= 128 })
+        return ids.toSet()
+    }
+
+    private fun encodeDeletionIds(ids: Set<String>): String {
+        require(ids.size <= 1000 && ids.all { it.isNotBlank() && it.length <= 128 })
+        return JSONArray().also { array -> ids.sorted().forEach { array.put(it) } }.toString()
+    }
+
+    private suspend fun saveUnlocked(
+        tasks: List<CreatorTask>,
+        recordWorkflowTimeline: Boolean = true,
+        reviewedRemovedIds: Set<String> = emptySet(),
+    ) {
         val encoded = encode(tasks)
         var previous = emptyList<CreatorTask>()
         context.creatorDataStore.edit { prefs ->
             val current = prefs[tasksKey]
+            val pending = decodeDeletionIds(prefs[pendingDeletionKey]) + reviewedRemovedIds
+            check(tasks.none { it.id in pending && it.archivedAtMillis >= 0L }) {
+                "A project is pending reviewed deletion cleanup; do not reuse its ID"
+            }
+            if (reviewedRemovedIds.isNotEmpty()) {
+                check(current != null) { "Cannot delete from a missing project store" }
+                prefs[pendingDeletionKey] = encodeDeletionIds(pending)
+            }
             if (current != null) {
                 previous = decode(current) // Never overwrite a damaged primary with an empty or stale snapshot.
-                prefs[tasksBackupKey] = current
+                prefs[tasksBackupKey] = if (pending.isEmpty()) current
+                    else encode(previous.filterNot { it.id in pending })
             } else if (prefs[tasksBackupKey] == null) {
                 prefs[tasksBackupKey] = encoded
             }

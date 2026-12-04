@@ -34,6 +34,12 @@ internal class V349UnifiedRestoreReservation(context: Context) {
             reviewed.allFourCanonicalSectionsAuthenticated, candidate,
         )) { "Source or rollback escrow failed canonical media checks" }
 
+        // Decode only the authenticated current pair outside the write fence.
+        // The final in-fence archive checks below bind these exact SHA values.
+        val voiceVerifier = V377UnifiedFinalVerification(app)
+        val expectedVoice = voiceVerifier.currentPairVoiceBytes(
+            candidate, reviewed.allFourCanonicalSectionsAuthenticated, passphrase,
+        )
         V345UnifiedOwnerDomainFence(app).withExclusiveJournalReservation {
             // Recheck both existing owner stores while they are exclusively
             // locked. A stale escrow can NEVER be promoted to live restoration.
@@ -51,6 +57,10 @@ internal class V349UnifiedRestoreReservation(context: Context) {
                 original.rollbackSha256 == candidate.escrowSha256) {
                 "Owner recovery target or original escrow changed during lock acquisition"
             }
+            // Unsupported historical/unreferenced media must block BEFORE
+            // H4 reservation, rather than after live writes at finalization.
+            // Preserve every file and both encrypted archives for review.
+            voiceVerifier.requireVoiceCoverageBeforeReservation(expectedVoice)
             // Single linearization point. From here every ordinary gated
             // writer becomes fail-closed, even after process death.
             check(!V347OwnerRecoveryDecisionJournal.hasPendingFor(app)) {

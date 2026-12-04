@@ -5,8 +5,13 @@ import com.framebynavin.app.personal.Phase1V2ArchiveDryRun
 import com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator
 import com.framebynavin.app.personal.Phase1V2ArchiveDryRunReport
 import com.framebynavin.app.personal.V300PersonalArchiveSource
+import com.framebynavin.app.personal.V300EncryptedPersonalArchive
+import com.framebynavin.app.personal.V301LocalRecoveryReader
+import com.framebynavin.app.personal.Phase1V2RestoreTargetPolicy
+import com.framebynavin.app.personal.StabilizationPersonalMutationGate
+import com.framebynavin.app.personal.V382UnifiedPortableSelectedPolicy
+import com.framebynavin.app.data.V382RecoveryEvidenceGuard
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -32,6 +37,10 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
         val revision: Long,
         val verifiedEncryptedBytes: Int,
         val report: Phase1V2ArchiveDryRunReport,
+        val ownerId: String,
+        val head: PersonalArchiveCloudV2Head,
+        val baselineDigest: String?,
+        val targetDigest: String?,
     )
 
     /**
@@ -51,13 +60,13 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
                 "A cloud Personal archive already exists. Review that copy before replacing it."
             }
             val encrypted = withContext(Dispatchers.IO) {
-                val buffer = ByteArrayOutputStream()
+                val buffer = PersonalCloudBoundedArchiveBuffer()
                 source.export(password, buffer)
                 val bytes = buffer.toByteArray()
                 require(bytes.size in 1..PersonalArchiveCloudV2Rules.MAX_BYTES) {
                     "Encrypted Personal archive exceeds the supported cloud file limit"
                 }
-                source.verify(password, ByteArrayInputStream(bytes))
+                verifyCompletePortableArchive(password, bytes)
                 bytes
             }
             val objectPath = session.userId + "/v2-" + UUID.randomUUID() + ".zip"
@@ -68,7 +77,7 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
             check(sha(readBack) == checksum) {
                 "The saved encrypted cloud ZIP does not match the local archive"
             }
-            source.verify(password, ByteArrayInputStream(readBack))
+            verifyCompletePortableArchive(password, readBack)
             check(api.compareAndSwap(session, null, objectPath, checksum)) {
                 "A different phone created a Personal cloud snapshot first. Nothing local changed."
             }
@@ -96,11 +105,8 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
             }
             // ZIP decryption and all private JPEG byte checks happen before
             // comparing current phone's Personal/Spaces/Done receipts.
-            source.verify(password, ByteArrayInputStream(zipped))
-            val report = Phase1V2ArchiveDryRun(app).check(
-                ByteArrayInputStream(zipped), password,
-            )
-            CloudPreview(cloud.revision, zipped.size, report)
+            verifyCompletePortableArchive(password, zipped)
+            inspectExactCopy(session.userId, cloud, zipped, password)
         }
     }
 
@@ -114,13 +120,26 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
     suspend fun restoreOwnerApprovedFromCloud(
         password: CharArray,
         ownerApprovedAdditions: Boolean,
+        reviewedPreview: CloudPreview? = null,
+        acknowledgedNonPortableAlarmsAndSongs: Boolean = false,
     ): Phase1V2OwnerRestoreCoordinator.Finished {
-        require(ownerApprovedAdditions && password.size >= 12) {
-            "Explicit owner review and private archive passphrase required"
+        require(ownerApprovedAdditions && acknowledgedNonPortableAlarmsAndSongs &&
+            password.size >= 12 && reviewedPreview != null) {
+            "Explicit reviewed additions, device limitations and private archive passphrase required"
         }
+        check(reviewedPreview.baselineDigest != null && reviewedPreview.targetDigest != null &&
+            reviewedPreview.report.eligibleForOwnerReviewedAdditivePlanning)
         return account.withFreshSession { session ->
             val head = checkNotNull(api.head(session)) {
                 "There is no Personal cloud snapshot to restore"
+            }
+            check(reviewedPreview.ownerId == session.userId &&
+                reviewedPreview.head == head && reviewedPreview.revision == head.revision) {
+                "Account or cloud backup changed; inspect again"
+            }
+            val priorOwner = cursor.ownerUserId()
+            check(priorOwner == null || priorOwner == session.userId) {
+                "Another account owns this phone's Personal workspace"
             }
             require(head.objectPath.startsWith(session.userId + "/")) {
                 "Encrypted cloud object does not belong to signed-in account"
@@ -130,12 +149,10 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
                 sha(data) == head.sha256) {
                 "Private cloud archive checksum or size is invalid"
             }
-            source.verify(password, ByteArrayInputStream(data))
-            val reviewed = Phase1V2ArchiveDryRun(app).check(
-                ByteArrayInputStream(data), password,
-            )
-            require(reviewed.conflicts == 0) {
-                "Conflicting Personal cloud records require owner resolution"
+            verifyCompletePortableArchive(password, data)
+            val freshReview = inspectExactCopy(session.userId, head, data, password)
+            check(freshReview == reviewedPreview && api.head(session) == head) {
+                "Reviewed local state or cloud revision changed; inspect again"
             }
             val independentEscrowPassword = password.copyOf()
             try {
@@ -145,6 +162,8 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
                     escrowPassphrase = independentEscrowPassword,
                     ownerConfirmedAdditions = true,
                     acknowledgedNonPortableAlarmsAndSongs = true,
+                    expectedReviewedBaselineDigest = reviewedPreview.baselineDigest,
+                    expectedReviewedTargetDigest = reviewedPreview.targetDigest,
                 )
             } finally {
                 independentEscrowPassword.fill('\u0000')
@@ -181,7 +200,7 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
             check(sha(oldBytes) == existing.sha256) {
                 "Old encrypted Personal cloud backup differs from server head"
             }
-            source.verify(password, ByteArrayInputStream(oldBytes))
+            verifyCompletePortableArchive(password, oldBytes)
             val difference = Phase1V2ArchiveDryRun(app).check(
                 ByteArrayInputStream(oldBytes), password,
             )
@@ -198,13 +217,13 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
             if (localOnly == 0) return@withFreshSession existing.revision
 
             val encrypted = withContext(Dispatchers.IO) {
-                val buffer = ByteArrayOutputStream()
+                val buffer = PersonalCloudBoundedArchiveBuffer()
                 source.export(password, buffer)
                 val bytes = buffer.toByteArray()
                 require(bytes.size in 1..PersonalArchiveCloudV2Rules.MAX_BYTES) {
                     "Updated Personal archive exceeds private cloud size limit"
                 }
-                source.verify(password, ByteArrayInputStream(bytes))
+                verifyCompletePortableArchive(password, bytes)
                 bytes
             }
             val path = session.userId + "/v2-" + UUID.randomUUID() + ".zip"
@@ -214,7 +233,7 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
             check(sha(received) == checksum) {
                 "New encrypted cloud revision did not verify after upload"
             }
-            source.verify(password, ByteArrayInputStream(received))
+            verifyCompletePortableArchive(password, received)
             check(api.compareAndSwap(session, existing, path, checksum)) {
                 "Another device changed cloud backup during upload. " +
                     "Recheck the latest cloud archive; old revision was not overwritten."
@@ -226,6 +245,47 @@ internal class PersonalArchiveCloudV2Manager(context: Context) {
             }
             updated.revision
         }
+    }
+
+    /** Authenticate the exact cloud bytes and bind the displayed review to
+     * both local/target fingerprints. A conflict preview has no write plan.
+     */
+    private suspend fun inspectExactCopy(
+        ownerId: String,
+        head: PersonalArchiveCloudV2Head,
+        bytes: ByteArray,
+        password: CharArray,
+    ): CloudPreview = StabilizationPersonalMutationGate.withStableSnapshot(app) {
+        withContext(Dispatchers.IO) {
+            check(!V382RecoveryEvidenceGuard.blocksNewOperations(app))
+            check(sha(bytes) == head.sha256)
+            PersonalArchiveCloudV2Rules.validateObject(head.objectPath, ownerId)
+            val baseline = V301LocalRecoveryReader(app).readV2()
+            V300EncryptedPersonalArchive.stageAndVerify(
+                ByteArrayInputStream(bytes), password, app.cacheDir,
+            ).use { staged ->
+                V382UnifiedPortableSelectedPolicy.inspectSelected(staged.components)
+                val photos = staged.photos.map { it.photo }
+                val report = com.framebynavin.app.personal.Phase1V2ArchiveDryRunPolicy.compare(
+                    baseline, staged.components, photos,
+                )
+                val plan = if (report.eligibleForOwnerReviewedAdditivePlanning)
+                    Phase1V2RestoreTargetPolicy.propose(baseline, staged.components, photos)
+                else null
+                CloudPreview(head.revision, bytes.size, report, ownerId, head,
+                    plan?.baselineDigest, plan?.targetDigest)
+            }
+        }
+    }
+
+    /** A legacy archive must not masquerade as complete cloud coverage.
+     * Use the same strict selected-portable gate proven by G2, including
+     * required single-activity challenge section and no device leases.
+     * This does not authorize automatic cloud sync or restore.
+     */
+    private suspend fun verifyCompletePortableArchive(password: CharArray, bytes: ByteArray) {
+        require(bytes.size in 1..PersonalArchiveCloudV2Rules.MAX_BYTES)
+        source.verify(password, ByteArrayInputStream(bytes), requireUnifiedPortable = true)
     }
 
     private fun sha(bytes: ByteArray): String =

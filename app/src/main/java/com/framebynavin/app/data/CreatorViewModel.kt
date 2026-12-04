@@ -756,39 +756,23 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
      * the same occurrence after the creator deliberately deletes it.
      */
     fun deleteTasks(ids: Set<String>) {
-        if (ids.isEmpty()) return
-        val now = System.currentTimeMillis()
-        val hardDelete = mutableSetOf<String>()
-        tasks.indices.forEach { index ->
-            val task = tasks[index]
-            if (task.id !in ids) return@forEach
-            if (task.origin == CreatorTaskOrigin.WEEKLY && task.scheduleOccurrenceKey.isNotBlank()) {
-                tasks[index] = task.copy(
-                    status = TaskStatus.SKIPPED,
-                    reminderEnabled = false,
-                    reminderAtMillis = 0L,
-                    smartEscalationEnabled = false,
-                    voiceEnabled = false,
-                    reminderMode = ReminderMode.NONE,
-                    workingUntilMillis = 0L,
-                    autoStageReminder = false,
-                    archivedAtMillis = -1L,
-                )
-            } else {
-                hardDelete += task.id
-            }
+        if (ids.isEmpty() || ids.size > 500 || !tasksLoaded || writeError != null) return
+        if (V382RecoveryEvidenceGuard.blocksNewOperations(getApplication<Application>())) {
+            // Do not invalidate earlier queued saves just because a new delete was refused.
+            if (pendingWrites == 0) writeError = "Resolve pending recovery before deleting projects."
+            return
         }
-        if (hardDelete.isNotEmpty()) tasks.removeAll { it.id in hardDelete }
-        var ideasChanged = false
-        ideas.indices.forEach { index ->
-            if (ideas[index].projectTaskId in ids) {
-                ideas[index] = ideas[index].copy(projectTaskId = "", updatedAtMillis = now)
-                ideasChanged = true
-            }
+        val reviewed = tasks.filter { it.id in ids && it.archivedAtMillis >= 0L }
+        if (reviewed.size != ids.size || reviewed.map { it.id }.toSet() != ids) {
+            if (pendingWrites == 0) writeError = "A selected project is missing or already removed. Reload before deleting."
+            return
         }
-        persist()
-        viewModelScope.launch { postPublishStore.deleteForProjects(ids) }
-        if (ideasChanged) persistIdeas()
+        val remaining = V391ReviewedCreatorDeletionPolicy.desired(tasks.toList(), ids)
+        tasks.clear()
+        tasks.addAll(remaining)
+        // Sidecar cleanup belongs to the same guarded queue item, AFTER the
+        // canonical task removal. It must never run for a rejected task save.
+        persist(reviewedProjectDeletion = reviewed)
     }
 
     fun deleteTask(id: String) = deleteTasks(setOf(id))
@@ -1254,13 +1238,23 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun persist(committedProjectId: String? = null) {
+    private fun persist(
+        committedProjectId: String? = null,
+        reviewedProjectDeletion: List<CreatorTask> = emptyList(),
+    ) {
         val base = optimisticTasks
         val desired = tasks.toList()
         optimisticTasks = desired
         enqueueWrite { epoch ->
             val committedSnapshot = CreatorDataGate.transaction {
-            val committed = store.applyDelta(base, desired, epoch)
+            if (reviewedProjectDeletion.isNotEmpty()) {
+                check(!V382RecoveryEvidenceGuard.blocksNewOperations(getApplication<Application>()))
+                val live = store.load().associateBy { it.id }
+                check(reviewedProjectDeletion.all { live[it.id] == it }) {
+                    "A selected project changed before deletion. Review the latest saved data."
+                }
+            }
+            val committed = store.applyDelta(base, desired, epoch, reviewedProjectDeletion)
             val before = base.associateBy { it.id }
             val after = committed.associateBy { it.id }
             (before.keys + after.keys).forEach { id ->
@@ -1273,6 +1267,9 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
                     if (current.reminderMode == ReminderMode.SMART) putSmartConfig(current)
                     scheduleTask(current)
                 }
+            }
+            if (reviewedProjectDeletion.isNotEmpty()) {
+                V390CreatorProjectDeletionCleanup(getApplication<Application>()).reconcile()
             }
             committed
             }
