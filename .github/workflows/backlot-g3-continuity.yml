@@ -1,0 +1,243 @@
+name: Backlot G3.02 - continuity and retained-history validation
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-g3-continuity-base-20261204]
+    paths: ['.github/workflows/backlot-g3-continuity.yml']
+permissions:
+  contents: read
+concurrency:
+  group: backlot-g3-continuity-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  build-pair:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g3-continuity-20261204' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reviewed app, server and Lab identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=39aa231c43169e8a63343d011d0227eba216a7fb
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
+          test "$(git rev-parse HEAD:app/src/main)" = "$(git rev-parse "$BASE:app/src/main")"
+          test "$(git rev-parse HEAD:app/build.gradle.kts)" = "$(git rev-parse f7bdf8bb9d062ed6ba7bbb4cf0069f253a2a5444:app/build.gradle.kts)"
+          test "$(git rev-parse "$BASE:supabase")" = "$(git rev-parse HEAD:supabase)"
+          grep -Fq 'backlotSignedOwnerTest' app/build.gradle.kts
+          grep -Fq 'testBuildType = "personalStable"' app/build.gradle.kts
+          grep -Fq 'versionCode = 337' app/build.gradle.kts
+          mkdir -p output/g3continuity/build output/g3continuity/apks
+          git rev-parse HEAD > output/g3continuity/build/source-sha.txt
+          git rev-parse HEAD:app > output/g3continuity/build/app-tree.txt
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Preflight configured signed instrumentation tasks
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:tasks --all -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --console=plain > output/g3continuity/build/tasks.txt
+          for task in compilePersonalStableKotlin compilePersonalStableAndroidTestKotlin assemblePersonalStable assemblePersonalStableAndroidTest; do
+            grep -Eq "^$task([[:space:]]|$)" output/g3continuity/build/tasks.txt || { echo "Missing task: $task"; exit 1; }
+          done
+      - name: Compile matching app and instrumentation Kotlin
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:compilePersonalStableKotlin :app:compilePersonalStableAndroidTestKotlin -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/g3continuity/build/compile.log
+      - name: Focused sync and recovery JVM tests
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:testPersonalStableUnitTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+            --tests 'com.framebynavin.app.cloud.CreatorExactContinuityPolicyTest' \
+            --tests 'com.framebynavin.app.cloud.CloudAccountGateTest' \
+            --tests 'com.framebynavin.app.cloud.CloudConflictReviewTest' \
+            --tests 'com.framebynavin.app.cloud.PersonalCloudV2ReconciliationTest' \
+            --tests 'com.framebynavin.app.cloud.CreatorCloudReconciliationPolicyTest' \
+            --tests 'com.framebynavin.app.cloud.V279PersonalCloudReconciliationTest' \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/g3continuity/build/jvm.log
+      - name: Release compiler memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --stop
+          mapfile -t pids < <(jps -l | awk '$2 == "org.jetbrains.kotlin.daemon.KotlinCompileDaemon" {print $1}')
+          for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+          for i in {1..20}; do
+            if ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'; then break; fi
+            sleep 1
+          done
+          ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'
+          free -h
+      - name: Package disposable Lab APK pair with vital lint
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assemblePersonalStable :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/g3continuity/build/package.log
+      - name: Checkpoint exact APK pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apps < <(find app/build/outputs/apk/personalStable -type f -name '*.apk')
+          mapfile -t tests < <(find app/build/outputs/apk/androidTest/personalStable -type f -name '*.apk')
+          test "${#apps[@]}" = 1
+          test "${#tests[@]}" = 1
+          cp "${apps[0]}" output/g3continuity/apks/app.apk
+          cp "${tests[0]}" output/g3continuity/apks/test.apk
+          (cd output/g3continuity/apks && sha256sum app.apk test.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: G3-continuity-Lab-APK-pair
+          path: output/g3continuity/apks/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-continuity-build-evidence
+          path: output/g3continuity/build/
+          if-no-files-found: warn
+          retention-days: 14
+  local-fixtures:
+    needs: build-pair
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: G3-continuity-Lab-APK-pair
+          path: output/g3continuity/apks/
+      - name: Verify pair and enable emulator hardware
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/g3continuity/apks && sha256sum -c SHA256SUMS)
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_g3_continuity.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-continuity-runtime-evidence
+          path: output/g3continuity/runtime/
+          if-no-files-found: warn
+          retention-days: 14
+
+  postgres-fixture:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g3-continuity-20261204' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: backlot_sync_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact reviewed SQL
+        run: |
+          set -euo pipefail
+          BASE=39aa231c43169e8a63343d011d0227eba216a7fb
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git rev-parse "$BASE:supabase")" = "$(git rev-parse HEAD:supabase)"
+          test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
+      - name: Run retained-history fixture with required synthetic exact-CAS setup
+        env:
+          PGPASSWORD: disposable-ci-only
+        run: |
+          set -euo pipefail
+          mkdir -p output/g3continuity/sql
+          root=supabase/cloud-coverage-review
+          contract="$root/exact_sync_revision_retention.sql"
+          test "$(grep -cx 'begin;' "$contract")" = 1
+          test "$(grep -cx 'rollback;' "$contract")" = 1
+          test "$(tail -n 1 "$contract")" = 'rollback;'
+          history="$root/personal_prior_history_read_contract.sql"
+          test "$(grep -cx 'begin;' "$history")" = 1
+          test "$(grep -cx 'rollback;' "$history")" = 1
+          test "$(tail -n 1 "$history")" = 'rollback;'
+          { cat "$root/exact_sync_revision_retention_fixture_setup.sql"; sed '/^begin;$/d;/^rollback;$/d' "$contract"; sed '/^begin;$/d;/^rollback;$/d' "$history"; sed '/^rollback;$/d;/^\\echo PASS: exact revision retention disposable fixture$/d' "$root/exact_sync_revision_retention_fixture_assertions.sql"; cat "$root/personal_prior_history_read_fixture_assertions.sql"; echo 'rollback;'; } > "$root/.ci-exact-sync-fixture.sql"
+          psql -X -h 127.0.0.1 -p 5432 -U postgres -d backlot_sync_fixture -v ON_ERROR_STOP=1 -f "$root/.ci-exact-sync-fixture.sql" 2>&1 | tee output/g3continuity/sql/fixture.log
+          grep -Fq 'PASS: owner-only prior history retrieval fixture' output/g3continuity/sql/fixture.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-continuity-SQL-evidence
+          path: output/g3continuity/sql/
+          if-no-files-found: warn
+
+  deletion-inventory:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g3-continuity-20261204' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reviewed inventory source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse 39aa231c43169e8a63343d011d0227eba216a7fb:supabase)" = "$(git rev-parse HEAD:supabase)"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Test synthetic deletion inventory without network or credentials
+        run: |
+          set -euo pipefail
+          mkdir -p output/g3continuity/deno
+          deno test --no-remote supabase/account-deletion/deletion_inventory_v389_test.ts 2>&1 | tee output/g3continuity/deno/test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-continuity-deletion-inventory-evidence
+          path: output/g3continuity/deno/
+          if-no-files-found: warn
