@@ -102,6 +102,8 @@ class CloudApiClient {
         projectCount: Int,
         ideaCount: Int,
         deviceId: String,
+        expectedRevision: Long? = null,
+        exactCas: Boolean = false,
     ): CloudCreatorPushResult {
         require(contentSha256.matches(SHA256))
         require(payloadSha256.matches(SHA256))
@@ -117,9 +119,15 @@ class CloudApiClient {
             .put("p_project_count", projectCount)
             .put("p_idea_count", ideaCount)
             .put("p_device_id", deviceId)
+        if (exactCas) {
+            require((expectedRevision == null) == (expectedContentSha256 == null))
+            require(expectedRevision == null || expectedRevision > 0L)
+            body.put("p_expected_revision", expectedRevision ?: JSONObject.NULL)
+        }
         val o = JSONObject(request(
             "POST",
-            "/rest/v1/rpc/push_creator_sync_snapshot",
+            if (exactCas) "/rest/v1/rpc/push_creator_sync_snapshot_exact"
+            else "/rest/v1/rpc/push_creator_sync_snapshot",
             token = session.accessToken,
             body = body.toString(),
         ))
