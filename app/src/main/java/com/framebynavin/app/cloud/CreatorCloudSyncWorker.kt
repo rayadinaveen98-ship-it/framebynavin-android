@@ -42,6 +42,14 @@ class CreatorCloudSyncWorker(
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
+        // Account transition invalidates the generation before cancellation.
+        // Already-running old requests still fail their identity checks.
+        fun cancelForAccountTransition(context: Context) {
+            val work = WorkManager.getInstance(context.applicationContext)
+            work.cancelUniqueWork(PERIODIC_WORK)
+            work.cancelUniqueWork(SOON_WORK)
+        }
+
         fun ensurePeriodic(context: Context) {
             val identity = CloudSyncManager(context).workIdentity() ?: return
             val request = PeriodicWorkRequestBuilder<CreatorCloudSyncWorker>(6, TimeUnit.HOURS)
