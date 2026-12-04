@@ -3,8 +3,12 @@ package com.framebynavin.app.cloud
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.framebynavin.app.data.HardeningTestEnvironment
+import com.framebynavin.app.personal.PersonalReminder
+import com.framebynavin.app.personal.PersonalReminderStore
 import java.io.File
 import java.io.InputStream
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,8 +70,14 @@ class G3EncryptedDriveHistoryDeviceTest {
             val inspection = selected.inspection
             assertFalse(inspection.canCommitUnifiedRestore)
             assertNotNull(runCatching { coordinator.recheck(selected, passphrase, false, transport) }.exceptionOrNull())
-            val stale = selected.copy(localBaseline = selected.localBaseline.copy(creatorSha256 = "0".repeat(64)))
-            assertNotNull(runCatching { coordinator.recheck(stale, passphrase, true, transport) }.exceptionOrNull())
+            val reminders = PersonalReminderStore(app)
+            reminders.create(PersonalReminder(
+                id = "ci-drive-baseline-drift", title = "Synthetic local change",
+                startDate = LocalDate.of(2027, 1, 1), time = LocalTime.of(10, 0),
+                createdAtMillis = 100L, updatedAtMillis = 100L,
+            ))
+            val drift = runCatching { coordinator.recheck(selected, passphrase, true, transport) }.exceptionOrNull()
+            assertEquals("This phone changed since the backup review", drift?.message)
             assertEquals(2, reads)
             assertEquals(created.preview.creatorBytes, inspection.backup.creatorBytes)
             assertEquals(created.preview.personalBytes, inspection.backup.personalBytes)
