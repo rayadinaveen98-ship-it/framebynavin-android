@@ -25,6 +25,10 @@ internal enum class Phase1V2RestoreStep {
     VERIFYING,
 }
 
+internal enum class Phase1V2RestoreMode {
+    ADDITIVE, COVERED_CLOUD_REPLACEMENT,
+}
+
 internal data class Phase1V2RestoreCheckpoint(
     val transactionId: String,
     val preparedId: String,
@@ -34,6 +38,7 @@ internal data class Phase1V2RestoreCheckpoint(
     val step: Phase1V2RestoreStep,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    val mode: Phase1V2RestoreMode = Phase1V2RestoreMode.ADDITIVE,
 ) {
     val canRestoreLiveData: Boolean get() = false
     val canFinalizeOrReleaseJournal: Boolean get() = false
@@ -47,6 +52,7 @@ internal data class Phase1V2RestoreCheckpoint(
  */
 internal object Phase1V2RestoreJournalCodec {
     private const val FORMAT = "backlot.personal.live-restore-journal.v2"
+    private const val REPLACEMENT_FORMAT = "backlot.personal.covered-cloud-replacement-journal.v1"
     private const val MAX_BYTES = 4096
     private val uuidPattern = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
     private val hashPattern = Regex("[a-f0-9]{64}")
@@ -71,7 +77,8 @@ internal object Phase1V2RestoreJournalCodec {
     fun encode(value: Phase1V2RestoreCheckpoint): ByteArray {
         val record = validate(value)
         val payload = listOf(
-            FORMAT, record.transactionId, record.preparedId, record.escrowId,
+            if (record.mode == Phase1V2RestoreMode.ADDITIVE) FORMAT else REPLACEMENT_FORMAT,
+            record.transactionId, record.preparedId, record.escrowId,
             record.originalDigest, record.targetDigest, record.step.name,
             record.createdAtMillis.toString(), record.updatedAtMillis.toString(),
         ).joinToString("\n", postfix = "\n")
@@ -84,7 +91,8 @@ internal object Phase1V2RestoreJournalCodec {
     fun decode(bytes: ByteArray): Phase1V2RestoreCheckpoint {
         require(bytes.size in 1..MAX_BYTES) { "Invalid v2 journal length" }
         val lines = bytes.toString(Charsets.UTF_8).split('\n')
-        require(lines.size == 11 && lines.last().isEmpty() && lines[0] == FORMAT) {
+        require(lines.size == 11 && lines.last().isEmpty() &&
+            lines[0] in setOf(FORMAT, REPLACEMENT_FORMAT)) {
             "Unsupported or incomplete v2 recovery checkpoint"
         }
         val payload = lines.take(9).joinToString("\n", postfix = "\n")
@@ -96,6 +104,8 @@ internal object Phase1V2RestoreJournalCodec {
             originalDigest = lines[4], targetDigest = lines[5],
             step = Phase1V2RestoreStep.valueOf(lines[6]),
             createdAtMillis = lines[7].toLong(), updatedAtMillis = lines[8].toLong(),
+            mode = if (lines[0] == FORMAT) Phase1V2RestoreMode.ADDITIVE
+                else Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT,
         ))
     }
 
