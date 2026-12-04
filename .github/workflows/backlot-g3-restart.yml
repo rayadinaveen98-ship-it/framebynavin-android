@@ -1,0 +1,158 @@
+name: Backlot G3.02 - covered recovery restart
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-g3-restart-base-20261204]
+    paths: ['.github/workflows/backlot-g3-restart.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: backlot-g3-restart-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  build-pair:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g3-restart-20261204' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify app unchanged from passed batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=f5eaa3217dec4301d0c90b3e11d2534ec5d008c6
+          PASSED=16d0a69f7f11949d10133989678161519a435f98
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
+          test "$(git rev-parse "$PASSED:app/src/main")" = "$(git rev-parse HEAD:app/src/main)"
+          test "$(git rev-parse "$PASSED:supabase")" = "$(git rev-parse HEAD:supabase)"
+          test "$(git diff --name-only "$PASSED" HEAD -- app)" = "app/src/androidTest/java/com/framebynavin/app/cloud/CoveredCloudProcessDeathDeviceTest.kt"
+          mkdir -p output/g3restart/build output/g3restart/apks
+          git rev-parse HEAD > output/g3restart/build/source-sha.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: G3-sync-Lab-APK-pair
+          run-id: 47350352896
+          github-token: ${{ github.token }}
+          path: output/g3restart/passed/
+      - name: Preserve original validated application APK
+        run: |
+          set -euo pipefail
+          (cd output/g3restart/passed && sha256sum -c SHA256SUMS)
+          cp output/g3restart/passed/app.apk output/g3restart/apks/app.apk
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compile and package only newly required instrumentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:compilePersonalStableAndroidTestKotlin -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/g3restart/build/compile.log
+          gradle --stop
+          mapfile -t pids < <(jps -l | awk '$2 == "org.jetbrains.kotlin.daemon.KotlinCompileDaemon" {print $1}')
+          for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+          for i in {1..20}; do
+            if ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'; then break; fi
+            sleep 1
+          done
+          ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'
+          gradle :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/g3restart/build/package.log
+      - name: Checkpoint old app and new matching test APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t tests < <(find app/build/outputs/apk/androidTest/personalStable -type f -name '*.apk')
+          test "${#tests[@]}" = 1
+          cp "${tests[0]}" output/g3restart/apks/test.apk
+          cmp output/g3restart/passed/app.apk output/g3restart/apks/app.apk
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$signer" verify --print-certs output/g3restart/apks/app.apk > output/g3restart/build/app-cert.txt
+          "$signer" verify --print-certs output/g3restart/apks/test.apk > output/g3restart/build/test-cert.txt
+          # New apksigner prints "V2 Signer:" instead of "Signer #1".
+          # Require a single unique, well-formed digest from each verified APK.
+          extract_digest() {
+            awk '/certificate SHA-256 digest:/ {print tolower($NF)}' "$1" | sort -u
+          }
+          app_digest="$(extract_digest output/g3restart/build/app-cert.txt)"
+          test_digest="$(extract_digest output/g3restart/build/test-cert.txt)"
+          [[ "$app_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$test_digest" =~ ^[0-9a-f]{64}$ ]]
+          test "$app_digest" = "$test_digest"
+          echo "PASS: verified matching APK certificate SHA-256: $app_digest"
+          (cd output/g3restart/apks && sha256sum app.apk test.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: G3-restart-Lab-APK-pair
+          path: output/g3restart/apks/
+          if-no-files-found: error
+          retention-days: 14
+      # Retain candidates on checkpoint failure for diagnostic recovery only.
+      # Never install until signature, checksum and source identity pass.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: G3-restart-unverified-candidates
+          path: output/g3restart/apks/
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-restart-build-evidence
+          path: output/g3restart/build/
+          if-no-files-found: warn
+          retention-days: 14
+  local-fixtures:
+    needs: build-pair
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: G3-restart-Lab-APK-pair
+          path: output/g3restart/apks/
+      - name: Verify pair and enable emulator hardware
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/g3restart/apks && sha256sum -c SHA256SUMS)
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_g3_restart.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-restart-runtime-evidence
+          path: output/g3restart/runtime/
+          if-no-files-found: warn
+          retention-days: 14
+
