@@ -56,12 +56,37 @@ internal class PersonalCloudCursor(context: Context) {
     fun lastRevision(userId: String): Long? =
         prefs.getLong(key(userId) + "_revision", 0L).takeIf { it > 0L }
 
-    fun record(userId: String, hash: String, revision: Long? = null) {
+    /** Device-local durable review fence, not a remote synchronization receipt.
+     * Set before entering a replacement transaction, retain through rollback
+     * or crash, clear only after explicit reviewed exact cloud confirmation.
+     * Also binds an unbound workspace to the explicitly approved account. */
+    fun pendingReviewToken(): String? = prefs.getString("personal_pending_review", null)
+
+    fun beginReviewedReplacement(userId: String, expectedToken: String?): String {
+        key(userId)
+        check(ownerUserId().let { it == null || it == userId }) { "Different Personal workspace owner" }
+        check(pendingReviewToken() == expectedToken) { "Recovery review changed" }
+        val token = java.util.UUID.randomUUID().toString()
+        check(prefs.edit().putString("personal_workspace_owner", userId)
+            .putString("personal_pending_review", token).commit()) {
+            "Could not persist Personal recovery review fence"
+        }
+        return token
+    }
+
+    fun record(userId: String, hash: String, revision: Long? = null,
+        clearReviewedToken: String? = null) {
+        check(ownerUserId().let { it == null || it == userId }) { "Different Personal workspace owner" }
+        check(pendingReviewToken() == clearReviewedToken) {
+            "Explicit Personal recovery review required before confirming synchronization"
+        }
+        require(clearReviewedToken == null || revision != null)
         require(hash.matches(Regex("[a-f0-9]{64}"))) { "Invalid sync hash" }
         require(revision == null || revision > 0L)
         val edit = prefs.edit()
             .putString(key(userId), hash)
             .putString("personal_workspace_owner", userId)
+        if (clearReviewedToken != null) edit.remove("personal_pending_review")
         if (revision == null) edit.remove(key(userId) + "_revision")
         else edit.putLong(key(userId) + "_revision", revision)
         check(edit.commit()) {
@@ -103,6 +128,7 @@ internal class PersonalCloudSyncManager(context: Context) {
         if (PersonalCloudV2ReleaseGate.CERTIFIED) {
             return@safely PersonalCloudV2SyncManager(app).syncNow(identity)
         }
+        check(cursor.pendingReviewToken() == null) { "Explicit Personal recovery review required" }
         check(cursor.lastRevision(identity.userId) == null) {
             "A versioned cloud cursor exists. Legacy synchronization must not downgrade it."
         }
@@ -165,6 +191,7 @@ internal class PersonalCloudSyncManager(context: Context) {
     ): PersonalCloudResult = safely {
         val selected = requireNotNull(review) { "Sync again to review both copies." }
         val identity = selected.identity()
+        check(cursor.pendingReviewToken() == null) { "Explicit Personal recovery review required" }
         check(!PersonalCloudV2ReleaseGate.CERTIFIED && cursor.lastRevision(identity.userId) == null) {
             "Legacy conflict choices cannot modify a versioned Personal cloud copy."
         }
