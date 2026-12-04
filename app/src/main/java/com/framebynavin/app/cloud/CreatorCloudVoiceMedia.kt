@@ -7,6 +7,7 @@ import com.framebynavin.app.data.IdeaAudioSyncState
 import com.framebynavin.app.data.IdeaCaptureType
 import com.framebynavin.app.data.IdeaVaultStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -132,7 +133,10 @@ internal class CreatorCloudVoiceMediaManager(context: Context) {
     private val store = IdeaVaultStore(app)
     private val api = CreatorVoiceMediaApi()
 
-    suspend fun protectLocal(session: CloudSession): CreatorVoiceMediaSummary {
+    suspend fun protectLocal(
+        session: CloudSession, requireCurrent: () -> Unit = {},
+    ): CreatorVoiceMediaSummary {
+        requireCurrent()
         val initial = store.load()
         val updates = linkedMapOf<String, CreatorIdea>()
         var uploaded = 0
@@ -145,7 +149,10 @@ internal class CreatorCloudVoiceMediaManager(context: Context) {
             if (idea.audioRemoteUrl == remote && idea.audioSyncState == IdeaAudioSyncState.SYNCED) {
                 return@forEach
             }
+            requireCurrent()
             api.upload(session, objectPath, file, idea.audioMimeType)
+            requireCurrent()
+            require(sha256(file) == hash) { "Voice recording changed during upload" }
             updates[idea.id] = idea.copy(
                 audioRemoteUrl = remote,
                 audioSyncState = IdeaAudioSyncState.SYNCED,
@@ -154,12 +161,23 @@ internal class CreatorCloudVoiceMediaManager(context: Context) {
             uploaded++
         }
         if (updates.isNotEmpty()) {
-            store.mutate { current -> current.map { updates[it.id] ?: it } }
+            requireCurrent()
+            store.mutate { current ->
+                requireCurrent()
+                val originals = initial.associateBy { it.id }
+                check(updates.keys.all { id -> current.any { it.id == id && it == originals[id] } }) {
+                    "Voice Idea changed during transfer; sync again."
+                }
+                current.map { updates[it.id] ?: it }
+            }
         }
         return CreatorVoiceMediaSummary(uploaded = uploaded)
     }
 
-    suspend fun restoreMissing(session: CloudSession): CreatorVoiceMediaSummary {
+    suspend fun restoreMissing(
+        session: CloudSession, requireCurrent: () -> Unit = {},
+    ): CreatorVoiceMediaSummary {
+        requireCurrent()
         val initial = store.load()
         val updates = linkedMapOf<String, CreatorIdea>()
         var downloaded = 0
@@ -176,7 +194,9 @@ internal class CreatorCloudVoiceMediaManager(context: Context) {
             val root = File(app.filesDir, VOICE_DIRECTORY).apply { mkdirs() }
             val temp = File(app.cacheDir, "voice-restore-${UUID.randomUUID()}.m4a")
             try {
+                requireCurrent()
                 api.download(session, remote.objectPath, temp)
+                requireCurrent()
                 require(sha256(temp) == remote.sha256) { "Restored Voice Idea failed integrity check" }
                 val destination = File(root, "voice_idea_${UUID.randomUUID()}.m4a")
                 temp.inputStream().buffered().use { input ->
@@ -190,14 +210,26 @@ internal class CreatorCloudVoiceMediaManager(context: Context) {
                     audioSyncState = IdeaAudioSyncState.SYNCED,
                 )
                 downloaded++
-            } catch (_: Throwable) {
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (changed: CloudAccountChanged) {
+                throw changed
+            } catch (_: Exception) {
                 failed++
             } finally {
                 runCatching { temp.delete() }
             }
         }
         if (updates.isNotEmpty()) {
-            store.mutate { current -> current.map { updates[it.id] ?: it } }
+            requireCurrent()
+            store.mutate { current ->
+                requireCurrent()
+                val originals = initial.associateBy { it.id }
+                check(updates.keys.all { id -> current.any { it.id == id && it == originals[id] } }) {
+                    "Voice Idea changed during transfer; sync again."
+                }
+                current.map { updates[it.id] ?: it }
+            }
         }
         return CreatorVoiceMediaSummary(downloaded = downloaded, failed = failed)
     }
