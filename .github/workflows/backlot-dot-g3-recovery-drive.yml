@@ -1,4 +1,4 @@
-name: Backlot G3 encrypted Drive management offline QA
+name: Backlot G3 selected Drive restore review offline QA
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build-pair:
-    if: github.event.pull_request.head.ref == 'dot/backlot-g3-drive-inventory-20261204' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.ref == 'dot/backlot-g3-drive-restore-review-20261204' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=a323418bc8bc860aaa36d2a6a03777156bc2eabf
+          BASE=9e24300c16c6a925cc8f884f7c98cb8271706b53
           git merge-base --is-ancestor "$BASE" HEAD
           test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
           test "$(git rev-parse HEAD:app/src/main)" = "$(git rev-parse "$BASE:app/src/main")"
@@ -108,14 +108,14 @@ jobs:
           printf 'Verified app and test certificate SHA-256: %s\n' "$app_cert"
       - uses: actions/upload-artifact@v4
         with:
-          name: G3-drive-management-offline-Lab-APK-pair
+          name: G3-drive-restore-review-offline-Lab-APK-pair
           path: output/g3continuity/apks/
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: G3-drive-management-offline-build-evidence
+          name: G3-drive-restore-review-offline-build-evidence
           path: output/g3continuity/build/
           if-no-files-found: warn
           retention-days: 14
@@ -130,7 +130,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: G3-drive-management-offline-Lab-APK-pair
+          name: G3-drive-restore-review-offline-Lab-APK-pair
           path: output/g3continuity/apks/
       - name: Verify pair and enable emulator hardware
         shell: bash
@@ -153,7 +153,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: G3-drive-management-offline-runtime-evidence
+          name: G3-drive-restore-review-offline-runtime-evidence
           path: output/g3continuity/runtime/
           if-no-files-found: warn
           retention-days: 14
