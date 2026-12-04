@@ -405,12 +405,128 @@ internal class Phase1V2OwnerRestoreCoordinator(
         result.copy(deliveryAttentionNeeded = reconcileReplacementDelivery())
     }
 
+    /** Original rollback is an irreversible local direction choice. Both
+     * escrow archives must authenticate; no new network state is consulted. */
+    suspend fun rollbackCoveredCloudReplacement(
+        passphrase: CharArray,
+        ownerConfirmedOriginal: Boolean,
+    ): Finished = withContext(Dispatchers.IO) {
+        require(ownerConfirmedOriginal && passphrase.size in 12..1024)
+        val result = StabilizationPersonalMutationGate.withPendingV2RecoveryInspection(app) { checkpoint ->
+            check(checkpoint.mode in setOf(Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT,
+                Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK))
+            check(!com.framebynavin.app.data.V344UnifiedRestoreJournal.hasPendingFor(app))
+            val dir = requireKnownTransactionDirectory(checkpoint.transactionId)
+            val originalFile = File(dir, "original-escrow-encrypted.zip")
+            val targetFile = File(dir, "incoming-encrypted.zip")
+            require(listOf(originalFile, targetFile).all {
+                Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS)
+            })
+            V300EncryptedPersonalArchive.stageAndVerify(originalFile.inputStream(), passphrase, app.cacheDir).use { original ->
+                V300EncryptedPersonalArchive.stageAndVerify(targetFile.inputStream(), passphrase, app.cacheDir).use { intended ->
+                    val oldPhotos = original.photos.map { it.photo }
+                    val newPhotos = intended.photos.map { it.photo }
+                    validateReplacementArchives(checkpoint, original.components, intended.components, oldPhotos, newPhotos)
+                    val live = reader.readForInterruptedV2Recovery()
+                    val choosing = checkpoint.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT
+                    val domains = if (choosing) {
+                        requireExactReplacementState(checkpoint, original.components, intended.components,
+                            live.components, oldPhotos, live.photos)
+                        Phase1V2RestoreDomainForensics.inspect(checkpoint, original.components, intended.components,
+                            live.components, oldPhotos, newPhotos, live.photos)
+                    } else {
+                        requireExactRollbackState(checkpoint, original.components, intended.components,
+                            live.components, oldPhotos, live.photos)
+                        Phase1V2RestoreDomainForensics.inspectWithReverseJournal(checkpoint,
+                            original.components, intended.components, live.components, oldPhotos, newPhotos, live.photos)
+                    }
+                    val photoProof = Phase1V2PhotoByteForensics.inspect(checkpoint.step, photos,
+                        oldPhotos, newPhotos, live.photos)
+                    StabilizationPersonalMutationGate.withApprovedV2ForwardRecovery(
+                        legacyRoot, checkpoint,
+                        Phase1V2InterruptedRecoveryEvidence(checkpoint, domains, photoProof),
+                        ownerApproved = true, chooseOriginal = choosing,
+                    ) {
+                        applyCoveredRollback(Phase1V2RestoreWriteAheadJournal(v2Root),
+                            original.components, intended.components, oldPhotos)
+                    }
+                    Finished(checkpoint.transactionId, 0, checkpoint.originalDigest, checkpoint.originalDigest)
+                }
+            }
+        }
+        result.copy(deliveryAttentionNeeded = reconcileReplacementDelivery())
+    }
+
+    private fun requireExactRollbackState(
+        checkpoint: Phase1V2RestoreCheckpoint,
+        original: V300PersonalComponents, target: V300PersonalComponents,
+        live: V300PersonalComponents, originalPhotos: List<V290SpacePhotoEntity>,
+        livePhotos: List<V290SpacePhotoEntity>,
+    ) {
+        require(checkpoint.mode == Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK)
+        val forwardStep = requireNotNull(checkpoint.rollbackFromStep)
+        require(live.challenges == original.challenges && live.groups == original.groups &&
+            live.spaces == original.spaces && livePhotos.sortedBy { it.id } == originalPhotos.sortedBy { it.id })
+        fun exact(before: Phase1V2RestoreStep, old: String, new: String, observed: String) {
+            val initiallyAllowed = when {
+                forwardStep.ordinal < before.ordinal -> observed == old
+                forwardStep == before -> observed == old || observed == new
+                else -> observed == new
+            }
+            require(when {
+                checkpoint.step.ordinal < before.ordinal -> initiallyAllowed
+                checkpoint.step == before -> initiallyAllowed || observed == old
+                else -> observed == old
+            }) { "Unrecognized original rollback store" }
+        }
+        exact(Phase1V2RestoreStep.BEFORE_PERSONAL, original.personal, target.personal, live.personal)
+        exact(Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY, requireNotNull(original.singleActivityChallenges),
+            requireNotNull(target.singleActivityChallenges), requireNotNull(live.singleActivityChallenges))
+    }
+
+    private suspend fun applyCoveredRollback(
+        journal: Phase1V2RestoreWriteAheadJournal,
+        original: V300PersonalComponents, target: V300PersonalComponents,
+        unchangedPhotos: List<V290SpacePhotoEntity>,
+    ) {
+        var record = checkNotNull(journal.inspectAfterRestart())
+        require(record.mode == Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK)
+        while (record.step != Phase1V2RestoreStep.VERIFYING) {
+            when (record.step) {
+                Phase1V2RestoreStep.BEFORE_PERSONAL -> {
+                    PersonalReminderStore(app).restoreCoveredCloudOriginal(original.personal)
+                    afterDomainWriteBeforeCheckpoint?.invoke(record.step)
+                }
+                Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY -> {
+                    Phase1HabitStore(app).restoreCoveredCloudOriginal(requireNotNull(original.singleActivityChallenges))
+                    afterDomainWriteBeforeCheckpoint?.invoke(record.step)
+                }
+                else -> Unit
+            }
+            val live = reader.readForInterruptedV2Recovery()
+            requireExactRollbackState(record, original, target, live.components, unchangedPhotos, live.photos)
+            if (record.step == Phase1V2RestoreStep.BEFORE_PERSONAL) check(live.components.personal == original.personal)
+            if (record.step == Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY)
+                check(live.components.singleActivityChallenges == original.singleActivityChallenges)
+            val next = Phase1V2RestoreStep.values()[record.step.ordinal + 1]
+            record = journal.checkpoint(record.step, next,
+                System.currentTimeMillis().coerceAtLeast(record.updatedAtMillis))
+        }
+        val final = reader.readForInterruptedV2Recovery()
+        requireExactRollbackState(record, original, target, final.components, unchangedPhotos, final.photos)
+        check(Phase1V2RestoreFingerprint.calculate(final.components, final.photos) == record.originalDigest)
+        Phase1V2PhotoByteForensics.inspect(record.step, photos, unchangedPhotos, unchangedPhotos, final.photos)
+        cancelReplacedDelivery(target, original)
+        releaseVerifiedJournal(journal)
+    }
+
     private fun validateReplacementArchives(
         checkpoint: Phase1V2RestoreCheckpoint,
         original: V300PersonalComponents, target: V300PersonalComponents,
         originalPhotos: List<V290SpacePhotoEntity>, targetPhotos: List<V290SpacePhotoEntity>,
     ) {
-        require(checkpoint.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT)
+        require(checkpoint.mode in setOf(Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT,
+            Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK))
         require(original.challenges == target.challenges && original.groups == target.groups &&
             original.spaces == target.spaces && originalPhotos.sortedBy { it.id } == targetPhotos.sortedBy { it.id })
         require(Phase1V2RestoreFingerprint.calculate(original, originalPhotos) == checkpoint.originalDigest &&
