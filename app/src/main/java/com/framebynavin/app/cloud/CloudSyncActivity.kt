@@ -82,6 +82,7 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
     var driveListAvailable by remember(session?.email) { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var restoreTarget by remember { mutableStateOf<DriveVaultRestorePoint?>(null) }
+    androidx.activity.compose.BackHandler(enabled = busy || cloudChecking) { /* preserve active operation */ }
 
     fun reloadIdentity() {
         session = accountManager.localState().session
@@ -268,7 +269,7 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
                 .padding(horizontal = 20.dp).padding(bottom = 32.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.ArrowBack, "Back", tint = ProjectorIvory) }
+                IconButton(onClick = onClose, enabled = !busy && !cloudChecking) { Icon(Icons.Outlined.ArrowBack, "Back", tint = ProjectorIvory) }
                 Column {
                     Text("BACKUP & SYNC", color = RecRed, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                     Text("Backup & Recovery", color = ProjectorIvory, fontSize = 24.sp, fontWeight = FontWeight.Black)
@@ -353,6 +354,20 @@ private fun CreatorCloudScreen(onClose: () -> Unit) {
                     }
                 }
 
+                if (PersonalCloudV2ReleaseGate.CERTIFIED || CoveredCloudRecoveryRoute.pending(context)) {
+                    Spacer(Modifier.height(12.dp))
+                    CloudCard {
+                        CoveredCloudReplacementAction(
+                            enabled = !busy && !cloudChecking,
+                            recoveryOnly = false,
+                            onBusyChanged = { busy = it },
+                            onStateChanged = {
+                                syncResult = null
+                                reloadIdentity()
+                            },
+                        )
+                    }
+                }
                 if (conflict != null || personalConflict != null) {
                     Spacer(Modifier.height(12.dp))
                     CloudCard {
