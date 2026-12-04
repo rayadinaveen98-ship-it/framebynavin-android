@@ -1302,7 +1302,7 @@ internal object StabilizationPersonalMutationGate {
             ) { "V2 recovery evidence disappeared during owner inspection" }
             check(staged.transactionId == v2Inspection.transactionId &&
                 staged.originalDigest == v2Inspection.originalDigest &&
-                staged.targetDigest == v2Inspection.targetDigest &&
+                staged.targetDigest == v2Inspection.targetDigest && staged.mode == v2Inspection.mode &&
                 staged.step == v2Inspection.step &&
                 staged.updatedAtMillis == v2Inspection.updatedAtMillis) {
                 "V2 recovery journal changed during immutable inspection"
