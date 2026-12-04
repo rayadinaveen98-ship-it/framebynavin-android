@@ -282,7 +282,8 @@ internal class V392OwnerRestoreFlow(context: Context) {
                 !IdeaProjectConversion(app).hasPendingRecovery())
             val root = app.filesDir
             val native = java.io.File(root, "creator_restore_recovery_v181")
-            check(!native.exists() || (native.isDirectory &&
+            check(java.nio.file.Files.notExists(native.toPath(),
+                java.nio.file.LinkOption.NOFOLLOW_LINKS) || (native.isDirectory &&
                 !java.nio.file.Files.isSymbolicLink(native.toPath()) &&
                 listOf("pending.json", "pending.json.new", "pending.json.bak").none {
                     !java.nio.file.Files.notExists(java.io.File(native, it).toPath(),
