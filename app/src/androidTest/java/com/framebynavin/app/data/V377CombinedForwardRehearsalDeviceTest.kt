@@ -314,6 +314,47 @@ class V377CombinedForwardRehearsalDeviceTest {
                     assertFalse(releaseJournal.hasEvidence())
                     assertEquals(terminal, releaseJournal.inspectRetained(cp.transactionId))
                     assertEquals(null, flow.retainCompletedHistory(true))
+                    if (InstrumentationRegistry.getArguments()
+                            .getString("ciHistoricalVoiceProof") == "true") {
+                        check(differentPasswordRepeat && historicalVoicePreflight)
+                        val provenance = V394HistoricalVoiceProvenance(app)
+                        val expected = setOf(
+                            V366VoiceBytes(originalAudio.size.toLong(), digest(originalAudio)),
+                            V366VoiceBytes(incomingAudio.size.toLong(), digest(incomingAudio)),
+                        )
+                        val baseline = V343UnifiedBaselineReader(app).capture()
+                        assertTrue(baseline.valid)
+                        assertEquals(expected, provenance.authenticate(cp.transactionId, pass, true))
+                        assertTrue(runCatching {
+                            provenance.authenticate(cp.transactionId, secondPass, true)
+                        }.isFailure)
+                        assertTrue(runCatching {
+                            provenance.authenticate(cp.transactionId, pass, false)
+                        }.isFailure)
+                        assertTrue(runCatching {
+                            provenance.authenticate("../invalid", pass, true)
+                        }.isFailure)
+                        // Disposable CI archive only: deterministic temporary corruption.
+                        val originalLength = priorOriginal.length()
+                        try {
+                            priorOriginal.appendBytes(byteArrayOf(1))
+                            assertTrue(runCatching {
+                                provenance.authenticate(cp.transactionId, pass, true)
+                            }.isFailure)
+                        } finally {
+                            java.io.RandomAccessFile(priorOriginal, "rw").use {
+                                it.setLength(originalLength)
+                                it.fd.sync()
+                            }
+                        }
+                        assertEquals(cp.escrowSha256, digest(priorOriginal.readBytes()))
+                        assertEquals(expected, provenance.authenticate(cp.transactionId, pass, true))
+                        assertEquals(baseline, V343UnifiedBaselineReader(app).capture())
+                        assertFalse(V344UnifiedRestoreJournal.hasPendingFor(app))
+                        assertEquals(receipt,
+                            V378UnifiedVerifiedEvidenceJournal(app).inspectRetained(cp.transactionId))
+                        assertEquals(terminal, releaseJournal.inspectRetained(cp.transactionId))
+                    }
                     // Real second restore: first transaction's independently
                     // verified original becomes the selected source. Personal
                     // additions from the first restore remain on the device.
