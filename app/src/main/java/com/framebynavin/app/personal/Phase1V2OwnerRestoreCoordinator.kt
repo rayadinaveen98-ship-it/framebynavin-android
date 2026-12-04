@@ -67,6 +67,7 @@ internal class Phase1V2OwnerRestoreCoordinator(
             com.framebynavin.app.data.V344UnifiedRestoreCheckpoint? = null,
         expectedReviewedBaselineDigest: String? = null,
         expectedReviewedTargetDigest: String? = null,
+        beforeCloudJournalPrepare: (() -> Unit)? = null,
     ): Finished = withContext(Dispatchers.IO) {
         require(ownerConfirmedAdditions && acknowledgedNonPortableAlarmsAndSongs) {
             "Owner must review all Personal changes and device-only alarm/music limitations"
@@ -128,6 +129,9 @@ internal class Phase1V2OwnerRestoreCoordinator(
                             "Encrypted rollback escrow does not match exact original phone data"
                         }
                     }
+                    // Recheck external cloud authority after expensive escrow verification.
+                    // No network I/O is performed by this callback.
+                    beforeCloudJournalPrepare?.invoke()
                     // No live domain write has occurred before this marker.
                     val stamp = System.currentTimeMillis().coerceAtLeast(1L)
                     val journal = Phase1V2RestoreWriteAheadJournal(v2Root)
