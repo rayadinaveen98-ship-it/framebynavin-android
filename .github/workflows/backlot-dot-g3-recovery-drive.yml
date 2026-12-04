@@ -1,4 +1,4 @@
-name: Backlot G3 recovery and encrypted Drive offline QA
+name: Backlot G3 combined offline Lab checkpoint
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -7,11 +7,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: backlot-dot-g3-recovery-${{ github.event.pull_request.number }}
+  group: backlot-dot-g3-combined-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   build-pair:
-    if: github.event.pull_request.head.ref == 'dot/backlot-g3-recovery-review-20261204' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.ref == 'dot/backlot-g3-integrated-lab-20261204' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=ab72a265edf7cf80a6a418006a92c91ffaa2f271
+          BASE=a340f6aa004074617b484ffa53d225b6b4bc5394
           git merge-base --is-ancestor "$BASE" HEAD
           test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
           test "$(git rev-parse HEAD:app/src/main)" = "$(git rev-parse "$BASE:app/src/main")"
@@ -113,16 +113,19 @@ jobs:
           "$aapt" dump badging output/g3continuity/apks/app.apk > output/g3continuity/build/app-badging.txt
           grep -Fq "package: name='com.framebynavin.app.lab'" output/g3continuity/build/app-badging.txt
           cp output/g3continuity/apks/SHA256SUMS output/g3continuity/build/SHA256SUMS
+          grep -F "package: name='com.framebynavin.app.lab'" output/g3continuity/build/app-badging.txt
+          cat output/g3continuity/build/source-sha.txt output/g3continuity/build/SHA256SUMS
+          printf 'Verified app and test certificate SHA-256: %s\n' "$app_cert"
       - uses: actions/upload-artifact@v4
         with:
-          name: G3-recovery-drive-Lab-APK-pair
+          name: G3-combined-offline-Lab-APK-pair
           path: output/g3continuity/apks/
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: G3-recovery-drive-build-evidence
+          name: G3-combined-offline-build-evidence
           path: output/g3continuity/build/
           if-no-files-found: warn
           retention-days: 14
@@ -137,7 +140,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: G3-recovery-drive-Lab-APK-pair
+          name: G3-combined-offline-Lab-APK-pair
           path: output/g3continuity/apks/
       - name: Verify pair and enable emulator hardware
         shell: bash
@@ -160,8 +163,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: G3-recovery-drive-runtime-evidence
+          name: G3-combined-offline-runtime-evidence
           path: output/g3continuity/runtime/
           if-no-files-found: warn
           retention-days: 14
-
