@@ -35,8 +35,10 @@ class CloudSyncManager(context: Context) {
         return local.loadCreatorProfile()?.takeIf { it.userId == user }
     }
 
-    suspend fun completeGoogleSignIn(idToken: String): CloudOperationResult = resultTransition {
-        runCatching { V386EncryptedDriveScheduler.cancel(app) }
+    suspend fun completeGoogleSignIn(idToken: String): CloudOperationResult {
+        val result = resultTransition {
+            runCatching { CreatorCloudSyncWorker.cancelForAccountTransition(app) }
+            runCatching { V386EncryptedDriveScheduler.cancel(app) }
         runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
         val session = api.signInWithGoogle(idToken)
         // A Drive token belongs to the previously authorized Google account and is intentionally
@@ -48,6 +50,14 @@ class CloudSyncManager(context: Context) {
         require(profile == null || profile.userId == session.userId) { "Creator identity mismatch" }
         profile?.let(local::saveCreatorProfile)
         CloudOperationResult.Success(if (profile?.username.isNullOrBlank()) "Google account connected" else "Welcome back")
+        }
+        // The transition gate is released before capturing the new login.
+        // If superseded, workIdentity() refuses the pending generation.
+        if (result is CloudOperationResult.Success) {
+            runCatching { CreatorCloudSyncWorker.ensurePeriodic(app) }
+            runCatching { CreatorCloudSyncWorker.enqueueSoon(app) }
+        }
+        return result
     }
 
     suspend fun refreshCreatorIdentity(): Result<CloudCreatorProfile?> = runCatching {
@@ -100,6 +110,7 @@ class CloudSyncManager(context: Context) {
 
     suspend fun signOut(): CloudOperationResult = try {
         transition { _ ->
+            runCatching { CreatorCloudSyncWorker.cancelForAccountTransition(app) }
             runCatching { V386EncryptedDriveScheduler.cancel(app) }
             runCatching { V385DrivePassphraseVault(app).clearForAccountTransition() }
             val current = local.loadSession()
