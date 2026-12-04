@@ -6,7 +6,13 @@
  */
 import { DeletionBlocked } from "./deletion_core.ts";
 
+// Required target inventory for coordinated cloud cutover. Missing newly
+// proposed tables are blockers, never evidence of zero rows. This remains
+// a non-deployed contract; a live adapter must use exact schema-qualified
+// allowlisted SQL, never client-supplied table names.
 export const ACCOUNT_TABLES = [
+  "personal_archive_v2_heads",
+  "backlot_sync_private.personal_prior_heads",
   "personal_sync_heads",
   "creator_sync_heads",
   "creator_sync_snapshots",
