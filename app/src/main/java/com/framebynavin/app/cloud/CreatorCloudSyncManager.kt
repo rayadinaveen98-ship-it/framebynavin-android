@@ -74,21 +74,23 @@ class CreatorCloudSyncManager(context: Context) {
     }
 
     suspend fun syncNow(): CreatorCloudSyncResult {
+        val expected = account.workIdentity()
+            ?: return CreatorCloudSyncResult.Skipped("Sign in with Google to enable automatic creator backup.")
+        return syncForIdentity(expected)
+    }
+
+    internal suspend fun syncForIdentity(expected: CloudWorkIdentity): CreatorCloudSyncResult {
         if (com.framebynavin.app.data.V382RecoveryEvidenceGuard.blocksNewOperations(app)) {
             return CreatorCloudSyncResult.Skipped("Cloud sync paused: combined recovery evidence requires review.")
         }
-        val expectedUserId = account.localState().session?.userId
-            ?: return CreatorCloudSyncResult.Skipped("Sign in with Google to enable automatic creator backup.")
         return try {
-            withPersonal(account.withFreshSession { session ->
-                if (session.userId != expectedUserId) {
-                    return@withFreshSession CreatorCloudSyncResult.Skipped("Account changed before sync.")
-                }
+            val creator = account.withWorkSession(expected) { session ->
                 syncAuthenticated(session)
-            }, expectedUserId)
+            }
+            withPersonal(creator, expected.userId, expected)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
-            failure(e, expectedUserId)
+            failure(e, expected.userId)
         }
     }
 
@@ -137,7 +139,11 @@ class CreatorCloudSyncManager(context: Context) {
         withPersonalResult(if (useCloud) personal.useCloudCopy() else personal.keepThisPhone(),
             "Creator work was not changed.")
 
-    private suspend fun withPersonal(creator: CreatorCloudSyncResult, expectedUserId: String?): CreatorCloudSyncResult {
+    private suspend fun withPersonal(
+        creator: CreatorCloudSyncResult,
+        expectedUserId: String?,
+        expectedIdentity: CloudWorkIdentity? = null,
+    ): CreatorCloudSyncResult {
         if (creator is CreatorCloudSyncResult.Conflict ||
             creator is CreatorCloudSyncResult.Failure ||
             creator is CreatorCloudSyncResult.Skipped ||
@@ -151,7 +157,10 @@ class CreatorCloudSyncManager(context: Context) {
         if (expectedUserId == null || account.localState().session?.userId != expectedUserId) {
             return CreatorCloudSyncResult.Failure("$note Account changed; Personal sync skipped.", false)
         }
-        return withPersonalResult(personal.syncNow(expectedUserId), note)
+        if (expectedIdentity != null && account.workIdentity() != expectedIdentity) {
+            return CreatorCloudSyncResult.Failure("$note Login changed; Personal sync skipped.", false)
+        }
+        return withPersonalResult(personal.syncNow(expectedUserId, expectedIdentity), note)
     }
 
     private fun withPersonalResult(personalResult: PersonalCloudResult, prefix: String): CreatorCloudSyncResult =
