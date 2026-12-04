@@ -65,6 +65,8 @@ internal class Phase1V2OwnerRestoreCoordinator(
         deferPostRestoreReconcileForUnified: Boolean = false,
         combinedCheckpointForUnified:
             com.framebynavin.app.data.V344UnifiedRestoreCheckpoint? = null,
+        expectedReviewedBaselineDigest: String? = null,
+        expectedReviewedTargetDigest: String? = null,
     ): Finished = withContext(Dispatchers.IO) {
         require(ownerConfirmedAdditions && acknowledgedNonPortableAlarmsAndSongs) {
             "Owner must review all Personal changes and device-only alarm/music limitations"
@@ -102,6 +104,19 @@ internal class Phase1V2OwnerRestoreCoordinator(
                     )
                     require(target.preview.conflicts == 0) {
                         "Owner must first review conflicting Personal records"
+                    }
+                    // Optional exact reviewed-plan binding for remote import.
+                    // Check while the same owner mutation gate holds the
+                    // baseline and target, before escrow or journal creation.
+                    require((expectedReviewedBaselineDigest == null) ==
+                        (expectedReviewedTargetDigest == null)) {
+                        "Both reviewed restore digests are required"
+                    }
+                    if (expectedReviewedBaselineDigest != null) {
+                        check(target.baselineDigest == expectedReviewedBaselineDigest &&
+                            target.targetDigest == expectedReviewedTargetDigest) {
+                            "Reviewed Personal restore changed; inspect again before restoring"
+                        }
                     }
                     writeExactOwnerEscrow(baseline, escrowFile, escrowPassphrase)
                     V300EncryptedPersonalArchive.stageAndVerify(
