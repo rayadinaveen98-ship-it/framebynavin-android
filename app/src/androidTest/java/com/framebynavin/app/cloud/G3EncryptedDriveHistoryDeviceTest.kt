@@ -74,6 +74,39 @@ class G3EncryptedDriveHistoryDeviceTest {
             assertEquals("Downloaded copy is truncated", truncation?.message)
             assertEquals(listOf(receipt), state.read(identity).receipts)
 
+            val otherReceipt = created.copy(fileId = "fixture_other_copy")
+            state.recordVerified(identity, otherReceipt)
+            val selection = V386SelectedDriveDeleteReview(
+                identity, receipt, V383DriveInventoryEntry(receipt.fileId, 1L, receipt.encryptedBytes),
+            )
+            var deleteCalls = 0
+            var definitiveProviderResult = false
+            val deleteTransport = object : V386SelectedDriveDeleteTransport {
+                override suspend fun requireCurrentAccount(expectedUserId: String) {
+                    check(expectedUserId == owner)
+                }
+                override suspend fun deleteExactPrivateCopy(selection: V383DriveInventoryEntry): Boolean {
+                    check(selection.fileId == receipt.fileId)
+                    deleteCalls++
+                    return definitiveProviderResult
+                }
+            }
+            val deleter = V386SelectedDriveDeletion(app)
+            assertNotNull(runCatching { deleter.delete(selection, false, deleteTransport) }.exceptionOrNull())
+            assertNotNull(runCatching {
+                deleter.delete(selection.copy(verifiedReceipt = forgedSelection), true, deleteTransport)
+            }.exceptionOrNull())
+            assertEquals(0, deleteCalls)
+            assertFalse(deleter.delete(selection, true, deleteTransport))
+            assertEquals(1, deleteCalls)
+            assertEquals(setOf(receipt.fileId, otherReceipt.fileId), state.read(identity).receipts.map { it.fileId }.toSet())
+            definitiveProviderResult = true
+            assertEquals(true, deleter.delete(selection, true, deleteTransport))
+            assertEquals(2, deleteCalls)
+            assertEquals(listOf(otherReceipt.fileId), state.read(identity).receipts.map { it.fileId })
+            assertNotNull(runCatching { deleter.delete(selection, true, deleteTransport) }.exceptionOrNull())
+            assertEquals(2, deleteCalls)
+
             local.invalidateOperations()
             local.saveSession(fixtureSession(other))
             assertNotNull(runCatching {
