@@ -83,8 +83,17 @@ jobs:
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$signer" verify --print-certs output/g3restart/apks/app.apk > output/g3restart/build/app-cert.txt
           "$signer" verify --print-certs output/g3restart/apks/test.apk > output/g3restart/build/test-cert.txt
-          diff <(grep 'Signer #1 certificate SHA-256 digest:' output/g3restart/build/app-cert.txt) <(grep 'Signer #1 certificate SHA-256 digest:' output/g3restart/build/test-cert.txt)
-          grep -q 'Signer #1 certificate SHA-256 digest:' output/g3restart/build/app-cert.txt
+          # New apksigner prints "V2 Signer:" instead of "Signer #1".
+          # Require a single unique, well-formed digest from each verified APK.
+          extract_digest() {
+            awk '/certificate SHA-256 digest:/ {print tolower($NF)}' "$1" | sort -u
+          }
+          app_digest="$(extract_digest output/g3restart/build/app-cert.txt)"
+          test_digest="$(extract_digest output/g3restart/build/test-cert.txt)"
+          [[ "$app_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$test_digest" =~ ^[0-9a-f]{64}$ ]]
+          test "$app_digest" = "$test_digest"
+          echo "PASS: verified matching APK certificate SHA-256: $app_digest"
           (cd output/g3restart/apks && sha256sum app.apk test.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
@@ -92,6 +101,15 @@ jobs:
           path: output/g3restart/apks/
           if-no-files-found: error
           retention-days: 14
+      # Retain candidates on checkpoint failure for diagnostic recovery only.
+      # Never install until signature, checksum and source identity pass.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: G3-restart-unverified-candidates
+          path: output/g3restart/apks/
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
