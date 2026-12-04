@@ -97,6 +97,29 @@ class Phase1V2RestoreCheckpointPolicyTest {
         assertEquals(replacement.mode, next.mode)
     }
 
+    @Test fun originalRollbackIsOneWayAndRetainsExactForwardCheckpoint() {
+        val forward = checkpoint(Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY)
+            .copy(mode = Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT)
+        val rollback = Phase1V2RestoreJournalCodec.chooseOriginal(forward, 10_020L)
+        assertEquals(Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK, rollback.mode)
+        assertEquals(forward.step, rollback.rollbackFromStep)
+        assertEquals(Phase1V2RestoreStep.PREPARED, rollback.step)
+        assertEquals(forward.transactionId, rollback.transactionId)
+        assertEquals(forward.originalDigest, rollback.originalDigest)
+        assertEquals(forward.targetDigest, rollback.targetDigest)
+        assertEquals(rollback, Phase1V2RestoreJournalCodec.decode(
+            Phase1V2RestoreJournalCodec.encode(rollback)))
+        assertThrows(IllegalArgumentException::class.java) {
+            Phase1V2RestoreJournalCodec.chooseOriginal(rollback, 10_030L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Phase1V2RestoreJournalCodec.encode(rollback.copy(rollbackFromStep = null))
+        }
+        val advanced = Phase1V2RestoreJournalCodec.advance(rollback,
+            Phase1V2RestoreStep.BEFORE_PERSONAL, 10_030L)
+        assertEquals(rollback.rollbackFromStep, advanced.rollbackFromStep)
+    }
+
     @Test fun v2AndLegacyV1JournalFormatsCannotBeConfused() {
         val two = Phase1V2RestoreJournalCodec.encode(
             checkpoint(Phase1V2RestoreStep.BEFORE_PERSONAL))
