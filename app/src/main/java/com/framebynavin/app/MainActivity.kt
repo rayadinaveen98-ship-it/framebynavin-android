@@ -82,12 +82,14 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(16.dp))
                             Button(onClick = { beginStartup() }) { Text("RETRY RECOVERY") }
                             TextButton(onClick = {
-                                val destination = if (packageName == "com.framebynavin.app.lab")
+                                val destination = if (packageName == "com.framebynavin.app.lab" ||
+                                    com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(applicationContext))
                                     com.framebynavin.app.ui.V269DataPrivacyActivity::class.java
                                 else com.framebynavin.app.ui.BackupActivity::class.java
                                 startActivity(Intent(this@MainActivity, destination))
                             }) {
-                                Text(if (packageName == "com.framebynavin.app.lab")
+                                Text(if (packageName == "com.framebynavin.app.lab" ||
+                                    com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(applicationContext))
                                     "OPEN DATA & PRIVACY" else "OPEN BACKUP TOOLS")
                             }
                         }
@@ -114,6 +116,10 @@ class MainActivity : ComponentActivity() {
                     "An interrupted combined restore needs owner review. " +
                         "Open the recovery tools to review the original and selected encrypted copies. " +
                         "After verified recovery, return here and retry startup."
+                }
+                check(!com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(applicationContext)) {
+                    "An interrupted Personal cloud replacement needs owner review. " +
+                        "Open Data & Privacy to resume using the retained encrypted copies."
                 }
                 CreatorBackupManager(applicationContext).recoverPendingRestore()
                 VoiceIdeaRecorder.cleanupAbandonedWorkingFiles(applicationContext)
