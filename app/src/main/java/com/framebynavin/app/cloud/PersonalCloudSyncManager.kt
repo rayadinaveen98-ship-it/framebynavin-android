@@ -103,6 +103,9 @@ internal class PersonalCloudSyncManager(context: Context) {
         if (PersonalCloudV2ReleaseGate.CERTIFIED) {
             return@safely PersonalCloudV2SyncManager(app).syncNow(identity)
         }
+        check(cursor.lastRevision(identity.userId) == null) {
+            "A versioned cloud cursor exists. Legacy synchronization must not downgrade it."
+        }
         requireChallengeCoverage()
         account.withWorkSession(identity) { session ->
             if (expectedUserId != null && expectedUserId != session.userId) {
@@ -162,6 +165,9 @@ internal class PersonalCloudSyncManager(context: Context) {
     ): PersonalCloudResult = safely {
         val selected = requireNotNull(review) { "Sync again to review both copies." }
         val identity = selected.identity()
+        check(!PersonalCloudV2ReleaseGate.CERTIFIED && cursor.lastRevision(identity.userId) == null) {
+            "Legacy conflict choices cannot modify a versioned Personal cloud copy."
+        }
         account.withWorkSession(identity) { session ->
             requireChallengeCoverage()
             val local = prepareLocal()
