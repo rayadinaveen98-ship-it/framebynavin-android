@@ -24,14 +24,18 @@ import java.nio.file.LinkOption
 
 /** Local routing only; a decoded mode is not a recovery authorization. */
 internal object CoveredCloudRecoveryRoute {
-    fun pending(context: Context): Boolean {
+    fun pending(context: Context): Boolean = mode(context) != null
+
+    fun mode(context: Context): Phase1V2RestoreMode? {
         val root = Phase1V2RecoveryRoots.alongsideLegacy(
             StabilizationPersonalMutationGate.journalRootFor(context.applicationContext))
-        if (Files.notExists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) return false
+        if (Files.notExists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
         return runCatching {
-            Phase1V2RestoreWriteAheadJournal(root).inspectAfterRestart()?.mode ==
-                Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT
-        }.getOrDefault(false)
+            Phase1V2RestoreWriteAheadJournal(root).inspectAfterRestart()?.mode?.takeIf {
+                it == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT ||
+                    it == Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK
+            }
+        }.getOrNull()
     }
 }
 
@@ -48,7 +52,9 @@ internal fun CoveredCloudReplacementAction(
     val scope = rememberCoroutineScope()
     val account = remember(app) { CloudSyncManager(app) }
     val manager = remember(app) { PersonalCloudV2SyncManager(app) }
-    var pending by remember { mutableStateOf(CoveredCloudRecoveryRoute.pending(app)) }
+    var recoveryMode by remember { mutableStateOf(CoveredCloudRecoveryRoute.mode(app)) }
+    val pending = recoveryMode != null
+    var chooseOriginal by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf<PersonalCloudV2SyncManager.ReviewedReplacement?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -66,12 +72,13 @@ internal fun CoveredCloudReplacementAction(
         scopeConfirmed = false
         deviceConfirmed = false
         showConfirmation = false
+        chooseOriginal = false
     }
 
     fun finishOperation() {
         review = null
         clearConsent()
-        pending = CoveredCloudRecoveryRoute.pending(app)
+        recoveryMode = CoveredCloudRecoveryRoute.mode(app)
         onStateChanged()
         busy = false
         onBusyChanged(false)
@@ -83,9 +90,20 @@ internal fun CoveredCloudReplacementAction(
         if (pending) {
             Text("Interrupted Personal cloud replacement", color = ProjectorIvory)
             Text("The original and approved target are retained locally. Resume uses those encrypted copies, not a newer cloud download. Do not uninstall or clear app storage.", color = MutedText, fontSize = 12.sp)
-            Button(onClick = { clearConsent(); showConfirmation = true },
+            if (recoveryMode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT) {
+                Button(onClick = { clearConsent(); showConfirmation = true },
+                    enabled = enabled && !busy,
+                    modifier = Modifier.fillMaxWidth().testTag("covered-cloud-resume")) { Text("RESUME CLOUD TARGET") }
+            }
+            OutlinedButton(onClick = { clearConsent(); chooseOriginal = true; showConfirmation = true },
                 enabled = enabled && !busy,
-                modifier = Modifier.fillMaxWidth().testTag("covered-cloud-resume")) { Text("REVIEW RECOVERY") }
+                modifier = Modifier.fillMaxWidth().testTag("covered-cloud-original")) {
+                Text(if (recoveryMode == Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK)
+                    "CONTINUE ORIGINAL RECOVERY" else "RESTORE ORIGINAL PHONE COPY")
+            }
+            if (recoveryMode == Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK) {
+                Text("Original recovery has already been chosen. The cloud target cannot be resumed.", color = MutedGold, fontSize = 12.sp)
+            }
         } else {
             Text("Review Personal cloud copy", color = ProjectorIvory)
             Text("Compare reminders, exact Done history and single-activity challenges. Spaces, Groups, journals, photos and other unsupported domains are not replaced.", color = MutedText, fontSize = 12.sp)
@@ -134,14 +152,17 @@ internal fun CoveredCloudReplacementAction(
 
     if (showConfirmation) {
         val resume = pending
+        val returnOriginal = resume && chooseOriginal
         val selected = review
         AlertDialog(
             onDismissRequest = { if (!busy) clearConsent() },
             containerColor = CinemaSurfaceRaised,
-            title = { Text(if (resume) "Resume approved replacement?" else "Replace phone records?", color = ProjectorIvory) },
+            title = { Text(if (returnOriginal) "Restore original phone copy?"
+                else if (resume) "Resume approved replacement?" else "Replace phone records?", color = ProjectorIvory) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (resume) "Use the recovery passphrase you created for the interrupted transaction."
+                    Text(if (returnOriginal) "Restore the authenticated original phone records. This direction cannot switch back to the interrupted cloud target. The cloud copy itself is not changed."
+                        else if (resume) "Use the recovery passphrase you created for the interrupted transaction."
                         else "Changed and removed records will be replaced by the reviewed cloud copy. Keep this new recovery passphrase; Backlot cannot recover it for you.", color = MutedText, fontSize = 12.sp)
                     OutlinedTextField(value = password, onValueChange = { if (it.length <= 1024) password = it },
                         enabled = !busy, singleLine = true, label = { Text("Recovery passphrase") },
@@ -165,7 +186,8 @@ internal fun CoveredCloudReplacementAction(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = confirmed, onCheckedChange = { confirmed = it }, enabled = !busy)
-                        Text(if (resume) "Resume the already approved target." else "I approve these additions, edits and removals.", color = MutedText, fontSize = 12.sp)
+                        Text(if (returnOriginal) "I approve restoring the exact original phone copy."
+                            else if (resume) "Resume the already approved target." else "I approve these additions, edits and removals.", color = MutedText, fontSize = 12.sp)
                     }
                 }
             },
@@ -181,9 +203,11 @@ internal fun CoveredCloudReplacementAction(
                         scope.launch {
                             try {
                                 status = if (resume) {
-                                    val done = Phase1V2OwnerRestoreCoordinator(app)
-                                        .resumeCoveredCloudReplacement(secret, true)
+                                    val coordinator = Phase1V2OwnerRestoreCoordinator(app)
+                                    val done = if (returnOriginal) coordinator.rollbackCoveredCloudReplacement(secret, true)
+                                        else coordinator.resumeCoveredCloudReplacement(secret, true)
                                     if (done.deliveryAttentionNeeded) "Local recovery finished. Check alarm delivery."
+                                    else if (returnOriginal) "Original phone copy restored. Cloud copy unchanged; review before syncing."
                                     else "Local recovery finished. Sync again to confirm the cloud copy."
                                 } else {
                                     when (val result = manager.replaceReviewed(requireNotNull(selected), secret, true, true, true)) {
@@ -202,7 +226,7 @@ internal fun CoveredCloudReplacementAction(
                                 finishOperation()
                             }
                         }
-                    }, modifier = Modifier.testTag("covered-cloud-confirm")) { Text(if (resume) "RESUME" else "REPLACE", color = RecRed) }
+                    }, modifier = Modifier.testTag("covered-cloud-confirm")) { Text(if (returnOriginal) "RESTORE ORIGINAL" else if (resume) "RESUME" else "REPLACE", color = RecRed) }
             },
             dismissButton = { TextButton(onClick = { clearConsent() }, enabled = !busy) { Text("CANCEL") } },
         )
