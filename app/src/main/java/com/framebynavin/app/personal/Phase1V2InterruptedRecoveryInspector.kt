@@ -39,6 +39,9 @@ internal class Phase1V2InterruptedRecoveryInspector(context: Context) {
         intendedPassword: CharArray,
     ): Phase1V2InterruptedRecoveryEvidence =
         StabilizationPersonalMutationGate.withPendingV2RecoveryInspection(app) { journal ->
+            check(journal.mode == Phase1V2RestoreMode.ADDITIVE) {
+                "Covered cloud replacement requires its dedicated recovery path"
+            }
             withContext(Dispatchers.IO) {
                 V300EncryptedPersonalArchive.stageAndVerify(
                     escrowInput, escrowPassword, app.cacheDir,
