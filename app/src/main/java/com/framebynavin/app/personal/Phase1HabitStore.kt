@@ -280,6 +280,14 @@ internal class Phase1HabitStore(context: Context) {
         return mutate(preservePreviousForRecovery = false) { previous }
     }
 
+    /** Forward cloud replacement only at its exact native journal checkpoint. */
+    internal suspend fun replaceFromReviewedCoveredCloudTarget(raw: String): List<Phase1HabitChallenge> {
+        StabilizationPersonalMutationGate.requireCoveredReplacementWrite(
+            app, Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY)
+        val target = validateImport(raw)
+        return mutate(preservePreviousForRecovery = false) { target }
+    }
+
     suspend fun validatedPreviousRevision(): List<Phase1HabitChallenge>? =
         data.data.first()[lastGood]?.let { readChecked(it) }
 
