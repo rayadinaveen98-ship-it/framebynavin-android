@@ -279,6 +279,16 @@ internal class PersonalReminderStore(context: Context) {
         }
     }
 
+    /** Restore the authenticated original only under a durable cloud rollback decision. */
+    internal suspend fun restoreCoveredCloudOriginal(raw: String): List<PersonalReminder> {
+        StabilizationPersonalMutationGate.requireCoveredReplacementWrite(
+            app, Phase1V2RestoreStep.BEFORE_PERSONAL, rollback = true)
+        val original = PersonalCompletionBackupCodec.decode(raw)
+        return mutate(replacementHistory = original.completions, redactDeletedRecoveryCopies = true) {
+            original.reminders
+        }
+    }
+
     /** Read-only recovery data, never auto-overwrite a damaged primary. */
     suspend fun validatedPreviousRevision(): List<PersonalReminder>? {
         val prior = data.data.first()[lastGoodKey] ?: return null
