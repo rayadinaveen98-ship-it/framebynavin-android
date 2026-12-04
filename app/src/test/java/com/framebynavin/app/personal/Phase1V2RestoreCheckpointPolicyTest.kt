@@ -77,6 +77,26 @@ class Phase1V2RestoreCheckpointPolicyTest {
         assertFalse(decoded.mayRecoverAutomatically)
     }
 
+    @Test fun replacementModeRoundTripsAndCannotBeRelabeledWithoutChecksumFailure() {
+        val additive = checkpoint(Phase1V2RestoreStep.PREPARED)
+        val replacement = additive.copy(mode = Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT)
+        val originalBytes = Phase1V2RestoreJournalCodec.encode(additive)
+        val replacementBytes = Phase1V2RestoreJournalCodec.encode(replacement)
+        assertTrue(originalBytes.toString(Charsets.UTF_8).startsWith(
+            "backlot.personal.live-restore-journal.v2\n"))
+        assertEquals(additive, Phase1V2RestoreJournalCodec.decode(originalBytes))
+        assertEquals(replacement, Phase1V2RestoreJournalCodec.decode(replacementBytes))
+        assertFalse(originalBytes.contentEquals(replacementBytes))
+        assertThrows(IllegalArgumentException::class.java) {
+            Phase1V2RestoreJournalCodec.decode(replacementBytes.toString(Charsets.UTF_8)
+                .replace("backlot.personal.covered-cloud-replacement-journal.v1",
+                    "backlot.personal.live-restore-journal.v2").toByteArray(Charsets.UTF_8))
+        }
+        val next = Phase1V2RestoreJournalCodec.advance(replacement,
+            Phase1V2RestoreStep.BEFORE_PERSONAL, 10_020L)
+        assertEquals(replacement.mode, next.mode)
+    }
+
     @Test fun v2AndLegacyV1JournalFormatsCannotBeConfused() {
         val two = Phase1V2RestoreJournalCodec.encode(
             checkpoint(Phase1V2RestoreStep.BEFORE_PERSONAL))
