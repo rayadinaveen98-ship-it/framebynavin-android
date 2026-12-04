@@ -182,11 +182,17 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
             }
 
             V269PrivacyCard("Restore your data") {
-                Text(
-                    "Inspect an encrypted backup before recovery. Actual combined restore remains unavailable until the recovery engine passes runtime safety checks.",
-                    color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
-                )
-                V381UnifiedRestorePreviewAction(enabled = !signingOut && !recoveryBlocked)
+                if (context.packageName == "com.framebynavin.app.lab") {
+                    V395OwnerRestoreAction(enabled = !signingOut) {
+                        recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
+                    }
+                } else {
+                    Text(
+                        "Inspect an encrypted backup before recovery. Actual combined restore remains unavailable until integrated safety checks pass.",
+                        color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
+                    )
+                    V381UnifiedRestorePreviewAction(enabled = !signingOut && !recoveryBlocked)
+                }
             }
 
             V269PrivacyCard("Manage backups") {
