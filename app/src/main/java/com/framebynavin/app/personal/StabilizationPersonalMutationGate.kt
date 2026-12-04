@@ -53,6 +53,7 @@ internal object StabilizationPersonalMutationGate {
         val transactionId: String,
         val originalDigest: String,
         val targetDigest: String,
+        val mode: Phase1V2RestoreMode,
     ) : AbstractCoroutineContextElement(Key) {
         @Volatile var active = true
         companion object Key : CoroutineContext.Key<V2RecoveryWritePermit>
@@ -87,7 +88,7 @@ internal object StabilizationPersonalMutationGate {
         }
         val permit = V2RecoveryWritePermit(
             path, expected.transactionId, expected.originalDigest,
-            expected.targetDigest,
+            expected.targetDigest, expected.mode,
         )
         return try { withContext(permit) { action() } }
         finally { permit.active = false }
@@ -111,7 +112,7 @@ internal object StabilizationPersonalMutationGate {
         check(inspection != null && inspection.active && inspection.root == path &&
             inspection.transactionId == expected.transactionId &&
             inspection.originalDigest == expected.originalDigest &&
-            inspection.targetDigest == expected.targetDigest &&
+            inspection.targetDigest == expected.targetDigest && inspection.mode == expected.mode &&
             inspection.step == expected.step &&
             inspection.updatedAtMillis == expected.updatedAtMillis &&
             currentCoroutineContext()[RecoveryPermit] == null &&
@@ -132,7 +133,7 @@ internal object StabilizationPersonalMutationGate {
         }
         val permit = V2RecoveryWritePermit(
             path, expected.transactionId, expected.originalDigest,
-            expected.targetDigest,
+            expected.targetDigest, expected.mode,
         )
         return try { withContext(permit) { action() } }
         finally { permit.active = false }
@@ -281,6 +282,24 @@ internal object StabilizationPersonalMutationGate {
     }
 
     /** Reject any direct restore domain call outside the journaled write scope. */
+    /** Exact replacement is legal only at its corresponding durable BEFORE
+     * checkpoint under a matching scoped forward permit, never inverse or additive. */
+    internal suspend fun requireCoveredReplacementWrite(
+        context: Context, step: Phase1V2RestoreStep,
+    ) {
+        require(step == Phase1V2RestoreStep.BEFORE_PERSONAL ||
+            step == Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY)
+        val permit = currentCoroutineContext()[V2RecoveryWritePermit]
+        check(permit != null && permit.active &&
+            permit.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT &&
+            permit.legacyRoot == journalRootFor(context).absoluteFile.normalize().path)
+        ensureMatchingV2RecoveryJournal(journalRootFor(context), permit)
+        val current = Phase1V2RestoreWriteAheadJournal(
+            Phase1V2RecoveryRoots.alongsideLegacy(journalRootFor(context))).inspectAfterRestart()
+        check(current?.step == step && current.mode == permit.mode)
+        check(!com.framebynavin.app.data.V344UnifiedRestoreJournal.hasPendingFor(context))
+    }
+
     internal suspend fun requireActiveRecovery(context: Context) {
         val inverse = currentCoroutineContext()[CombinedPersonalOriginalReversePermit]
         if (inverse != null) {
@@ -329,6 +348,7 @@ internal object StabilizationPersonalMutationGate {
         val transactionId: String,
         val originalDigest: String,
         val targetDigest: String,
+        val mode: Phase1V2RestoreMode,
         val step: Phase1V2RestoreStep,
         val updatedAtMillis: Long,
     ) : AbstractCoroutineContextElement(Key) {
@@ -380,7 +400,7 @@ internal object StabilizationPersonalMutationGate {
             val permit = V2InspectionPermit(
                 legacyJournalRoot.absoluteFile.normalize().path,
                 current.transactionId, current.originalDigest,
-                current.targetDigest, current.step, current.updatedAtMillis,
+                current.targetDigest, current.mode, current.step, current.updatedAtMillis,
             )
             try { withContext(permit) { action(current) } }
             finally { permit.active = false }
@@ -1392,7 +1412,7 @@ internal object StabilizationPersonalMutationGate {
         }
         check(current.transactionId == permit.transactionId &&
             current.originalDigest == permit.originalDigest &&
-            current.targetDigest == permit.targetDigest) {
+            current.targetDigest == permit.targetDigest && current.mode == permit.mode) {
             "V2 recovery authority no longer matches durable journal"
         }
     }
