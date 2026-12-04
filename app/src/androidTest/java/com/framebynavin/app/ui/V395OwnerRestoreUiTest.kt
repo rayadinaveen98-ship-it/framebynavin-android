@@ -68,7 +68,9 @@ class V395OwnerRestoreUiTest {
     }
 
     private fun tap(tag: String) {
-        waitTag(tag)
+        rule.waitUntil(timeoutMillis = 180_000L) {
+            rule.onAllNodes(hasTestTag(tag) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag(tag).performScrollTo().assertIsEnabled().performClick()
     }
 
