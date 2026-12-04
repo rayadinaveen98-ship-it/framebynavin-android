@@ -20,6 +20,16 @@ class CloudSyncManager(context: Context) {
 
     fun localState(): CloudUiState = CloudUiState(local.loadSession())
 
+    internal fun workIdentity(): CloudWorkIdentity? {
+        if (accountGate.transitionPending()) return null
+        val identity = local.workIdentity()
+        return identity?.takeIf { !accountGate.transitionPending() }
+    }
+
+    internal fun requireWorkIdentity(expected: CloudWorkIdentity) {
+        expected.requireMatches(workIdentity())
+    }
+
     fun cachedCreatorProfile(): CloudCreatorProfile? {
         val user = local.loadSession()?.userId ?: return null
         return local.loadCreatorProfile()?.takeIf { it.userId == user }
@@ -73,6 +83,18 @@ class CloudSyncManager(context: Context) {
         accountGate.requireCurrent(epoch, local.generation())
         val result = block(session)
         accountGate.requireCurrent(epoch, local.generation())
+        result
+    }
+
+    /** A delayed operation must not adopt a newer login even for the same user. */
+    internal suspend fun <T> withWorkSession(
+        expected: CloudWorkIdentity,
+        block: suspend (CloudSession) -> T,
+    ): T = withFreshSession { session ->
+        requireWorkIdentity(expected)
+        if (session.userId != expected.userId) throw CloudAccountChanged()
+        val result = block(session)
+        requireWorkIdentity(expected)
         result
     }
 
