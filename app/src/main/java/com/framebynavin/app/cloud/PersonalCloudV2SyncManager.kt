@@ -106,6 +106,11 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         requireEligible(identity)
         check(source.capture() == selected) { "Phone copy changed before upload" }
         requireEligible(identity)
+        val priorRevision = cursor.lastRevision(identity.userId)
+        if (priorRevision != null && remote?.revision != priorRevision) {
+            return PersonalCloudResult.Failure(
+                "Cloud revision changed since last confirmed sync. Review before publishing.", false)
+        }
         val expectedNext = Math.addExact(remote?.revision ?: 0L, 1L)
         val status = api.pushPersonalSyncSnapshot(session, remote?.revision,
             selected.payload, selected.sha256)
@@ -159,7 +164,7 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         }
         requireEligible(identity)
         restore.restoreReviewed(head, reviewed.nativeReview, passphrase,
-            ownerApproved, acknowledgedPartialCoverage)
+            ownerApproved, acknowledgedPartialCoverage) { requireEligible(identity) }
         requireEligible(identity)
         val localAfter = source.capture()
         val remoteAfter = requireNotNull(api.fetchPersonalSyncHead(session))
