@@ -55,6 +55,8 @@ internal fun CoveredCloudReplacementAction(
     var recoveryMode by remember { mutableStateOf(CoveredCloudRecoveryRoute.mode(app)) }
     val pending = recoveryMode != null
     var chooseOriginal by remember { mutableStateOf(false) }
+    var choosePhone by remember { mutableStateOf(false) }
+    var page by remember { mutableIntStateOf(0) }
     var review by remember { mutableStateOf<PersonalCloudV2SyncManager.ReviewedReplacement?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -73,6 +75,7 @@ internal fun CoveredCloudReplacementAction(
         deviceConfirmed = false
         showConfirmation = false
         chooseOriginal = false
+        choosePhone = false
     }
 
     fun finishOperation() {
@@ -110,6 +113,7 @@ internal fun CoveredCloudReplacementAction(
             OutlinedButton(onClick = {
                 clearConsent()
                 review = null
+                page = 0
                 status = null
                 val identity = account.workIdentity()
                 if (identity == null) {
@@ -136,15 +140,44 @@ internal fun CoveredCloudReplacementAction(
 
             review?.let { selected ->
                 val changes = selected.nativeReview
-                fun summary(value: PersonalCloudV2ReplacementPolicy.ChangeCounts) =
-                    "${value.added} added · ${value.edited} changed · ${value.removed} removed"
+                val records = selected.details.records
                 Text("Reviewed cloud revision ${selected.remoteRevision}", color = MutedGold, fontSize = 12.sp)
-                Text("Reminders: ${summary(changes.reminders)}", color = ProjectorIvory, fontSize = 12.sp)
-                Text("Completion receipts: ${summary(changes.completions)}", color = ProjectorIvory, fontSize = 12.sp)
-                Text("21-day challenges: ${summary(changes.challenges)}", color = ProjectorIvory, fontSize = 12.sp)
+                if (selected.details.legacyCloud) Text("Legacy cloud copy: challenge coverage is unknown, not empty.", color = MutedGold, fontSize = 12.sp)
+                Text("${records.size} differing covered records", color = ProjectorIvory, fontSize = 13.sp)
+                if (records.isNotEmpty()) {
+                    val pages = (records.size + 9) / 10
+                    val currentPage = page.coerceIn(0, pages - 1)
+                    records.drop(currentPage * 10).take(10).forEach { record ->
+                        key(record.domain, record.id) {
+                            var expanded by remember(selected.remoteRevision, selected.localHash) { mutableStateOf(false) }
+                            HorizontalDivider()
+                            Text("${record.domain} · ${record.change}", color = MutedGold, fontSize = 11.sp)
+                            Text(record.label, color = ProjectorIvory)
+                            TextButton(onClick = { expanded = !expanded }) {
+                                Text(if (expanded) "HIDE DETAILS" else "COMPARE PHONE / CLOUD")
+                            }
+                            if (expanded) {
+                                record.fields.forEach { field ->
+                                    Text(field.name, color = MutedGold, fontSize = 11.sp)
+                                    Text("Phone: ${field.phone ?: "Not present"}", color = ProjectorIvory, fontSize = 12.sp)
+                                    Text("Cloud: ${field.cloud ?: "Not present"}", color = ProjectorIvory, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { page = currentPage - 1 }, enabled = currentPage > 0 && !busy) { Text("PREVIOUS") }
+                        Text("${currentPage + 1} / $pages", color = MutedText, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { page = currentPage + 1 }, enabled = currentPage + 1 < pages && !busy) { Text("NEXT") }
+                    }
+                }
+                if (changes == null) Text("This cloud copy cannot safely replace phone records. Linked records or legacy coverage need attention.", color = MutedGold, fontSize = 12.sp)
                 Button(onClick = { clearConsent(); showConfirmation = true },
-                    enabled = enabled && !busy && changes.originalDigest != changes.targetDigest,
+                    enabled = enabled && !busy && changes != null && changes.originalDigest != changes.targetDigest,
                     modifier = Modifier.fillMaxWidth().testTag("covered-cloud-choose")) { Text("REPLACE COVERED RECORDS") }
+                OutlinedButton(onClick = { clearConsent(); choosePhone = true; showConfirmation = true },
+                    enabled = enabled && !busy && (records.isNotEmpty() || selected.details.legacyCloud),
+                    modifier = Modifier.fillMaxWidth().testTag("covered-cloud-keep-phone")) { Text("KEEP PHONE COPY") }
             }
         }
         status?.let { Text(it, color = MutedGold, fontSize = 12.sp) }
@@ -153,24 +186,26 @@ internal fun CoveredCloudReplacementAction(
     if (showConfirmation) {
         val resume = pending
         val returnOriginal = resume && chooseOriginal
+        val keepPhone = !resume && choosePhone
         val selected = review
         AlertDialog(
             onDismissRequest = { if (!busy) clearConsent() },
             containerColor = CinemaSurfaceRaised,
-            title = { Text(if (returnOriginal) "Restore original phone copy?"
+            title = { Text(if (keepPhone) "Keep phone copy?" else if (returnOriginal) "Restore original phone copy?"
                 else if (resume) "Resume approved replacement?" else "Replace phone records?", color = ProjectorIvory) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (returnOriginal) "Restore the authenticated original phone records. This direction cannot switch back to the interrupted cloud target. The cloud copy itself is not changed."
+                    Text(if (keepPhone) "Replace the reviewed cloud head with this phone's covered records. Cloud-only records and history may be lost; this does not alter local records or back up excluded domains."
+                        else if (returnOriginal) "Restore the authenticated original phone records. This direction cannot switch back to the interrupted cloud target. The cloud copy itself is not changed."
                         else if (resume) "Use the recovery passphrase you created for the interrupted transaction."
                         else "Changed and removed records will be replaced by the reviewed cloud copy. Keep this new recovery passphrase; Backlot cannot recover it for you.", color = MutedText, fontSize = 12.sp)
-                    OutlinedTextField(value = password, onValueChange = { if (it.length <= 1024) password = it },
+                    if (!keepPhone) OutlinedTextField(value = password, onValueChange = { if (it.length <= 1024) password = it },
                         enabled = !busy, singleLine = true, label = { Text("Recovery passphrase") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth().testTag("covered-cloud-password"))
                     if (!resume) {
-                        OutlinedTextField(value = passwordAgain, onValueChange = { if (it.length <= 1024) passwordAgain = it },
+                        if (!keepPhone) OutlinedTextField(value = passwordAgain, onValueChange = { if (it.length <= 1024) passwordAgain = it },
                             enabled = !busy, singleLine = true, label = { Text("Repeat passphrase") },
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -179,21 +214,23 @@ internal fun CoveredCloudReplacementAction(
                             Checkbox(checked = scopeConfirmed, onCheckedChange = { scopeConfirmed = it }, enabled = !busy)
                             Text("I understand this is not a complete backup.", color = MutedText, fontSize = 12.sp)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!keepPhone) Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = deviceConfirmed, onCheckedChange = { deviceConfirmed = it }, enabled = !busy)
                             Text("Changed records may need new alarm and music settings.", color = MutedText, fontSize = 12.sp)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = confirmed, onCheckedChange = { confirmed = it }, enabled = !busy)
-                        Text(if (returnOriginal) "I approve restoring the exact original phone copy."
+                        Text(if (keepPhone) "I approve replacing the reviewed cloud copy, including removals."
+                            else if (returnOriginal) "I approve restoring the exact original phone copy."
                             else if (resume) "Resume the already approved target." else "I approve these additions, edits and removals.", color = MutedText, fontSize = 12.sp)
                     }
                 }
             },
             confirmButton = {
-                TextButton(enabled = enabled && !busy && confirmed && password.length >= 12 &&
-                    (resume || (selected != null && password == passwordAgain && scopeConfirmed && deviceConfirmed)),
+                TextButton(enabled = enabled && !busy && confirmed &&
+                    (if (keepPhone) selected != null && scopeConfirmed
+                    else password.length >= 12 && (resume || (selected != null && password == passwordAgain && scopeConfirmed && deviceConfirmed))),
                     onClick = {
                         if (!resume && selected == null) return@TextButton
                         val secret = password.toCharArray()
@@ -202,7 +239,13 @@ internal fun CoveredCloudReplacementAction(
                         onBusyChanged(true)
                         scope.launch {
                             try {
-                                status = if (resume) {
+                                status = if (keepPhone) {
+                                    when (val result = manager.keepPhoneReviewed(requireNotNull(selected), true, true)) {
+                                        is PersonalCloudResult.Synced -> result.message
+                                        is PersonalCloudResult.Failure -> result.message
+                                        else -> "Review synchronization status again."
+                                    }
+                                } else if (resume) {
                                     val coordinator = Phase1V2OwnerRestoreCoordinator(app)
                                     val done = if (returnOriginal) coordinator.rollbackCoveredCloudReplacement(secret, true)
                                         else coordinator.resumeCoveredCloudReplacement(secret, true)
@@ -226,7 +269,7 @@ internal fun CoveredCloudReplacementAction(
                                 finishOperation()
                             }
                         }
-                    }, modifier = Modifier.testTag("covered-cloud-confirm")) { Text(if (returnOriginal) "RESTORE ORIGINAL" else if (resume) "RESUME" else "REPLACE", color = RecRed) }
+                    }, modifier = Modifier.testTag("covered-cloud-confirm")) { Text(if (keepPhone) "KEEP PHONE" else if (returnOriginal) "RESTORE ORIGINAL" else if (resume) "RESUME" else "REPLACE", color = RecRed) }
             },
             dismissButton = { TextButton(onClick = { clearConsent() }, enabled = !busy) { Text("CANCEL") } },
         )
