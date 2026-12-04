@@ -144,6 +144,7 @@ internal fun CoveredCloudReplacementAction(
                 Text("Reviewed cloud revision ${selected.remoteRevision}", color = MutedGold, fontSize = 12.sp)
                 if (selected.details.legacyCloud) Text("Legacy cloud copy: challenge coverage is unknown, not empty.", color = MutedGold, fontSize = 12.sp)
                 Text("${records.size} differing covered records", color = ProjectorIvory, fontSize = 13.sp)
+                if (selected.reviewToken != null) Text("Automatic Personal sync is paused after a recovery decision. Confirm a fresh review before continuing.", color = MutedGold, fontSize = 12.sp)
                 if (records.isNotEmpty()) {
                     val pages = (records.size + 9) / 10
                     val currentPage = page.coerceIn(0, pages - 1)
@@ -176,7 +177,7 @@ internal fun CoveredCloudReplacementAction(
                     enabled = enabled && !busy && changes != null && changes.originalDigest != changes.targetDigest,
                     modifier = Modifier.fillMaxWidth().testTag("covered-cloud-choose")) { Text("REPLACE COVERED RECORDS") }
                 OutlinedButton(onClick = { clearConsent(); choosePhone = true; showConfirmation = true },
-                    enabled = enabled && !busy && (records.isNotEmpty() || selected.details.legacyCloud),
+                    enabled = enabled && !busy && (records.isNotEmpty() || selected.details.legacyCloud || selected.reviewToken != null),
                     modifier = Modifier.fillMaxWidth().testTag("covered-cloud-keep-phone")) { Text("KEEP PHONE COPY") }
             }
         }
