@@ -49,6 +49,7 @@ internal class Phase1V2OwnerRestoreCoordinator(
         val originalDigest: String,
         val installedDigest: String,
         val completedAndJournalArchived: Boolean = true,
+        val deliveryAttentionNeeded: Boolean = false,
     )
 
     /**
@@ -355,9 +356,9 @@ internal class Phase1V2OwnerRestoreCoordinator(
                 throw failure
             }
         }
-        // Data is committed. Alarm cleanup/reconciliation is a separate
-        // acceptance obligation, not permission to repeat replacement.
-        result
+        // Durable cancellation completed before journal retirement.
+        // Scheduling may change device leases, so only rearm after release.
+        result.copy(deliveryAttentionNeeded = reconcileReplacementDelivery())
     }
 
     /** Explicit local restart recovery; no cloud token or newer remote head
@@ -367,7 +368,7 @@ internal class Phase1V2OwnerRestoreCoordinator(
         ownerConfirmedResume: Boolean,
     ): Finished = withContext(Dispatchers.IO) {
         require(ownerConfirmedResume && passphrase.size in 12..1024)
-        StabilizationPersonalMutationGate.withPendingV2RecoveryInspection(app) { checkpoint ->
+        val result = StabilizationPersonalMutationGate.withPendingV2RecoveryInspection(app) { checkpoint ->
             check(checkpoint.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT)
             check(!com.framebynavin.app.data.V344UnifiedRestoreJournal.hasPendingFor(app))
             val dir = requireKnownTransactionDirectory(checkpoint.transactionId)
@@ -401,6 +402,7 @@ internal class Phase1V2OwnerRestoreCoordinator(
                 }
             }
         }
+        result.copy(deliveryAttentionNeeded = reconcileReplacementDelivery())
     }
 
     private fun validateReplacementArchives(
@@ -478,7 +480,56 @@ internal class Phase1V2OwnerRestoreCoordinator(
         requireExactReplacementState(record, original, target, final.components, unchangedPhotos, final.photos)
         check(Phase1V2RestoreFingerprint.calculate(final.components, final.photos) == record.targetDigest)
         Phase1V2PhotoByteForensics.inspect(record.step, photos, unchangedPhotos, unchangedPhotos, final.photos)
+        // Keep the durable original/target and VERIFYING marker until stale
+        // delivery identities have been cancelled. Retry the same cleanup
+        // on explicit authenticated resume after failure or process death.
+        cancelReplacedDelivery(original, target)
         releaseVerifiedJournal(journal)
+    }
+
+    private fun cancelReplacedDelivery(original: V300PersonalComponents, target: V300PersonalComponents) {
+        val oldPersonal = PersonalCompletionBackupCodec.decode(original.personal)
+        val newPersonal = PersonalCompletionBackupCodec.decode(target.personal)
+        val oldHabits = Phase1HabitCodec.decode(requireNotNull(original.singleActivityChallenges))
+        val newHabits = Phase1HabitCodec.decode(requireNotNull(target.singleActivityChallenges))
+        val cleanup = CoveredReplacementDeliveryPolicy.plan(oldPersonal, newPersonal, oldHabits, newHabits)
+        val delivery = PersonalDeliveryCoordinator(app)
+        val scheduler = Phase1HabitAlarmScheduler(app)
+        cleanup.reminderIds.forEach { id ->
+            delivery.cancelPending(id)
+            PersonalPlaybackService.stopForReminder(id)
+            PersonalReminderNotifications.cancel(app, id)
+        }
+        cleanup.previousChallenges.forEach { challenge ->
+            scheduler.cancelChallengePending(challenge.id)
+            Phase1HabitNotification.cancelAllPosted(app, challenge)
+            Phase1HabitVoiceService.stopChallenge(challenge.id)
+        }
+    }
+
+    /** Record success of storage separately from Android rearm. The startup
+     * reconciliation and existing habit safety net remain independently usable. */
+    private suspend fun reconcileReplacementDelivery(): Boolean {
+        var attention = false
+        try {
+            PersonalDeliveryCoordinator(app).reconcile()
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            attention = true
+        }
+        try {
+            Phase1HabitAlarmScheduler(app).reconcile()
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            attention = true
+            runCatching { Phase1HabitRecoverySafetyNet.enqueue(app) }
+        }
+        if (!PersonalPostRestoreWidgetPolicy.refresh {
+                com.framebynavin.app.widget.V224WidgetUpdater.refresh(app)
+            }) attention = true
+        return attention
     }
 
     /** Reapplying any BEFORE_* stage is idempotent; after WRITTEN skip it. */
