@@ -26,6 +26,13 @@ class CloudLocalStore(context: Context) {
         }
     }
 
+    /** Capture the identity and generation atomically under the existing store lock.
+     * No credentials are retained in the work request.
+     */
+    internal fun workIdentity(): CloudWorkIdentity? = synchronized(lock) {
+        loadSession()?.let { CloudWorkIdentity(it.userId, generation()) }
+    }
+
     /** Recovery inspection must not remove a damaged session or create a Keystore key. */
     internal fun readSessionForUnifiedSnapshot(): CloudSession? = synchronized(lock) {
         val encrypted = prefs.getString(KEY_SESSION, null) ?: return@synchronized null
