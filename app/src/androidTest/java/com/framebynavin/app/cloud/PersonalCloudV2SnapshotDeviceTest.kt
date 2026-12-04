@@ -126,6 +126,57 @@ class PersonalCloudV2SnapshotDeviceTest {
         }
     }
 
+    @Test fun coveredRollbackDecisionSurvivesInterruptionAndRestoresOriginalHistory() = runBlocking {
+        HardeningTestEnvironment.requireCiEmulator()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        val habits = Phase1HabitStore(app)
+        val reminders = PersonalReminderStore(app)
+        check(habits.load().isEmpty() && reminders.load().isEmpty())
+        val day = LocalDate.of(2026, 11, 7)
+        val old = Phase1HabitChallenge(id = "ci-rollback-original", activity = "Read",
+            startDate = day, zoneId = "Asia/Kolkata")
+            .confirmToday(Instant.parse("2026-11-07T04:00:00Z"))
+        habits.create(old)
+        val changed = old.noteForDay(day, "Target only")
+        val payload = PersonalCloudPortableSnapshotCodec.encode(
+            com.framebynavin.app.personal.PersonalCompletionBackupCodec.encode(emptyList(), emptyList()),
+            com.framebynavin.app.personal.Phase1HabitCodec.encode(listOf(changed)))
+        val head = PersonalCloudHead(2L, java.security.MessageDigest.getInstance("SHA-256")
+            .digest(payload.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }, payload)
+        val reader = com.framebynavin.app.personal.V301LocalRecoveryReader(app)
+        val original = reader.readV2()
+        val review = PersonalCloudV2ReplacementPolicy.propose(original, head)
+        val password = "ci-original-rollback-password".toCharArray()
+        val wrong = "ci-incorrect-rollback-password".toCharArray()
+        val normal = com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator(app)
+        val interrupted = com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator(app) { step ->
+            if (step == com.framebynavin.app.personal.Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY)
+                error("synthetic interruption after challenge write")
+        }
+        try {
+            assertTrue(runCatching {
+                interrupted.replaceCoveredCloudReviewed(head, review, password, true, true) {}
+            }.isFailure)
+            assertTrue(normal.hasPendingOwnerRecovery())
+            assertTrue(runCatching { normal.rollbackCoveredCloudReplacement(wrong, true) }.isFailure)
+            assertTrue(runCatching { normal.rollbackCoveredCloudReplacement(password, false) }.isFailure)
+            assertTrue(runCatching { interrupted.rollbackCoveredCloudReplacement(password, true) }.isFailure)
+            assertTrue(normal.hasPendingOwnerRecovery())
+            assertEquals(com.framebynavin.app.personal.Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK,
+                CoveredCloudRecoveryRoute.mode(app))
+            assertTrue(runCatching { normal.resumeCoveredCloudReplacement(password, true) }.isFailure)
+            val result = normal.rollbackCoveredCloudReplacement(password, true)
+            assertEquals(review.originalDigest, result.installedDigest)
+            assertFalse(normal.hasPendingOwnerRecovery())
+            assertEquals(original.components, reader.readV2().components)
+            assertEquals(listOf(old), habits.load())
+            assertEquals(listOf(old), habits.validatedPreviousRevision())
+        } finally {
+            password.fill('\u0000')
+            wrong.fill('\u0000')
+        }
+    }
+
     @Test fun reviewedV2AdditionsUseNativeJournalAndPreserveOriginalHistory() = runBlocking {
         HardeningTestEnvironment.requireCiEmulator()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
