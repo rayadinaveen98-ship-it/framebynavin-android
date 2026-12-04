@@ -54,6 +54,7 @@ internal object StabilizationPersonalMutationGate {
         val originalDigest: String,
         val targetDigest: String,
         val mode: Phase1V2RestoreMode,
+        val rollbackFromStep: Phase1V2RestoreStep?,
     ) : AbstractCoroutineContextElement(Key) {
         @Volatile var active = true
         companion object Key : CoroutineContext.Key<V2RecoveryWritePermit>
@@ -88,7 +89,7 @@ internal object StabilizationPersonalMutationGate {
         }
         val permit = V2RecoveryWritePermit(
             path, expected.transactionId, expected.originalDigest,
-            expected.targetDigest, expected.mode,
+            expected.targetDigest, expected.mode, expected.rollbackFromStep,
         )
         return try { withContext(permit) { action() } }
         finally { permit.active = false }
@@ -104,6 +105,7 @@ internal object StabilizationPersonalMutationGate {
         expected: Phase1V2RestoreCheckpoint,
         verified: Phase1V2InterruptedRecoveryEvidence,
         ownerApproved: Boolean,
+        chooseOriginal: Boolean = false,
         action: suspend () -> T,
     ): T {
         require(ownerApproved) { "Only the owner may resume an interrupted restore" }
@@ -113,6 +115,7 @@ internal object StabilizationPersonalMutationGate {
             inspection.transactionId == expected.transactionId &&
             inspection.originalDigest == expected.originalDigest &&
             inspection.targetDigest == expected.targetDigest && inspection.mode == expected.mode &&
+            inspection.rollbackFromStep == expected.rollbackFromStep &&
             inspection.step == expected.step &&
             inspection.updatedAtMillis == expected.updatedAtMillis &&
             currentCoroutineContext()[RecoveryPermit] == null &&
@@ -131,9 +134,12 @@ internal object StabilizationPersonalMutationGate {
         check(journal.inspectAfterRestart() == expected) {
             "Owner v2 checkpoint changed during recovery approval"
         }
+        val decided = if (chooseOriginal) {
+            journal.chooseOriginal(expected, System.currentTimeMillis().coerceAtLeast(expected.updatedAtMillis))
+        } else expected
         val permit = V2RecoveryWritePermit(
-            path, expected.transactionId, expected.originalDigest,
-            expected.targetDigest, expected.mode,
+            path, decided.transactionId, decided.originalDigest,
+            decided.targetDigest, decided.mode, decided.rollbackFromStep,
         )
         return try { withContext(permit) { action() } }
         finally { permit.active = false }
@@ -286,12 +292,14 @@ internal object StabilizationPersonalMutationGate {
      * checkpoint under a matching scoped forward permit, never inverse or additive. */
     internal suspend fun requireCoveredReplacementWrite(
         context: Context, step: Phase1V2RestoreStep,
+        rollback: Boolean = false,
     ) {
         require(step == Phase1V2RestoreStep.BEFORE_PERSONAL ||
             step == Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY)
         val permit = currentCoroutineContext()[V2RecoveryWritePermit]
         check(permit != null && permit.active &&
-            permit.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT &&
+            permit.mode == (if (rollback) Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK
+                else Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT) &&
             permit.legacyRoot == journalRootFor(context).absoluteFile.normalize().path)
         ensureMatchingV2RecoveryJournal(journalRootFor(context), permit)
         val current = Phase1V2RestoreWriteAheadJournal(
@@ -349,6 +357,7 @@ internal object StabilizationPersonalMutationGate {
         val originalDigest: String,
         val targetDigest: String,
         val mode: Phase1V2RestoreMode,
+        val rollbackFromStep: Phase1V2RestoreStep?,
         val step: Phase1V2RestoreStep,
         val updatedAtMillis: Long,
     ) : AbstractCoroutineContextElement(Key) {
@@ -400,7 +409,7 @@ internal object StabilizationPersonalMutationGate {
             val permit = V2InspectionPermit(
                 legacyJournalRoot.absoluteFile.normalize().path,
                 current.transactionId, current.originalDigest,
-                current.targetDigest, current.mode, current.step, current.updatedAtMillis,
+                current.targetDigest, current.mode, current.rollbackFromStep, current.step, current.updatedAtMillis,
             )
             try { withContext(permit) { action(current) } }
             finally { permit.active = false }
@@ -1303,6 +1312,7 @@ internal object StabilizationPersonalMutationGate {
             check(staged.transactionId == v2Inspection.transactionId &&
                 staged.originalDigest == v2Inspection.originalDigest &&
                 staged.targetDigest == v2Inspection.targetDigest && staged.mode == v2Inspection.mode &&
+                staged.rollbackFromStep == v2Inspection.rollbackFromStep &&
                 staged.step == v2Inspection.step &&
                 staged.updatedAtMillis == v2Inspection.updatedAtMillis) {
                 "V2 recovery journal changed during immutable inspection"
@@ -1412,7 +1422,8 @@ internal object StabilizationPersonalMutationGate {
         }
         check(current.transactionId == permit.transactionId &&
             current.originalDigest == permit.originalDigest &&
-            current.targetDigest == permit.targetDigest && current.mode == permit.mode) {
+            current.targetDigest == permit.targetDigest && current.mode == permit.mode &&
+            current.rollbackFromStep == permit.rollbackFromStep) {
             "V2 recovery authority no longer matches durable journal"
         }
     }
