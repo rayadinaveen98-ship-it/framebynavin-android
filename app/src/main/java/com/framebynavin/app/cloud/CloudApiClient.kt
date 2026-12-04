@@ -192,6 +192,49 @@ class CloudApiClient {
         )).getString("status")
     }
 
+    /** Metadata-only listing. History is not a current synchronization head. */
+    internal suspend fun listPersonalPriorHeads(
+        session: CloudSession, beforeRevision: Long?, limit: Int,
+    ): List<PersonalPriorRevision> {
+        require(beforeRevision == null || beforeRevision > 0L)
+        require(limit in 1..32)
+        val body = JSONObject().put("p_before_revision", beforeRevision ?: JSONObject.NULL)
+            .put("p_limit", limit)
+        val array = JSONArray(request("POST", "/rest/v1/rpc/list_personal_sync_prior_heads",
+            token = session.accessToken, body = body.toString(), maxResponseChars = 64_000))
+        require(array.length() <= limit)
+        return (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            PersonalPriorRevision(item.getLong("revision"), item.getString("payload_sha256"),
+                item.getLong("bytes"), item.getString("updated_at"), item.getString("retained_at"))
+        }.also { items ->
+            require(items.all { beforeRevision == null || it.revision < beforeRevision })
+            require(items.zipWithNext().all { (a,b) -> a.revision > b.revision })
+        }
+    }
+
+    internal suspend fun fetchPersonalPriorHead(
+        session: CloudSession, selected: PersonalPriorRevision,
+    ): String? {
+        val body = JSONObject().put("p_revision", selected.revision)
+            .put("p_expected_sha256", selected.sha256)
+        val raw = request("POST", "/rest/v1/rpc/get_personal_sync_prior_head",
+            token = session.accessToken, body = body.toString(), maxResponseChars = 48_100_000)
+        if (raw.trim() == "null") return null
+        val item = JSONObject(raw)
+        require(item.getLong("revision") == selected.revision &&
+            item.getString("payload_sha256") == selected.sha256)
+        val payload = item.getString("payload")
+        require(payload.length <= 6_000_000)
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        require(bytes.size.toLong() == selected.bytes)
+        val actual = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        require(actual == selected.sha256) { "Retained Personal copy failed integrity verification" }
+        PersonalCloudPortableSnapshotCodec.decode(payload)
+        return payload
+    }
+
     suspend fun deleteCreatorSyncData(session: CloudSession) {
         request("POST", "/rest/v1/rpc/delete_creator_sync_data", token = session.accessToken, body = "{}")
     }
@@ -236,6 +279,7 @@ class CloudApiClient {
         token: String? = null,
         body: String? = null,
         authenticated: Boolean = true,
+        maxResponseChars: Int? = null,
     ): String = withContext(Dispatchers.IO) {
         val connection = (URL(CloudConfig.SUPABASE_URL + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -255,7 +299,23 @@ class CloudApiClient {
         try {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use(BufferedReader::readText) }.orEmpty()
+            val text = stream?.let {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader ->
+                    if (maxResponseChars == null) reader.readText()
+                    else {
+                        val limit = if (status in 200..299) maxResponseChars else minOf(maxResponseChars,64_000)
+                        val buffer = CharArray(8192)
+                        val out = StringBuilder()
+                        while (true) {
+                            val n = reader.read(buffer)
+                            if (n < 0) break
+                            require(n <= limit - out.length) { "Cloud response exceeded supported size" }
+                            out.append(buffer,0,n)
+                        }
+                        out.toString()
+                    }
+                }
+            }.orEmpty()
             if (status !in 200..299) {
                 val message = runCatching {
                     val e = JSONObject(text)
