@@ -29,6 +29,59 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         val nativeReview: PersonalCloudV2RestoreAdapter.Review,
     )
 
+    internal data class ReviewedReplacement(
+        val identity: CloudWorkIdentity,
+        val localHash: String,
+        val remoteRevision: Long,
+        val remoteHash: String,
+        val nativeReview: PersonalCloudV2ReplacementPolicy.Review,
+    )
+
+    /** Read-only until a distinct owner-approved replacement action. */
+    suspend fun reviewReplacement(identity: CloudWorkIdentity): ReviewedReplacement =
+        account.withWorkSession(identity) { session ->
+            requireEligible(identity)
+            val local = source.capture()
+            val head = requireNotNull(api.fetchPersonalSyncHead(session))
+            verifyHead(head)
+            requireKnownHeadContinuity(identity, head)
+            val baseline = com.framebynavin.app.personal.V301LocalRecoveryReader(app).readV2()
+            val native = PersonalCloudV2ReplacementPolicy.propose(baseline, head)
+            requireEligible(identity)
+            check(source.capture() == local && api.fetchPersonalSyncHead(session) == head)
+            ReviewedReplacement(identity, local.sha256, head.revision, head.payloadSha256, native)
+        }
+
+    suspend fun replaceReviewed(
+        reviewed: ReviewedReplacement,
+        passphrase: CharArray,
+        ownerApprovedReplacement: Boolean,
+        acknowledgedPartialCoverage: Boolean,
+        acknowledgedDeviceSettings: Boolean,
+    ): PersonalCloudResult = account.withWorkSession(reviewed.identity) { session ->
+        require(ownerApprovedReplacement && acknowledgedPartialCoverage && acknowledgedDeviceSettings)
+        val identity = reviewed.identity
+        requireEligible(identity)
+        val head = requireNotNull(api.fetchPersonalSyncHead(session))
+        verifyHead(head)
+        requireKnownHeadContinuity(identity, head)
+        check(head.revision == reviewed.remoteRevision && head.payloadSha256 == reviewed.remoteHash &&
+            source.capture().sha256 == reviewed.localHash) { "Reviewed copies changed" }
+        val installed = com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator(app)
+            .replaceCoveredCloudReviewed(head, reviewed.nativeReview, passphrase,
+                ownerApprovedReplacement, acknowledgedDeviceSettings) { requireEligible(identity) }
+        requireEligible(identity)
+        val localAfter = source.capture()
+        val remoteAfter = api.fetchPersonalSyncHead(session)
+        remoteAfter?.let(::verifyHead)
+        requireEligible(identity)
+        if (remoteAfter == head && localAfter.sha256 == head.payloadSha256) {
+            cursor.record(identity.userId, head.payloadSha256, head.revision)
+            PersonalCloudResult.Restored(localAfter.reminderCount, installed.deliveryAttentionNeeded)
+        } else PersonalCloudResult.Failure(
+            "Reviewed Personal replacement saved. Copies still differ; synchronization not confirmed.", false)
+    }
+
     private fun requireEligible(identity: CloudWorkIdentity) {
         check(PersonalCloudV2ReleaseGate.CERTIFIED) { "Personal v2 sync not certified" }
         account.requireWorkIdentity(identity)
