@@ -117,6 +117,11 @@ class CreatorCloudSyncManager(context: Context) {
                 val local = prepare(session, protectVoice = false)
                 val remote = api.fetchCreatorSyncHead(session)
                 remote?.let(::verifyRemote)
+                if (CreatorExactCasReleaseGate.CERTIFIED) {
+                    val saved = state.load(identity.userId)
+                    CreatorExactContinuityPolicy.requireKnownHead(saved.revision,
+                        saved.lastContentSha256, remote?.revision, remote?.contentSha256)
+                }
                 selected.requireCurrent(identity, local.contentSha256,
                     remote?.revision ?: 0L, remote?.contentSha256,
                     state.workspaceOwnerUserId(), "creator")
@@ -203,12 +208,16 @@ class CreatorCloudSyncManager(context: Context) {
         cloud?.let(::verifyRemote)
         val saved = state.load(session.userId)
 
-        return when (CreatorCloudReconciliationPolicy.decide(
+        val action = if (CreatorExactCasReleaseGate.CERTIFIED) {
+            CreatorExactContinuityPolicy.decide(prepared.contentSha256, cloud?.contentSha256,
+                cloud?.revision, saved.lastContentSha256, saved.revision)
+        } else CreatorCloudReconciliationPolicy.decide(
             localContentSha256 = prepared.contentSha256,
             cloudContentSha256 = cloud?.contentSha256,
             lastSyncedContentSha256 = saved.lastContentSha256,
             localIsFresh = isFreshLocal(prepared.preview),
-        )) {
+        )
+        return when (action) {
             CreatorCloudReconciliationAction.UPLOAD_LOCAL ->
                 pushReviewedLocal(session, identity, prepared, cloud)
             CreatorCloudReconciliationAction.RESTORE_CLOUD ->
