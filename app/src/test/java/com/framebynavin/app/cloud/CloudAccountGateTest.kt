@@ -103,6 +103,50 @@ class CloudAccountGateTest {
         gate.requireCurrent(5, 5)
     }
 
+    @Test fun queuedIdentityCannotAdoptDifferentAccountOrSameAccountNewLogin() {
+        val queued = CloudWorkIdentity("owner-a", 8L)
+        queued.requireMatches(CloudWorkIdentity("owner-a", 8L))
+        assertThrows(CloudAccountChanged::class.java) {
+            queued.requireMatches(CloudWorkIdentity("owner-b", 8L))
+        }
+        assertThrows(CloudAccountChanged::class.java) {
+            queued.requireMatches(CloudWorkIdentity("owner-a", 9L))
+        }
+        assertThrows(CloudAccountChanged::class.java) { queued.requireMatches(null) }
+    }
+
+    @Test fun transitionPendingCoversQueuedAndRunningTransition() = runBlocking {
+        withTimeout(5_000) {
+            val gate = CloudAccountGate()
+            val generation = AtomicLong(0L)
+            val occupied = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val invalidated = CompletableDeferred<Unit>()
+            val first = async(Dispatchers.Default) {
+                gate.current({ generation.get() }) {
+                    occupied.complete(Unit)
+                    release.await()
+                }
+            }
+            occupied.await()
+            val transition = async(Dispatchers.Default) {
+                gate.transition({
+                    val next = generation.incrementAndGet()
+                    invalidated.complete(Unit)
+                    next
+                }, { generation.get() }) {
+                    assertTrue(gate.transitionPending())
+                }
+            }
+            invalidated.await()
+            assertTrue(gate.transitionPending())
+            release.complete(Unit)
+            first.await()
+            transition.await()
+            assertFalse(gate.transitionPending())
+        }
+    }
+
     @Test fun currentOperationReturnsItsCapturedGeneration() = runBlocking {
         val gate = CloudAccountGate()
         val generation = AtomicLong(7L)
