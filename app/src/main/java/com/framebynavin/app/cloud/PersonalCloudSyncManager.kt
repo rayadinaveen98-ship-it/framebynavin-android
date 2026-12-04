@@ -53,12 +53,18 @@ internal class PersonalCloudCursor(context: Context) {
     }
     fun lastHash(userId: String): String? = prefs.getString(key(userId), null)
     fun ownerUserId(): String? = prefs.getString("personal_workspace_owner", null)
-    fun record(userId: String, hash: String) {
+    fun lastRevision(userId: String): Long? =
+        prefs.getLong(key(userId) + "_revision", 0L).takeIf { it > 0L }
+
+    fun record(userId: String, hash: String, revision: Long? = null) {
         require(hash.matches(Regex("[a-f0-9]{64}"))) { "Invalid sync hash" }
-        check(prefs.edit()
+        require(revision == null || revision > 0L)
+        val edit = prefs.edit()
             .putString(key(userId), hash)
             .putString("personal_workspace_owner", userId)
-            .commit()) {
+        if (revision == null) edit.remove(key(userId) + "_revision")
+        else edit.putLong(key(userId) + "_revision", revision)
+        check(edit.commit()) {
             "Could not record confirmed Personal cloud synchronization"
         }
     }
@@ -93,6 +99,10 @@ internal class PersonalCloudSyncManager(context: Context) {
         expectedIdentity: CloudWorkIdentity? = null,
     ): PersonalCloudResult = safely {
         val identity = expectedIdentity ?: account.workIdentity() ?: throw CloudAccountChanged()
+        if (expectedUserId != null && expectedUserId != identity.userId) throw CloudAccountChanged()
+        if (PersonalCloudV2ReleaseGate.CERTIFIED) {
+            return@safely PersonalCloudV2SyncManager(app).syncNow(identity)
+        }
         requireChallengeCoverage()
         account.withWorkSession(identity) { session ->
             if (expectedUserId != null && expectedUserId != session.userId) {
