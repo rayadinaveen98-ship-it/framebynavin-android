@@ -97,7 +97,7 @@ internal class Phase1V2RestoreWriteAheadJournal(private val root: File) {
             staged.preparedId == last.preparedId &&
             staged.escrowId == last.escrowId &&
             staged.originalDigest == last.originalDigest &&
-            staged.targetDigest == last.targetDigest &&
+            staged.targetDigest == last.targetDigest && staged.mode == last.mode &&
             staged.createdAtMillis == last.createdAtMillis &&
             staged.updatedAtMillis >= last.updatedAtMillis &&
             staged.step.ordinal == last.step.ordinal + 1) {
