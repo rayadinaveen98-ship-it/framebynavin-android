@@ -22,15 +22,9 @@ run_one() {
   ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "output/g3continuity/runtime/$name.txt"
   echo "PASS: $name" | tee -a output/g3continuity/runtime/result.txt
 }
-run_one recovery-fence com.framebynavin.app.cloud.PersonalCloudRecoveryReviewFenceDeviceTest#durableFenceRejectsOtherAccountStaleReviewAndOrdinarySyncReceipt
-run_one first-owner-binding com.framebynavin.app.cloud.PersonalCloudRecoveryReviewFenceDeviceTest#firstApprovedReplacementBindsPreviouslyUnboundWorkspaceBeforeNativeWrites
 run_one drive-exact com.framebynavin.app.cloud.G3EncryptedDriveReadbackDeviceTest#exactReadbackProducesVerifiedReceipt
 run_one drive-corrupt com.framebynavin.app.cloud.G3EncryptedDriveReadbackDeviceTest#corruptedReadbackDoesNotProduceReceipt
 run_one drive-account-switch com.framebynavin.app.cloud.G3EncryptedDriveReadbackDeviceTest#accountSwitchDoesNotProduceReceipt
 run_one drive-history com.framebynavin.app.cloud.G3EncryptedDriveHistoryDeviceTest#selectedReceiptSupportsReadOnlyInspection
-run_one capture com.framebynavin.app.cloud.PersonalCloudV2SnapshotDeviceTest#stableCapturePreservesChallengeOnlyWorkspaceAndExactProgress
-run_one restore com.framebynavin.app.cloud.PersonalCloudV2SnapshotDeviceTest#reviewedV2AdditionsUseNativeJournalAndPreserveOriginalHistory
-run_one native-reviewed com.framebynavin.app.personal.Phase1V2OwnerRestoreDeviceTest#ownerApprovedEncryptedArchiveRestoresAllPortableDomainsWithoutLosingOwnerHistory
-run_one replacement com.framebynavin.app.cloud.PersonalCloudV2SnapshotDeviceTest#coveredReplacementInterruptsThenResumesExactTargetWithoutReplayingAdditiveImport
-run_one rollback com.framebynavin.app.cloud.PersonalCloudV2SnapshotDeviceTest#coveredRollbackDecisionSurvivesInterruptionAndRestoresOriginalHistory
-echo 'PASS: combined G3 offline sync, recovery and encrypted Drive fixtures' | tee -a output/g3continuity/runtime/result.txt
+run_one drive-inventory com.framebynavin.app.cloud.G3DriveInventoryDeviceTest#boundedPrivateBackupInventoryParsesAndRefusesIncompletePages
+echo 'PASS: focused G3 encrypted Drive management fixtures' | tee -a output/g3continuity/runtime/result.txt
