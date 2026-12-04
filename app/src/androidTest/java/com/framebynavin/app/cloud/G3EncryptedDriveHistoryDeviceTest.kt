@@ -56,8 +56,19 @@ class G3EncryptedDriveHistoryDeviceTest {
             state.recordVerified(identity, created)
             val receipt = state.read(identity).receipts.single()
 
-            val inspection = transfer.inspectVerifiedCopy(identity, receipt, passphrase, transport)
+            val coordinator = V386DriveRestoreReviewCoordinator(app)
+            assertNotNull(runCatching { coordinator.review(identity, receipt, passphrase, false, transport) }.exceptionOrNull())
+            assertEquals(1, reads)
+            val selected = coordinator.review(identity, receipt, passphrase, true, transport)
+            assertEquals(receipt, selected.receipt)
+            assertEquals(identity, selected.identity)
+            assertEquals(true, selected.localBaseline.valid)
+            val inspection = selected.inspection
             assertFalse(inspection.canCommitUnifiedRestore)
+            assertNotNull(runCatching { coordinator.recheck(selected, passphrase, false, transport) }.exceptionOrNull())
+            val stale = selected.copy(localBaseline = selected.localBaseline.copy(creatorSha256 = "0".repeat(64)))
+            assertNotNull(runCatching { coordinator.recheck(stale, passphrase, true, transport) }.exceptionOrNull())
+            assertEquals(2, reads)
             assertEquals(created.preview.creatorBytes, inspection.backup.creatorBytes)
             assertEquals(created.preview.personalBytes, inspection.backup.personalBytes)
 
@@ -117,6 +128,7 @@ class G3EncryptedDriveHistoryDeviceTest {
             }.exceptionOrNull())
             assertNotNull(runCatching { deleter.delete(remainingSelection, true, deleteTransport) }.exceptionOrNull())
             assertEquals(2, deleteCalls)
+            assertNotNull(runCatching { coordinator.recheck(selected, passphrase, true, transport) }.exceptionOrNull())
             assertEquals(3, reads)
             assertEquals(1, writes)
         } finally {
