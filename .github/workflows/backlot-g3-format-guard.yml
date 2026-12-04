@@ -1,0 +1,54 @@
+name: Backlot G3 - disposable Personal format guard
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-g3-format-guard-base-20261204]
+    paths: ['.github/workflows/backlot-g3-format-guard.yml']
+permissions:
+  contents: read
+jobs:
+  postgres-fixture:
+    if: github.event.pull_request.head.ref == 'qa/backlot-g3-format-guard-20261204' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: backlot_format_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable reviewed SQL and app tree
+        run: |
+          set -euo pipefail
+          BASE=9dcd3711cdef9c7421d8f25d822a4ca2540e1a57
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git rev-parse "$BASE:supabase")" = "$(git rev-parse HEAD:supabase)"
+          test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
+      - name: Run only disposable database fixture
+        env:
+          PGPASSWORD: disposable-ci-only
+        run: |
+          set -euo pipefail
+          mkdir -p output/g3
+          psql -X -h 127.0.0.1 -p 5432 -U postgres -d backlot_format_fixture -v ON_ERROR_STOP=1 -f supabase/cloud-coverage-review/personal_sync_format_guard_test.sql 2>&1 | tee output/g3/format-guard.log
+          grep -Fq 'PASS: disposable PostgreSQL format guard fixture' output/g3/format-guard.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-personal-format-guard-evidence
+          path: output/g3/
+          if-no-files-found: warn
