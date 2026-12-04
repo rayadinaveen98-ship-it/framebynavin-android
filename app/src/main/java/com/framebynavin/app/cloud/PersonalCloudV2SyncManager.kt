@@ -199,9 +199,11 @@ internal class PersonalCloudV2SyncManager(context: Context) {
                 "Cloud revision changed since last confirmed sync. Review before publishing.", false)
         }
         val expectedNext = Math.addExact(remote?.revision ?: 0L, 1L)
-        val status = api.pushPersonalSyncSnapshot(session, remote?.revision,
+        val status = api.pushPersonalSyncSnapshotExact(session, remote?.revision, remote?.payloadSha256,
             selected.payload, selected.sha256)
         requireEligible(identity)
+        if (status == "retention_review_required") return PersonalCloudResult.Failure(
+            "Previous cloud copies are retained. Storage retention needs review before another overwrite.", false)
         if (status != "accepted") return PersonalCloudResult.Failure(
             "Personal cloud write not confirmed. Sync again to review current copies.", false)
         // No green receipt based solely on an accepted RPC string.
