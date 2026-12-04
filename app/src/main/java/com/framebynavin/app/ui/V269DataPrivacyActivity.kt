@@ -75,6 +75,8 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
     var recoveryBlocked by remember { mutableStateOf(V382RecoveryEvidenceGuard.blocksNewOperations(context)) }
     var signingOut by remember { mutableStateOf(false) }
     var restoreBusy by remember { mutableStateOf(false) }
+    var coveredRecovery by remember { mutableStateOf(com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(context)) }
+    androidx.activity.compose.BackHandler(enabled = restoreBusy) { /* preserve active recovery */ }
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -93,6 +95,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 session = refreshed
                 cloudStatus = cloud.status()
                 recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
+                coveredRecovery = com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -183,7 +186,18 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
             }
 
             V269PrivacyCard("Restore your data") {
-                if (context.packageName == "com.framebynavin.app.lab") {
+                if (coveredRecovery) {
+                    com.framebynavin.app.cloud.CoveredCloudReplacementAction(
+                        enabled = !signingOut && !restoreBusy,
+                        recoveryOnly = true,
+                        onBusyChanged = { restoreBusy = it },
+                        onStateChanged = {
+                            recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
+                            coveredRecovery = com.framebynavin.app.cloud.CoveredCloudRecoveryRoute.pending(context)
+                            if (!recoveryBlocked) message = "Local recovery completed. Check reminder delivery and sync again before assuming the cloud is current."
+                        },
+                    )
+                } else if (context.packageName == "com.framebynavin.app.lab") {
                     V395OwnerRestoreAction(
                         enabled = !signingOut,
                         onStateChanged = {
