@@ -1,0 +1,73 @@
+name: Backlot G3 deletion worker lease review
+on:
+  push:
+    branches: [dot/backlot-g3-worker-lease-20261204]
+    paths: ['.github/workflows/backlot-g3-worker-lease-review.yml']
+permissions:
+  contents: read
+jobs:
+  disposable-lease-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-g3-lease-only
+          POSTGRES_DB: backlot_g3_deletion_ephemeral
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d backlot_g3_deletion_ephemeral"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: disposable-g3-lease-only
+      PGDATABASE: backlot_g3_deletion_ephemeral
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify review-only source and local database
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=c6075a6ea8ecf70c7beb513098db233ac2fe69e7
+          SRC=4c3a6372456f6a0dc9ec9ac2a0a14bcd107647a5
+          git merge-base --is-ancestor "$SRC" HEAD
+          test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
+          test "$(git rev-parse "$SRC:supabase")" = "$(git rev-parse HEAD:supabase)"
+          if git diff --name-only "$BASE" HEAD | grep -E '^supabase/(migrations|functions)/'; then exit 1; fi
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          test "$(psql -X -tA -c 'select current_database()')" = backlot_g3_deletion_ephemeral
+      - name: Run V390 lease fixture and roll back synthetic records
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          dir=supabase/account-deletion
+          {
+            printf '%s\n' 'begin;' 'set local plpgsql.check_asserts = on;' 'create role anon nologin;' 'create role authenticated nologin;'
+            for draft in "$dir/deletion_queue_storage_draft_v390.sql" "$dir/deletion_worker_lease_review_v390.sql"; do
+              test "$(grep -c '^begin;$' "$draft")" -eq 1
+              test "$(grep -c '^rollback;' "$draft")" -eq 1
+              sed -e '/^begin;$/d' -e '/^rollback;/d' "$draft"
+            done
+            cat "$dir/deletion_worker_lease_fixture_v390.sql"
+            printf '%s\n' 'rollback;'
+          } > evidence/fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f evidence/fixture.sql 2>&1 | tee evidence/fixture.log
+          grep -Fq 'PASS: lease acquisition, expiry, exact checkpoint, retry budget and independent owner' evidence/fixture.log
+          grep -Fxq ROLLBACK evidence/fixture.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-disposable-deletion-lease-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
