@@ -165,6 +165,25 @@ class CloudApiClient {
         return response.getString("status")
     }
 
+    internal suspend fun pushPersonalSyncSnapshotExact(
+        session: CloudSession, expectedRevision: Long?, expectedSha256: String?,
+        payload: String, sha: String,
+    ): String {
+        require((expectedRevision == null) == (expectedSha256 == null))
+        require(expectedRevision == null || expectedRevision > 0L)
+        require(expectedSha256 == null || expectedSha256.matches(SHA256))
+        require(payload.length <= 6_000_000 && sha.matches(SHA256))
+        val body = JSONObject()
+            .put("p_expected_revision", expectedRevision ?: JSONObject.NULL)
+            .put("p_expected_sha256", expectedSha256 ?: JSONObject.NULL)
+            .put("p_payload", payload)
+            .put("p_payload_sha256", sha)
+        return JSONObject(request(
+            "POST", "/rest/v1/rpc/push_personal_sync_snapshot_exact",
+            token = session.accessToken, body = body.toString(),
+        )).getString("status")
+    }
+
     suspend fun deleteCreatorSyncData(session: CloudSession) {
         request("POST", "/rest/v1/rpc/delete_creator_sync_data", token = session.accessToken, body = "{}")
     }
