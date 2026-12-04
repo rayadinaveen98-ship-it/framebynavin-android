@@ -34,7 +34,8 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         val localHash: String,
         val remoteRevision: Long,
         val remoteHash: String,
-        val nativeReview: PersonalCloudV2ReplacementPolicy.Review,
+        val nativeReview: PersonalCloudV2ReplacementPolicy.Review?,
+        val details: PersonalCloudConflictDetails.Review,
     )
 
     /** Read-only until a distinct owner-approved replacement action. */
@@ -46,10 +47,15 @@ internal class PersonalCloudV2SyncManager(context: Context) {
             verifyHead(head)
             requireKnownHeadContinuity(identity, head)
             val baseline = com.framebynavin.app.personal.V301LocalRecoveryReader(app).readV2()
-            val native = PersonalCloudV2ReplacementPolicy.propose(baseline, head)
+            val native = try {
+                PersonalCloudV2ReplacementPolicy.propose(baseline, head)
+            } catch (_: IllegalArgumentException) {
+                null // Missing dependencies/legacy coverage prohibit phone replacement only.
+            }
+            val details = PersonalCloudConflictDetails.compare(local.payload, head.payload)
             requireEligible(identity)
             check(source.capture() == local && api.fetchPersonalSyncHead(session) == head)
-            ReviewedReplacement(identity, local.sha256, head.revision, head.payloadSha256, native)
+            ReviewedReplacement(identity, local.sha256, head.revision, head.payloadSha256, native, details)
         }
 
     suspend fun replaceReviewed(
@@ -68,7 +74,7 @@ internal class PersonalCloudV2SyncManager(context: Context) {
         check(head.revision == reviewed.remoteRevision && head.payloadSha256 == reviewed.remoteHash &&
             source.capture().sha256 == reviewed.localHash) { "Reviewed copies changed" }
         val installed = com.framebynavin.app.personal.Phase1V2OwnerRestoreCoordinator(app)
-            .replaceCoveredCloudReviewed(head, reviewed.nativeReview, passphrase,
+            .replaceCoveredCloudReviewed(head, requireNotNull(reviewed.nativeReview), passphrase,
                 ownerApprovedReplacement, acknowledgedDeviceSettings) { requireEligible(identity) }
         requireEligible(identity)
         val localAfter = source.capture()
@@ -80,6 +86,33 @@ internal class PersonalCloudV2SyncManager(context: Context) {
             PersonalCloudResult.Restored(localAfter.reminderCount, installed.deliveryAttentionNeeded)
         } else PersonalCloudResult.Failure(
             "Reviewed Personal replacement saved. Copies still differ; synchronization not confirmed.", false)
+    }
+
+    /** Explicit keep-phone authorizes overwriting ONLY the reviewed cloud head.
+     * No local restore is implied. Old remote history retention is a separate
+     * server release gate; this entrypoint remains disabled with v2. */
+    suspend fun keepPhoneReviewed(
+        reviewed: ReviewedReplacement,
+        ownerApprovedCloudOverwrite: Boolean,
+        acknowledgedPartialCoverage: Boolean,
+    ): PersonalCloudResult = account.withWorkSession(reviewed.identity) { session ->
+        require(ownerApprovedCloudOverwrite && acknowledgedPartialCoverage)
+        val identity = reviewed.identity
+        requireEligible(identity)
+        val head = requireNotNull(api.fetchPersonalSyncHead(session))
+        verifyHead(head)
+        requireKnownHeadContinuity(identity, head)
+        val local = source.capture()
+        check(head.revision == reviewed.remoteRevision && head.payloadSha256 == reviewed.remoteHash &&
+            local.sha256 == reviewed.localHash &&
+            PersonalCloudConflictDetails.compare(local.payload, head.payload) == reviewed.details) {
+            "Reviewed copies changed; compare again"
+        }
+        if (local.sha256 == head.payloadSha256) {
+            requireEligible(identity)
+            cursor.record(identity.userId, head.payloadSha256, head.revision)
+            PersonalCloudResult.Synced(local.reminderCount, "Covered copies already match.")
+        } else publish(session, identity, local, head, explicitReviewedOverwrite = true)
     }
 
     private fun requireEligible(identity: CloudWorkIdentity) {
@@ -155,12 +188,13 @@ internal class PersonalCloudV2SyncManager(context: Context) {
     private suspend fun publish(
         session: CloudSession, identity: CloudWorkIdentity,
         selected: PersonalCloudV2Snapshot, remote: PersonalCloudHead?,
+        explicitReviewedOverwrite: Boolean = false,
     ): PersonalCloudResult {
         requireEligible(identity)
         check(source.capture() == selected) { "Phone copy changed before upload" }
         requireEligible(identity)
         val priorRevision = cursor.lastRevision(identity.userId)
-        if (priorRevision != null && remote?.revision != priorRevision) {
+        if (!explicitReviewedOverwrite && priorRevision != null && remote?.revision != priorRevision) {
             return PersonalCloudResult.Failure(
                 "Cloud revision changed since last confirmed sync. Review before publishing.", false)
         }
