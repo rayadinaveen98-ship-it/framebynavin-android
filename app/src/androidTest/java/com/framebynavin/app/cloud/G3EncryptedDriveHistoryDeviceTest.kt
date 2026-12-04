@@ -107,11 +107,16 @@ class G3EncryptedDriveHistoryDeviceTest {
             assertNotNull(runCatching { deleter.delete(selection, true, deleteTransport) }.exceptionOrNull())
             assertEquals(2, deleteCalls)
 
+            val remainingReceipt = state.read(identity).receipts.single()
+            val remainingSelection = V386SelectedDriveDeleteReview(identity, remainingReceipt,
+                V383DriveInventoryEntry(remainingReceipt.fileId, 1L, remainingReceipt.encryptedBytes))
             local.invalidateOperations()
             local.saveSession(fixtureSession(other))
             assertNotNull(runCatching {
-                transfer.inspectVerifiedCopy(identity, receipt, passphrase, transport)
+                transfer.inspectVerifiedCopy(identity, remainingReceipt, passphrase, transport)
             }.exceptionOrNull())
+            assertNotNull(runCatching { deleter.delete(remainingSelection, true, deleteTransport) }.exceptionOrNull())
+            assertEquals(2, deleteCalls)
             assertEquals(3, reads)
             assertEquals(1, writes)
         } finally {
