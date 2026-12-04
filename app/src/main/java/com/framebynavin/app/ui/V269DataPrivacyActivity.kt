@@ -74,6 +74,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
     var cloudStatus by remember { mutableStateOf(cloud.status()) }
     var recoveryBlocked by remember { mutableStateOf(V382RecoveryEvidenceGuard.blocksNewOperations(context)) }
     var signingOut by remember { mutableStateOf(false) }
+    var restoreBusy by remember { mutableStateOf(false) }
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -108,7 +109,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) {
+                IconButton(onClick = onClose, enabled = !restoreBusy) {
                     Icon(Icons.Outlined.ArrowBack, "Back to Backlot", tint = ProjectorIvory)
                 }
                 Column(Modifier.weight(1f)) {
@@ -155,14 +156,14 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 Text("This is local account status, not verification of a complete backup.", color = MutedText, fontSize = 12.sp)
                 OutlinedButton(
                     onClick = { context.startActivity(Intent(context, CloudSyncActivity::class.java)) },
-                    enabled = !signingOut,
+                    enabled = !signingOut && !restoreBusy && !recoveryBlocked,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v269-open-cloud"),
                 ) { Text("Open existing backup & sync") }
                 if (session != null) {
                     Spacer(Modifier.height(6.dp))
                     TextButton(
                         onClick = { showSignOutConfirmation = true },
-                        enabled = !signingOut,
+                        enabled = !signingOut && !restoreBusy && !recoveryBlocked,
                         modifier = Modifier.fillMaxWidth().testTag("v269-sign-out"),
                     ) {
                         Icon(Icons.Outlined.Logout, null)
@@ -177,21 +178,25 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                     "Create one encrypted portable copy of supported Creator and Personal data. Keep original external project files and custom reminder media separately. The two domains are captured sequentially.",
                     color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                 )
-                V380UnifiedBackupAction(enabled = !signingOut && !recoveryBlocked)
-                V384DriveBackupPreferences(accountUserId = session?.userId, enabled = !signingOut && !recoveryBlocked)
+                V380UnifiedBackupAction(enabled = !signingOut && !recoveryBlocked && !restoreBusy)
+                V384DriveBackupPreferences(accountUserId = session?.userId, enabled = !signingOut && !recoveryBlocked && !restoreBusy)
             }
 
             V269PrivacyCard("Restore your data") {
                 if (context.packageName == "com.framebynavin.app.lab") {
-                    V395OwnerRestoreAction(enabled = !signingOut) {
-                        recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
-                    }
+                    V395OwnerRestoreAction(
+                        enabled = !signingOut,
+                        onStateChanged = {
+                            recoveryBlocked = V382RecoveryEvidenceGuard.blocksNewOperations(context)
+                        },
+                        onBusyChanged = { restoreBusy = it },
+                    )
                 } else {
                     Text(
                         "Inspect an encrypted backup before recovery. Actual combined restore remains unavailable until integrated safety checks pass.",
                         color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                     )
-                    V381UnifiedRestorePreviewAction(enabled = !signingOut && !recoveryBlocked)
+                    V381UnifiedRestorePreviewAction(enabled = !signingOut && !recoveryBlocked && !restoreBusy)
                 }
             }
 
@@ -202,7 +207,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 )
                 OutlinedButton(
                     onClick = { context.startActivity(Intent(context, RecoveryCopiesActivity::class.java)) },
-                    enabled = !signingOut && !recoveryBlocked,
+                    enabled = !signingOut && !recoveryBlocked && !restoreBusy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v387-manage-local-recovery"),
                 ) { Text("Manage local Creator recovery copies") }
                 V269UnavailableAction("Manage encrypted Drive copies", "Remote listing and deletion are not available yet.", "v269-manage-backups-unavailable")
@@ -216,11 +221,11 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 )
                 OutlinedButton(
                     onClick = { context.startActivity(Intent(context, FreshStartActivity::class.java)) },
-                    enabled = !signingOut && !recoveryBlocked,
+                    enabled = !signingOut && !recoveryBlocked && !restoreBusy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("v269-open-device-reset"),
                 ) { Text("Review device-only reset") }
-                V388PersonalDeletionAction(enabled = !signingOut && !recoveryBlocked)
-                V391CreatorDeletionAction(enabled = !signingOut && !recoveryBlocked)
+                V388PersonalDeletionAction(enabled = !signingOut && !recoveryBlocked && !restoreBusy)
+                V391CreatorDeletionAction(enabled = !signingOut && !recoveryBlocked && !restoreBusy)
             }
 
             V269PrivacyCard("Delete Backlot account") {
@@ -255,7 +260,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
             },
             confirmButton = {
                 TextButton(
-                    enabled = !signingOut,
+                    enabled = !signingOut && !restoreBusy && !recoveryBlocked,
                     onClick = {
                         if (signingOut) return@TextButton
                         signingOut = true
@@ -275,7 +280,7 @@ internal fun V269DataPrivacyScreen(onClose: () -> Unit) {
                 ) { Text("SIGN OUT", color = RecRed) }
             },
             dismissButton = {
-                TextButton(enabled = !signingOut, onClick = { showSignOutConfirmation = false }) {
+                TextButton(enabled = !signingOut && !restoreBusy && !recoveryBlocked, onClick = { showSignOutConfirmation = false }) {
                     Text("CANCEL", color = MutedText)
                 }
             },
