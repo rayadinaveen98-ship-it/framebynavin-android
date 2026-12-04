@@ -20,6 +20,7 @@ sealed interface CreatorCloudSyncResult {
     ) : CreatorCloudSyncResult
     data class PersonalConflict(
         val localCount: Int, val cloudCount: Int, val cloudRevision: Long,
+        val review: CloudConflictReview? = null,
     ) : CreatorCloudSyncResult
     data class Skipped(val message: String) : CreatorCloudSyncResult
     data class Failure(val message: String, val retryable: Boolean) : CreatorCloudSyncResult
@@ -135,8 +136,10 @@ class CreatorCloudSyncManager(context: Context) {
     }
 
     /** Resolve only a Personal conflict; never overwrite Creator work as a side effect. */
-    suspend fun resolvePersonalConflict(useCloud: Boolean): CreatorCloudSyncResult =
-        withPersonalResult(if (useCloud) personal.useCloudCopy() else personal.keepThisPhone(),
+    suspend fun resolvePersonalConflict(
+        useCloud: Boolean, review: CloudConflictReview? = null,
+    ): CreatorCloudSyncResult =
+        withPersonalResult(if (useCloud) personal.useCloudCopy(review) else personal.keepThisPhone(review),
             "Creator work was not changed.")
 
     private suspend fun withPersonal(
@@ -172,7 +175,7 @@ class CreatorCloudSyncManager(context: Context) {
                 "$prefix ${personalResult.count} Personal Reminders restored." +
                     if (personalResult.needsAttention) " Check alarm permissions and next alert." else "")
             is PersonalCloudResult.Conflict -> CreatorCloudSyncResult.PersonalConflict(
-                personalResult.localCount, personalResult.cloudCount, personalResult.revision)
+                personalResult.localCount, personalResult.cloudCount, personalResult.revision, personalResult.review)
             is PersonalCloudResult.Failure -> CreatorCloudSyncResult.Failure(
                 "$prefix ${personalResult.message}", personalResult.retryable)
         }
