@@ -8,6 +8,25 @@ import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Enforce the existing archive limit DURING serialization, not after an
+ * oversized photo archive has already been accumulated in memory. */
+internal class PersonalCloudBoundedArchiveBuffer(
+    private val limit: Int = PersonalArchiveCloudV2Rules.MAX_BYTES,
+) : ByteArrayOutputStream() {
+    init { require(limit in 1..PersonalArchiveCloudV2Rules.MAX_BYTES) }
+
+    @Synchronized override fun write(b: Int) {
+        require(size() < limit) { "Encrypted Personal archive exceeds the supported cloud file limit" }
+        super.write(b)
+    }
+
+    @Synchronized override fun write(b: ByteArray, off: Int, len: Int) {
+        require(off >= 0 && len >= 0 && off <= b.size - len)
+        require(len <= limit - size()) { "Encrypted Personal archive exceeds the supported cloud file limit" }
+        super.write(b, off, len)
+    }
+}
+
 /** Private, authenticated immutable ZIP storage. Existing JSON Sync is unchanged. */
 internal data class PersonalArchiveCloudV2Head(
     val revision: Long,
