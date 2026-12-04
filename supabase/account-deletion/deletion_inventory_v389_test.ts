@@ -82,3 +82,19 @@ Deno.test("absence of Auth alone does not mean completed", async () => {
   await rejects(() => finalizeVerifiedDeletion(owner, a));
   assert(!a.calls.includes("complete"));
 });
+
+Deno.test("retained Personal history and archive head are independently required before Auth", async () => {
+  for (const table of ["backlot_sync_private.personal_prior_heads", "personal_archive_v2_heads"] as const) {
+    const a = new FakeAdapter();
+    await removeReviewedAccountRows(owner, a);
+    a.rows[table] = 1;
+    await rejects(() => removeAuthAfterVerifiedData(owner, a));
+    assert(a.hasAuth && !a.calls.includes("auth"));
+  }
+});
+Deno.test("missing retained history inventory is not evidence of zero", async () => {
+  const a = new FakeAdapter();
+  delete (a.rows as Partial<Record<AccountTable, number>>)["backlot_sync_private.personal_prior_heads"];
+  await rejects(() => removeReviewedAccountRows(owner, a));
+  assert(a.calls.length === 0);
+});
