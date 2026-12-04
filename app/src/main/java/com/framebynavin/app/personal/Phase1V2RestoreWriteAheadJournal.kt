@@ -37,6 +37,9 @@ internal class Phase1V2RestoreWriteAheadJournal(private val root: File) {
             "V2 journal cannot reuse v1 recovery directory"
         }
         val checked = Phase1V2RestoreJournalCodec.validate(initial)
+        require(checked.mode != Phase1V2RestoreMode.COVERED_CLOUD_ROLLBACK) {
+            "Rollback requires authenticated existing replacement evidence"
+        }
         require(checked.step == Phase1V2RestoreStep.PREPARED) {
             "V2 recovery must start at PREPARED"
         }
