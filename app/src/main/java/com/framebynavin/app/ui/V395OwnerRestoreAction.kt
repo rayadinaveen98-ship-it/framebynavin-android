@@ -75,7 +75,7 @@ private fun RestoreAction.requiresConsent(): Boolean =
  * until the exact integrated source passes acceptance.
  */
 @Composable
-internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit) {
+internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit, onBusyChanged: (Boolean) -> Unit = {}) {
     val app = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val flow = remember(app) { V392OwnerRestoreFlow(app) }
@@ -97,6 +97,7 @@ internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit
         action = next
     }
     LaunchedEffect(refresh) {
+        state = null
         state = try {
             readRestoreState(app)
         } catch (cancelled: CancellationException) {
@@ -113,7 +114,7 @@ internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit
         else message = "No backup selected."
     }
     val current = state
-    val available = enabled && !busy && !picking && action == null
+    val available = enabled && !busy && !picking && action == null && current != null
     val cp = current?.checkpoint
     val proof = current?.proof
     val release = current?.release
@@ -135,7 +136,7 @@ internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit
                 Text("Recovery evidence needs review. Do not clear app storage or uninstall. No automatic repair is available.",
                     color = MutedGold, fontSize = 12.sp)
             release != null && release.step.ordinal >= V379ReleaseStep.H4_ARCHIVED.ordinal -> {
-                Text(if (terminal) "Restoration verified and reminder reconciliation recorded."
+                Text(if (terminal) "Recovery verified and reminder reconciliation recorded."
                     else "Data verified. Reminder reconciliation is pending.",
                     color = ProjectorIvory, fontSize = 12.sp)
             }
@@ -211,7 +212,7 @@ internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit
                 ask(RestoreAction.DISCARD)
             }
         }
-        TextButton(onClick = { review = null; refresh++ }, enabled = available,
+        TextButton(onClick = { review = null; state = null; refresh++ }, enabled = available,
             modifier = Modifier.testTag("v395-refresh")) { Text("Refresh recovery status") }
     }
 
@@ -272,7 +273,7 @@ internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit
                             approvals[0], approvals[1], approvals[2], approvals[3])
                         val selected = uri
                         val reviewed = review
-                        password = ""; uri = null; action = null; busy = true; message = null
+                        password = ""; uri = null; action = null; busy = true; onBusyChanged(true); message = null
                         scope.launch {
                             try {
                                 message = when (requested) {
@@ -321,12 +322,14 @@ internal fun V395OwnerRestoreAction(enabled: Boolean, onStateChanged: () -> Unit
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
-                                message = if (failure.message.orEmpty().contains("Unknown, altered or partial Voice Idea copy"))
+                                review = null
+                                message = if (requested == RestoreAction.RESERVE &&
+                                    failure.message.orEmpty().contains("Unknown, altered or partial Voice Idea copy"))
                                     "Older or unverified recordings prevented restoration before live writes. Your data is preserved. Review or discard the unwritten staged copies."
                                 else "The requested step could not finish. Check the passphrase, backup integrity, storage and recovery status. Do not uninstall or clear app storage."
                             } finally {
                                 secret.fill('\u0000')
-                                busy = false; refresh++
+                                state = null; refresh++; busy = false; onBusyChanged(false)
                             }
                         }
                     }) { Text("Confirm") }
