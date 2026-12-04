@@ -438,6 +438,32 @@ internal class V377UnifiedFinalVerification(context: Context) {
         }
     }
 
+    /** Pre-reservation check only. Both encrypted inputs were independently
+     * authenticated by precommit; never accept older orphan bytes merely
+     * because a prior transaction exists. No media mutation or authority.
+     */
+    internal fun currentPairVoiceBytes(
+        cp: V344UnifiedRestoreCheckpoint,
+        pair: V345UnifiedAuthenticatedPairProof,
+        passphrase: CharArray,
+    ): Set<V366VoiceBytes> {
+        check(cp.step == V344UnifiedRestoreStep.PREPARED_NO_WRITES &&
+            V345UnifiedAuthenticatedPairPolicy.matchesCheckpoint(pair, cp))
+        return authenticatedVoiceArchiveHashes(
+            "backlot-unified-owner-recovery-escrow-v1",
+            "original-owner-encrypted-unified.zip", passphrase,
+            cp.escrowSha256, pair.originalCreatorSha256,
+        ).values.toSet() + authenticatedVoiceArchiveHashes(
+            "backlot-unified-owner-restore-preparation-v1",
+            "incoming-unified-encrypted.zip", passphrase,
+            cp.sourceSha256, pair.targetCreatorSha256,
+        ).values.toSet()
+    }
+
+    internal fun requireVoiceCoverageBeforeReservation(expectedMedia: Set<V366VoiceBytes>) {
+        auditRetainedVoiceFiles(expectedMedia)
+    }
+
     private fun authenticatedVoiceArchiveHashes(
         folder: String,
         filename: String,
