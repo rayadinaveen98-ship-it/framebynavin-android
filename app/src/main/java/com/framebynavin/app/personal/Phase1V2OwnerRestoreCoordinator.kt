@@ -293,6 +293,194 @@ internal class Phase1V2OwnerRestoreCoordinator(
                 }
     }
 
+    /** Covered-cloud replacement uses authenticated full original and target
+     * archives. No uncovered store or photo is rewritten. This is a separate
+     * execution path from additive/combined recovery. */
+    suspend fun replaceCoveredCloudReviewed(
+        head: com.framebynavin.app.cloud.PersonalCloudHead,
+        reviewed: com.framebynavin.app.cloud.PersonalCloudV2ReplacementPolicy.Review,
+        passphrase: CharArray,
+        ownerApprovedReplacement: Boolean,
+        acknowledgedDeviceSettings: Boolean,
+        requireCurrentCloudAuthority: () -> Unit,
+    ): Finished = withContext(Dispatchers.IO) {
+        require(ownerApprovedReplacement && acknowledgedDeviceSettings && passphrase.size in 12..1024)
+        requireCurrentCloudAuthority()
+        val result = StabilizationPersonalMutationGate.withOwnerMutation(app) {
+            check(!com.framebynavin.app.data.V382RecoveryEvidenceGuard.blocksNewOperations(app))
+            val baseline = reader.readV2()
+            val fresh = com.framebynavin.app.cloud.PersonalCloudV2ReplacementPolicy.propose(baseline, head)
+            check(fresh == reviewed) { "Reviewed cloud replacement changed" }
+            check(fresh.originalDigest != fresh.targetDigest) { "No replacement needed" }
+            val txn = UUID.randomUUID().toString()
+            val dir = ensureNewTransactionDirectory(txn)
+            try {
+                val originalFile = File(dir, "original-escrow-encrypted.zip")
+                val targetFile = File(dir, "incoming-encrypted.zip")
+                val target = baseline.copy(components = fresh.components)
+                writeExactOwnerEscrow(baseline, originalFile, passphrase)
+                writeExactOwnerEscrow(target, targetFile, passphrase)
+                // Persist the transaction folder entry before the active marker.
+                FileChannel.open(transactions.toPath(), StandardOpenOption.READ).use { it.force(true) }
+                val stamp = System.currentTimeMillis().coerceAtLeast(1L)
+                val checkpoint = Phase1V2RestoreCheckpoint(
+                    txn, UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                    fresh.originalDigest, fresh.targetDigest, Phase1V2RestoreStep.PREPARED,
+                    stamp, stamp, Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT)
+                V300EncryptedPersonalArchive.stageAndVerify(originalFile.inputStream(), passphrase, app.cacheDir).use { original ->
+                    V300EncryptedPersonalArchive.stageAndVerify(targetFile.inputStream(), passphrase, app.cacheDir).use { intended ->
+                        val oldPhotos = original.photos.map { it.photo }
+                        val newPhotos = intended.photos.map { it.photo }
+                        validateReplacementArchives(checkpoint, original.components, intended.components,
+                            oldPhotos, newPhotos)
+                        check(original.components == baseline.components && intended.components == fresh.components)
+                        check(reader.readV2() == baseline) { "Phone changed before replacement" }
+                        requireCurrentCloudAuthority()
+                        val journal = Phase1V2RestoreWriteAheadJournal(v2Root)
+                        val prepared = journal.prepare(checkpoint, ownerRequested = true)
+                        StabilizationPersonalMutationGate.withPreparedV2OwnerRecovery(legacyRoot, prepared) {
+                            applyCoveredReplacement(journal, original.components, intended.components, oldPhotos)
+                        }
+                    }
+                }
+                Finished(txn, fresh.reminders.added + fresh.completions.added + fresh.challenges.added,
+                    fresh.originalDigest, fresh.targetDigest)
+            } catch (failure: Throwable) {
+                // Even a torn marker is evidence. Do not delete authenticated
+                // original/target copies once a marker or completed journal exists.
+                if (!Files.exists(v2Root.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                    !Files.exists(File(completed, txn).toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    dir.deleteRecursively()
+                }
+                throw failure
+            }
+        }
+        // Data is committed. Alarm cleanup/reconciliation is a separate
+        // acceptance obligation, not permission to repeat replacement.
+        result
+    }
+
+    /** Explicit local restart recovery; no cloud token or newer remote head
+     * can change the already approved durable target. */
+    suspend fun resumeCoveredCloudReplacement(
+        passphrase: CharArray,
+        ownerConfirmedResume: Boolean,
+    ): Finished = withContext(Dispatchers.IO) {
+        require(ownerConfirmedResume && passphrase.size in 12..1024)
+        StabilizationPersonalMutationGate.withPendingV2RecoveryInspection(app) { checkpoint ->
+            check(checkpoint.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT)
+            check(!com.framebynavin.app.data.V344UnifiedRestoreJournal.hasPendingFor(app))
+            val dir = requireKnownTransactionDirectory(checkpoint.transactionId)
+            val originalFile = File(dir, "original-escrow-encrypted.zip")
+            val targetFile = File(dir, "incoming-encrypted.zip")
+            require(listOf(originalFile, targetFile).all {
+                Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS)
+            })
+            V300EncryptedPersonalArchive.stageAndVerify(originalFile.inputStream(), passphrase, app.cacheDir).use { original ->
+                V300EncryptedPersonalArchive.stageAndVerify(targetFile.inputStream(), passphrase, app.cacheDir).use { intended ->
+                    val oldPhotos = original.photos.map { it.photo }
+                    val newPhotos = intended.photos.map { it.photo }
+                    validateReplacementArchives(checkpoint, original.components, intended.components,
+                        oldPhotos, newPhotos)
+                    val live = reader.readForInterruptedV2Recovery()
+                    requireExactReplacementState(checkpoint, original.components, intended.components,
+                        live.components, oldPhotos, live.photos)
+                    val domains = Phase1V2RestoreDomainForensics.inspect(checkpoint,
+                        original.components, intended.components, live.components, oldPhotos, newPhotos, live.photos)
+                    val photoProof = Phase1V2PhotoByteForensics.inspect(checkpoint.step, photos,
+                        oldPhotos, newPhotos, live.photos)
+                    StabilizationPersonalMutationGate.withApprovedV2ForwardRecovery(
+                        legacyRoot, checkpoint,
+                        Phase1V2InterruptedRecoveryEvidence(checkpoint, domains, photoProof),
+                        ownerApproved = true,
+                    ) {
+                        applyCoveredReplacement(Phase1V2RestoreWriteAheadJournal(v2Root),
+                            original.components, intended.components, oldPhotos)
+                    }
+                    Finished(checkpoint.transactionId, 0, checkpoint.originalDigest, checkpoint.targetDigest)
+                }
+            }
+        }
+    }
+
+    private fun validateReplacementArchives(
+        checkpoint: Phase1V2RestoreCheckpoint,
+        original: V300PersonalComponents, target: V300PersonalComponents,
+        originalPhotos: List<V290SpacePhotoEntity>, targetPhotos: List<V290SpacePhotoEntity>,
+    ) {
+        require(checkpoint.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT)
+        require(original.challenges == target.challenges && original.groups == target.groups &&
+            original.spaces == target.spaces && originalPhotos.sortedBy { it.id } == targetPhotos.sortedBy { it.id })
+        require(Phase1V2RestoreFingerprint.calculate(original, originalPhotos) == checkpoint.originalDigest &&
+            Phase1V2RestoreFingerprint.calculate(target, targetPhotos) == checkpoint.targetDigest)
+        val incoming = PersonalCompletionBackupCodec.decode(target.personal)
+        val spaces = V303SpaceReceiptArchiveCodec.decode(target.spaces, incoming)
+        val groups = V298ReminderGroupCodec.decode(target.groups)
+        PersonalLinkedReferencePolicy.requireRetained(incoming.reminders.mapTo(HashSet()) { it.id },
+            groups.flatMapTo(HashSet()) { it.reminderIds }, spaces.links.mapTo(HashSet()) { it.reminderId })
+        val spaceIds = spaces.spaces.mapTo(HashSet()) { it.id }
+        val groupIds = groups.mapTo(HashSet()) { it.id }
+        require(Phase1HabitCodec.decode(requireNotNull(target.singleActivityChallenges)).all {
+            (it.linkedSpaceId == null || it.linkedSpaceId in spaceIds) &&
+                (it.linkedGroupId == null || it.linkedGroupId in groupIds)
+        })
+    }
+
+    private fun requireExactReplacementState(
+        checkpoint: Phase1V2RestoreCheckpoint,
+        original: V300PersonalComponents, target: V300PersonalComponents,
+        live: V300PersonalComponents, originalPhotos: List<V290SpacePhotoEntity>,
+        livePhotos: List<V290SpacePhotoEntity>,
+    ) {
+        require(live.challenges == original.challenges && live.groups == original.groups &&
+            live.spaces == original.spaces && livePhotos.sortedBy { it.id } == originalPhotos.sortedBy { it.id })
+        fun exact(before: Phase1V2RestoreStep, old: String, new: String, observed: String) {
+            require(when {
+                checkpoint.step.ordinal < before.ordinal -> observed == old
+                checkpoint.step == before -> observed == old || observed == new
+                else -> observed == new
+            }) { "Unrecognized interrupted replacement store" }
+        }
+        exact(Phase1V2RestoreStep.BEFORE_PERSONAL, original.personal, target.personal, live.personal)
+        exact(Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY, requireNotNull(original.singleActivityChallenges),
+            requireNotNull(target.singleActivityChallenges), requireNotNull(live.singleActivityChallenges))
+    }
+
+    private suspend fun applyCoveredReplacement(
+        journal: Phase1V2RestoreWriteAheadJournal,
+        original: V300PersonalComponents, target: V300PersonalComponents,
+        unchangedPhotos: List<V290SpacePhotoEntity>,
+    ) {
+        var record = checkNotNull(journal.inspectAfterRestart())
+        require(record.mode == Phase1V2RestoreMode.COVERED_CLOUD_REPLACEMENT)
+        while (record.step != Phase1V2RestoreStep.VERIFYING) {
+            when (record.step) {
+                Phase1V2RestoreStep.BEFORE_PERSONAL -> {
+                    PersonalReminderStore(app).replaceFromReviewedCoveredCloudTarget(target.personal)
+                    afterDomainWriteBeforeCheckpoint?.invoke(record.step)
+                }
+                Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY -> {
+                    Phase1HabitStore(app).replaceFromReviewedCoveredCloudTarget(requireNotNull(target.singleActivityChallenges))
+                    afterDomainWriteBeforeCheckpoint?.invoke(record.step)
+                }
+                else -> Unit // Uncovered domains are verified, not rewritten.
+            }
+            val live = reader.readForInterruptedV2Recovery()
+            requireExactReplacementState(record, original, target, live.components, unchangedPhotos, live.photos)
+            val next = Phase1V2RestoreStep.values()[record.step.ordinal + 1]
+            // Before a WRITTEN marker the actual target must be installed.
+            if (record.step == Phase1V2RestoreStep.BEFORE_PERSONAL) check(live.components.personal == target.personal)
+            if (record.step == Phase1V2RestoreStep.BEFORE_SINGLE_ACTIVITY)
+                check(live.components.singleActivityChallenges == target.singleActivityChallenges)
+            record = journal.checkpoint(record.step, next, System.currentTimeMillis().coerceAtLeast(record.updatedAtMillis))
+        }
+        val final = reader.readForInterruptedV2Recovery()
+        requireExactReplacementState(record, original, target, final.components, unchangedPhotos, final.photos)
+        check(Phase1V2RestoreFingerprint.calculate(final.components, final.photos) == record.targetDigest)
+        Phase1V2PhotoByteForensics.inspect(record.step, photos, unchangedPhotos, unchangedPhotos, final.photos)
+        releaseVerifiedJournal(journal)
+    }
+
     /** Reapplying any BEFORE_* stage is idempotent; after WRITTEN skip it. */
     private suspend fun applyAndVerify(
         journal: Phase1V2RestoreWriteAheadJournal,
