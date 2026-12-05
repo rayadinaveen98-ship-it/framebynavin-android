@@ -161,11 +161,13 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
     var showNewIdeaEditor by rememberSaveable { mutableStateOf(false) }
     var editTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     var showComposer by rememberSaveable { mutableStateOf(false) }
-    // A one-time visual handoff only after a durable Creator setup commit.
+    // D18: retain the actual final setup composition only after a durable save.
     // Not saveable: interrupted process restarts go directly to the saved app.
     var creatorEntryDestination by remember {
         mutableStateOf<P6CreatorEntryDestination?>(null)
     }
+    var creatorEntryProfile by remember { mutableStateOf<CreatorProfile?>(null) }
+    val reducedEntryMotion = p5ReducedMotion()
     var quickCreateRequested by rememberSaveable { mutableStateOf(false) }
     var composerSession by rememberSaveable { mutableIntStateOf(0) }
     var composerDismissRequest by rememberSaveable { mutableIntStateOf(0) }
@@ -594,6 +596,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
     LaunchedEffect(externalLaunch?.nonce) {
         val launch = externalLaunch ?: return@LaunchedEffect
         // Deep links and widgets must stay instant. A normal launch can resume the tour later.
+        creatorEntryDestination = null
+        creatorEntryProfile = null
         guidedTourStepName = null
         showControl = false
         showReminders = false
@@ -1441,15 +1445,23 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             },
         )
     } else if (P5LivingStudioPolicy.showGate(gate, p5CelebrationActive) ||
-        gate == P6aUnifiedFirstRunGate.FIVE_PAGE_SETUP) {
-        // D17: same visual host for selection and the original five-page setup.
-        // Durable account/companion/recovery routing remains above this surface.
+        gate == P6aUnifiedFirstRunGate.FIVE_PAGE_SETUP ||
+        (creatorEntryDestination != null && externalLaunch == null)) {
+        // Keep the same host mounted during the successful-save exit. Home is
+        // already composed below it; no new destination or title card exists.
+        P6CreatorEntryTransition(
+            finishing = creatorEntryDestination != null,
+            onFinished = {
+                creatorEntryDestination = null
+                creatorEntryProfile = null
+            },
+        ) {
         P6OpeningActHost(
             showCompanion = P5LivingStudioPolicy.showGate(gate, p5CelebrationActive),
             onCelebrationActive = { p5CelebrationActive = it },
         ) {
         V18CreatorOnboarding(
-            profile = settings.creatorProfile,
+            profile = creatorEntryProfile ?: settings.creatorProfile,
             notificationsReady = permissions.notifications,
             preciseTimingReady = permissions.preciseTiming,
             fullScreenReady = permissions.fullScreen,
@@ -1459,6 +1471,7 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             onFullScreen = ::requestFullScreen,
             onBattery = ::openBatterySettings,
             onFinish = { profile ->
+                val previousProfile = settings.creatorProfile
                 val saved = settingsStore.completeCreatorSetup(profile)
                 settings = settingsStore.snapshot()
                 val completed = saved && settings.onboardingComplete &&
@@ -1472,20 +1485,25 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                         showReminders = false
                         showControl = false
                     }
-                    if (P6CreatorEntryPolicy.eligible(
+                    if (!reducedEntryMotion && P6CreatorEntryPolicy.eligible(
                             saveSucceeded = saved,
                             setupComplete = settings.onboardingComplete,
                             profileComplete = settings.creatorProfile.isComplete,
                             hasExternalLaunch = externalLaunch != null,
-                        )) creatorEntryDestination = P6CreatorEntryDestination.TODAY
+                        )) {
+                        creatorEntryProfile = previousProfile
+                        creatorEntryDestination = P6CreatorEntryDestination.TODAY
+                    }
                 }
                 completed
             },
         )
         }
+        }
     }
 
     if (
+        creatorEntryDestination == null &&
         guidedTourStep != null &&
         settings.accountOnboardingComplete &&
         settings.onboardingComplete &&
@@ -1564,15 +1582,6 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
         )
     }
 
-    // Compose the entry LAST, above the shell and all first-run panels.
-    // Its completion only removes this visual layer; no setup/account flags
-    // are rewritten and no guided onboarding is started here.
-    val entryToFinish = creatorEntryDestination
-    if (entryToFinish != null) {
-        P6CreatorEntryTransition(onFinished = {
-            creatorEntryDestination = null
-        })
-    }
 }
 
 @Composable

@@ -68,7 +68,7 @@ class P10JRealFirstRunNavigationUiTest {
     /**
      * P6 is composed above the Creator shell after a committed setup.
      * The Home card can be readable in unmerged semantics while the short
-     * full-screen "Tap anywhere to continue" entrance still owns touch input.
+     * short retained setup exit still owns touch input.
      * Dismissing it is a REAL supported on-screen action, not a route mock.
      */
     private fun finishCreatorEntryHandoff() {
@@ -130,11 +130,11 @@ class P10JRealFirstRunNavigationUiTest {
         // No OS permission is requested by the test; permission setup is optional.
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 
+        // The actual final setup remains mounted during the short exit.
+        // Wait for the transition before asserting absence of onboarding.
+        finishCreatorEntryHandoff()
         awaitHomeReminderHub()
         noOnboardingLoop()
-        // P6 sits above Home after setup; it can absorb the first Hub tap.
-        // Finish its real on-screen handoff before testing the Home card.
-        finishCreatorEntryHandoff()
         openHomeReminderHub()
         // Approved product default: Reminder Hub enters Personal first, even
         // though Backlot's main product identity/navigation is Creator OS.

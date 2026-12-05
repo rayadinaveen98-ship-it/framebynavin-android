@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -181,7 +182,10 @@ internal fun LivingPanel(
 }
 
 @Composable
-internal fun P3BacklotSignatureWelcome(onFinished: () -> Unit) {
+internal fun P3BacklotSignatureWelcome(
+    onReturningHandoff: (() -> Unit)? = null,
+    onFinished: () -> Unit,
+) {
     val context = LocalContext.current.applicationContext
     val reducedMotion = remember(context) {
         runCatching {
@@ -191,13 +195,15 @@ internal fun P3BacklotSignatureWelcome(onFinished: () -> Unit) {
         }.getOrDefault(false)
     }
     var elapsed by remember { mutableLongStateOf(0L) }
+    val latestHandoff by rememberUpdatedState(onReturningHandoff)
+    val latestFinished by rememberUpdatedState(onFinished)
 
     LaunchedEffect(reducedMotion) {
         if (reducedMotion) {
             // Show the complete static brand immediately; accessibility avoids
             // both panel motion and a forced four-second startup delay.
             delay(P3SignatureTimeline.REDUCED_DURATION_MS)
-            onFinished()
+            latestFinished()
         } else {
             // Keep the existing opt-in launch sound. A failing audio source must
             // never prevent the actual app from opening.
@@ -205,6 +211,7 @@ internal fun P3BacklotSignatureWelcome(onFinished: () -> Unit) {
                 runCatching { V199WelcomeSound.prepare(context) }.getOrNull()
             }
             val startedNs = SystemClock.elapsedRealtimeNanos()
+            var handoffSent = false
             try {
                 runCatching { track?.play() }
                 while (elapsed < P3SignatureTimeline.DURATION_MS) {
@@ -212,12 +219,16 @@ internal fun P3BacklotSignatureWelcome(onFinished: () -> Unit) {
                         elapsed = ((SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000L)
                             .coerceAtMost(P3SignatureTimeline.DURATION_MS)
                     }
+                    if (!handoffSent && elapsed >= P6CreatorEntryPolicy.RETURNING_START_MS) {
+                        handoffSent = true
+                        latestHandoff?.invoke()
+                    }
                 }
             } finally {
                 runCatching { track?.stop() }
                 runCatching { track?.release() }
             }
-            onFinished()
+            latestFinished()
         }
     }
 
@@ -226,7 +237,13 @@ internal fun P3BacklotSignatureWelcome(onFinished: () -> Unit) {
     val wordmark = P3SignatureTimeline.wordmark(ms)
     val tagline = P3SignatureTimeline.tagline(ms)
 
-    Box(Modifier.fillMaxSize().background(livingBase), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            alpha = if (!reducedMotion && onReturningHandoff != null)
+                P6CreatorEntryPolicy.returningWelcomeAlpha(ms) else 1f
+        }.background(livingBase),
+        contentAlignment = Alignment.Center,
+    ) {
         LivingAtmosphere(ms)
         Column(
             modifier = Modifier.graphicsLayer {

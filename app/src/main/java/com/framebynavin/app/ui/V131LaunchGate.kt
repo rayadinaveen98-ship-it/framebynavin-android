@@ -7,6 +7,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -58,6 +62,22 @@ fun V131LaunchGate(externalLaunch: CreatorWidgetLaunch?) {
         }
         return
     }
+    // D18: only an already-completed profile can use the returning handoff.
+    // Fresh/incomplete and recovery routes retain their original entrance.
+    val returningReady = remember {
+        runCatching {
+            val settings = CreatorOsSettingsStore(context.applicationContext).snapshot()
+            P6CreatorEntryPolicy.returningEligible(
+                setupComplete = settings.onboardingComplete,
+                profileComplete = settings.creatorProfile.isComplete,
+                hasExternalLaunch = externalLaunch != null,
+            )
+        }.getOrDefault(false)
+    }
+    if (returningReady) {
+        P6ReturningLaunch(externalLaunch)
+        return
+    }
     val shouldShowIdent = remember(externalLaunch?.nonce) {
         V151LaunchPolicy.shouldShowCinematicIdent(externalLaunch = externalLaunch != null)
     }
@@ -81,6 +101,43 @@ fun V131LaunchGate(externalLaunch: CreatorWidgetLaunch?) {
                 P3BacklotSignatureWelcome(
                     onFinished = { welcomeDone = true },
                 )
+            }
+        }
+    }
+}
+
+/** Same native Home composition, mounted beneath the existing signature for
+ * its final 350 ms. Normal Activity resume never remounts this gate.
+ * Configuration recreation after entry does not replay the ident. */
+@Composable
+private fun P6ReturningLaunch(externalLaunch: CreatorWidgetLaunch?) {
+    var done by rememberSaveable { mutableStateOf(false) }
+    var handoff by remember { mutableStateOf(false) }
+    val ready = done || externalLaunch != null
+    LaunchedEffect(externalLaunch?.nonce) {
+        if (externalLaunch != null) done = true
+    }
+    Surface(Modifier.fillMaxSize(), color = BacklotBackground) {
+        Box(Modifier.fillMaxSize()) {
+            if (ready || handoff) {
+                Box(Modifier.fillMaxSize().then(
+                    if (ready) Modifier else Modifier.clearAndSetSemantics {}
+                )) {
+                    FrameByNavinV101BApp(externalLaunch = externalLaunch)
+                }
+            }
+            if (!ready) {
+                P3BacklotSignatureWelcome(
+                    onReturningHandoff = { handoff = true },
+                    onFinished = { done = true },
+                )
+                // Only the already-approved welcome duration owns touch.
+                // No tap is required and no new screen is introduced.
+                if (handoff) Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                })
             }
         }
     }
