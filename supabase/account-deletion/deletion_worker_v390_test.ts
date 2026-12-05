@@ -71,3 +71,27 @@ Deno.test("Personal data reappearance before Auth blocks removal", async () => {
   assert(await f.run() === "retry_wait");
   assert(f.auth && !f.calls.includes("auth"));
 });
+
+Deno.test("a transient media error resumes the same phase and never repeats completed cleanup", async () => {
+  class TransientMedia extends Fixture {
+    attempts = 0;
+    override async removeMedia() {
+      this.attempts++;
+      if (this.attempts === 1) throw Error("Synthetic storage outage");
+      await super.removeMedia();
+    }
+  }
+  const f = new TransientMedia();
+  assert(await f.run() === "progress");
+  assert(await f.run() === "retry_wait");
+  assert(f.phase === "media" && f.auth && f.media.length === 1);
+  assert(f.failures === 1 && f.removedMedia === 0);
+  assert(await f.run() === "progress");
+  assert(await f.run() === "progress");
+  assert(await f.run() === "progress");
+  assert(await f.run() === "progress");
+  assert(await f.run() === "completed");
+  assert(await f.run() === "not_claimed");
+  assert(f.attempts === 2 && Number(f.removedMedia) === 1);
+  assert(f.calls.join(",") === ["fence", "media", ...ACCOUNT_TABLES, "auth", "complete"].join(","));
+});

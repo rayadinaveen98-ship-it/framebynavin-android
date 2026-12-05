@@ -1,0 +1,82 @@
+name: Backlot G3 isolated deletion composition
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-dot-g3-base-20261204]
+    paths: ['.github/workflows/backlot-g3-deletion-composition.yml']
+permissions:
+  contents: read
+jobs:
+  disposable-composition-fixture:
+    if: github.event.pull_request.head.ref == 'dot/backlot-g3-deletion-composition-20261205' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-g3-composition-only
+          POSTGRES_DB: backlot_g3_deletion_composition_ephemeral
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d backlot_g3_deletion_composition_ephemeral"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: disposable-g3-composition-only
+      PGDATABASE: backlot_g3_deletion_composition_ephemeral
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify isolated review-only tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=2fb67eb1b5a082f818d2d09075049534dd64e60c
+          git merge-base --is-ancestor "$base" HEAD
+          for dir in supabase app; do
+            test "$(git rev-parse "$base:$dir")" = "$(git rev-parse "HEAD:$dir")"
+          done
+          while IFS= read -r file; do
+            case "$file" in
+              .github/workflows/backlot-g3-deletion-composition.yml|supabase/account-deletion/deletion_composition_fixture.sql|docs/roadmap/BACKLOT_G3_CLOUD_DATA_SAFETY_20261204.md) ;;
+              *) exit 1 ;;
+            esac
+          done < <(git diff --name-only "$base" HEAD)
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          test "$(psql -X -tA -c 'select current_database()')" = backlot_g3_deletion_composition_ephemeral
+      - name: Compose existing SQL review contracts on a disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          dir=supabase/account-deletion
+          {
+            printf '%s\n' 'begin;' 'set local plpgsql.check_asserts = on;' 'create role anon nologin;' 'create role authenticated nologin;'
+            for name in deletion_queue_storage_draft_v390 deletion_worker_lease_review_v390 deletion_receipt_review_v391 deletion_inventory_review_v390; do
+              draft="$dir/$name.sql"
+              test "$(grep -c '^begin;$' "$draft")" -eq 1
+              test "$(grep -c '^rollback;' "$draft")" -eq 1
+              sed -e '/^begin;$/d' -e '/^rollback;/d' "$draft"
+            done
+            cat "$dir/deletion_composition_fixture.sql"
+            printf '%s\n' 'rollback;'
+          } > evidence/fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f evidence/fixture.sql 2>&1 | tee evidence/fixture.log
+          grep -Fq 'PASS: request, exact lease inventory, recording and bounded retry compose without completion' evidence/fixture.log
+          grep -Fxq ROLLBACK evidence/fixture.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-disposable-deletion-composition-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
