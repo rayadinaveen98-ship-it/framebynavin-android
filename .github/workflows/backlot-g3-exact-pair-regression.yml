@@ -1,0 +1,62 @@
+name: Backlot G3 exact signed Lab offline regression
+on:
+  push:
+    branches: [dot/backlot-g3-exact-pair-regression-20261204]
+    paths: ['.github/workflows/backlot-g3-exact-pair-regression.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-offline-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify frozen APK source trees
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=8a2b65d34d6877ce23d3cd243dd38fb2e820e668
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git rev-parse HEAD:app)" = "$(git rev-parse "$BASE:app")"
+          test "$(git rev-parse HEAD:supabase)" = "$(git rev-parse "$BASE:supabase")"
+          mkdir -p output/g3continuity/runtime
+          printf '%s\n' "$BASE" > output/g3continuity/runtime/android-source-sha.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: G3-drive-restore-review-offline-Lab-APK-pair
+          github-token: ${{ github.token }}
+          run-id: 47435837284
+          path: output/g3continuity/apks/
+      - name: Verify exact app and instrumentation bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output/g3continuity/apks
+          printf '%s\n' \
+            'b3f0133d4187d63d0432ad3a8088794293a760e588b7159628698814b5b24eeb  app.apk' \
+            '7f5897a9e5638cb9fb9e0b0ae7457a70366fb94b039b66873e80a82e841c29ee  test.apk' \
+            | sha256sum --check | tee ../runtime/received-pair-sha.txt
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_dot_g3_exact_pair_regression.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G3-exact-signed-pair-regression-evidence
+          path: output/g3continuity/runtime/
+          if-no-files-found: warn
+          retention-days: 14

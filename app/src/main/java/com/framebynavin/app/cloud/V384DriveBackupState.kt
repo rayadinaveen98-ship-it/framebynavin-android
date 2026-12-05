@@ -73,6 +73,15 @@ internal class V384DriveBackupState(context: Context) {
         check(read(expected) == next) { "Backup receipt readback failed" }
     }
 
+    /** Removes local metadata only after the caller has proven explicit remote deletion. */
+    fun forgetConfirmedDeletion(expected: Identity, receipt: Receipt) = synchronized(lock) {
+        val previous = read(expected)
+        check(receipt in previous.receipts) { "Verified backup selection changed" }
+        val next = previous.copy(receipts = previous.receipts.filterNot { it == receipt })
+        writeState(expected, next)
+        check(read(expected) == next) { "Deleted backup receipt could not be reconciled" }
+    }
+
     private fun requireCurrent(expected: Identity) {
         check(identity() == expected) { "Account changed; backup state unavailable." }
     }

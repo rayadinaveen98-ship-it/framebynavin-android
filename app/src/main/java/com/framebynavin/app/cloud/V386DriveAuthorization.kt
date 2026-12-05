@@ -58,20 +58,27 @@ internal class V386DriveAuthorization(context: Context) {
 
     /** Must be called with a fresh authenticated session inside the shared account gate. */
     suspend fun bind(expected: V384DriveBackupState.Identity, session: CloudSession,
-                     result: AuthorizationResult): V383AccountBoundDriveTransport {
+                     result: AuthorizationResult): V386DriveInventoryTransport {
         check(state.identity() == expected && session.userId == expected.userId)
         if (result.hasResolution()) throw V386DriveConsentRequired()
         val token = requireNotNull(result.accessToken).also { require(it.isNotBlank()) }
         val subject = CloudApiClient().verifiedGoogleSubject(session)
         check(readGoogleSubject(token) == subject) { "Drive account does not match Backlot identity" }
         check(state.identity() == expected)
-        return object : V383AccountBoundDriveTransport {
+        return object : V386DriveInventoryTransport {
             private val api = V383DriveBinaryApi()
             override suspend fun requireCurrentAccount(expectedUserId: String) {
                 check(expectedUserId == expected.userId && state.identity() == expected)
                 check(readGoogleSubject(token) == subject)
                 check(state.identity() == expected)
             }
+            override suspend fun listEncryptedCopies(pageToken: String?): V383DriveInventoryPage {
+                requireCurrentAccount(expected.userId)
+                val page = api.listEncryptedCopies(token, pageToken)
+                requireCurrentAccount(expected.userId)
+                return page
+            }
+
             override suspend fun createEncryptedCopy(name: String, source: File): String {
                 requireCurrentAccount(expected.userId)
                 val id = api.create(token, name, source)
