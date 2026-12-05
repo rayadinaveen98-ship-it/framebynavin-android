@@ -1373,6 +1373,9 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
     // One unified Creator OS. Personal OS is a feature, never a separate mode.
     // Retired focus/quick setup preferences remain on disk for compatibility
     // but are no longer read, written or used to influence screen navigation.
+    // D16: retain the companion surface briefly AFTER a successful durable save.
+    // This is transient presentation state only; process recreation resumes the saved route.
+    var p5CelebrationActive by remember { mutableStateOf(false) }
     val gate = P6aUnifiedFirstRunPolicy.route(
         accountComplete = settings.accountOnboardingComplete,
         setupComplete = settings.onboardingComplete,
@@ -1437,10 +1440,11 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                 settings = settingsStore.snapshot()
             },
         )
-    } else if (gate == P6aUnifiedFirstRunGate.COMPANION) {
+    } else if (P5LivingStudioPolicy.showGate(gate, p5CelebrationActive)) {
         // New creators choose the companion before the restored five-page setup.
+        // A confirmed selection has already been saved; hold only its celebration.
         // Do NOT show this gate to existing users whose setup is complete.
-        V144GuideChoiceGate()
+        P5LivingCompanionGate(onCelebrationActive = { p5CelebrationActive = it })
     } else if (gate == P6aUnifiedFirstRunGate.FIVE_PAGE_SETUP) {
         // The ORIGINAL five-page Creator onboarding is the sole new-user
         // setup for all. It is independent of tab, Personal OS or old focus.

@@ -26,3 +26,6 @@ D14 recorded. Shared account-choice/sign-in surface with persistent mark/lightin
 
 ## Screen 04 source staging — Studio Identity
 D15 approved and staged. Google registration, Creator ID form and existing account review share established entry surface. Compact logo transition, responsive live initials/name/handle preview, native text fields, preserved V23 validation/claim/auth, actual progress and server errors. Existing checking-account state retained. Native compile, auth, keyboard/accessibility and visual QA pending. No build/APK/backend/stable changes. Next review: Companion selection.
+
+## Screen 05 source staging — Living Studio
+D16 approved. Original Spark/Mira assets and Settings picker unchanged. First-run open cinematic portrait stage, automatic welcome/one thinking moment, preview selector and successful-save-only celebration. Removed manual expression controls from onboarding only. Preserved preference storage and recovery priority; transient root hold lets saved confirmation render before existing setup. Pure policy test source added; native compile, timing, interruption, accessibility and real first-run QA pending. Screen 06 not modified. No APK, backend, or stable changes.

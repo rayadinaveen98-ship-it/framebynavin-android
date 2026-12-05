@@ -111,98 +111,62 @@ object V144GuidePrefs {
 
 @Composable
 internal fun V144GuideChoiceGate() {
-    V144GuideChoiceGate(content = {})
+    P5LivingCompanionGate(onCelebrationActive = {})
 }
 
 @Composable
 internal fun V144GuideChoiceGate(content: @Composable () -> Unit) {
+    P5LivingCompanionGate(onCelebrationActive = {}, content = content)
+}
+
+/** Save before celebrating; the root only holds the visual gate, not the persisted route. */
+@Composable
+internal fun P5LivingCompanionGate(
+    onCelebrationActive: (Boolean) -> Unit,
+    content: @Composable () -> Unit = {},
+) {
     val context = LocalContext.current
     V144GuidePrefs.initialize(context)
-    if (V144GuidePrefs.hasSelection) {
+    var saveError by remember { mutableStateOf(false) }
+    var confirmed by remember { mutableStateOf<V144GuideIdentity?>(null) }
+    val reduced = p5ReducedMotion()
+    val activeCallback by androidx.compose.runtime.rememberUpdatedState(onCelebrationActive)
+    androidx.compose.runtime.LaunchedEffect(confirmed) {
+        if (confirmed != null) {
+            kotlinx.coroutines.delay(P5LivingStudioPolicy.celebrationMs(reduced))
+            confirmed = null
+            activeCallback(false)
+        }
+    }
+    if (V144GuidePrefs.hasSelection && confirmed == null) {
+        // A recreation/interruption after a durable save must not replay selection.
+        androidx.compose.runtime.LaunchedEffect(Unit) { activeCallback(false) }
         content()
         return
     }
-
-    var saveError by remember { mutableStateOf(false) }
     V217GuideChoiceContent(
-        onSelect = { guide -> saveError = !V144GuidePrefs.select(guide) },
+        onSelect = { candidate ->
+            if (confirmed == null) {
+                val saved = V144GuidePrefs.select(candidate)
+                saveError = !saved
+                if (saved) {
+                    confirmed = candidate
+                    activeCallback(true)
+                }
+            }
+        },
         saveError = saveError,
+        confirmed = confirmed,
     )
 }
 
-/** Founder-approved P5: one featured companion, authentic pose art, deliberate confirmation. */
 @Composable
 internal fun V217GuideChoiceContent(
     onSelect: (V144GuideIdentity) -> Unit,
     saveError: Boolean = false,
+    confirmed: V144GuideIdentity? = null,
 ) {
-    var previewName by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(V145SelectableGuides.first().name)
-    }
-    var poseName by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(P5CompanionPose.WELCOME.name)
-    }
-    val candidate = P5CompanionSelectionPolicy.previewable(previewName)
-    val pose = P5CompanionPose.valueOf(poseName)
-
-    Surface(Modifier.fillMaxSize().testTag("p5-first-run-companion-choice"), color = CinemaBlack) {
-        Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("BACKLOT / YOUR COMPANION", color = MutedGold, fontSize = 10.sp,
-                letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(10.dp))
-            Text("Meet your companion.", color = ProjectorIvory,
-                fontSize = 28.sp, fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center)
-            Text("Choose the character who feels right for you. " +
-                "Change your choice anytime in Settings.",
-                color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
-                textAlign = TextAlign.Center)
-            Spacer(Modifier.height(5.dp))
-            P5CompanionPortraitStage(
-                guide = candidate, pose = pose,
-                modifier = Modifier.fillMaxWidth().height(265.dp),
-            )
-            Text(candidate.displayName, color = ProjectorIvory,
-                fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-            Text(candidate.description, color = MutedText,
-                fontSize = 12.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
-            P5CompanionChoices(
-                active = candidate,
-                onPreview = { next ->
-                    previewName = next.name
-                    poseName = P5CompanionPose.WELCOME.name
-                },
-                testPrefix = "v217-choice-",
-            )
-            P5PoseChoices(pose = pose, onChange = { poseName = it.name })
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = { onSelect(candidate) },
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-                    .testTag("v217-choose-button-" + candidate.name),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ProjectorIvory, contentColor = CinemaBlack),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Text("CONTINUE WITH " + candidate.displayName.uppercase(),
-                    fontWeight = FontWeight.SemiBold)
-            }
-            if (saveError) {
-                Text("Couldn't save this companion. Please try again.",
-                    color = ProjectorIvory, fontSize = 12.sp,
-                    textAlign = TextAlign.Center)
-            }
-            Text("Your companion does not send messages or change reminders " +
-                "without your action.", color = MutedText, fontSize = 10.sp,
-                lineHeight = 14.sp, textAlign = TextAlign.Center)
-        }
-    }
+    P5LivingStudioContent(onSelect = onSelect, saveError = saveError, confirmed = confirmed)
 }
 
 /** The Settings picker uses the same hero assets; preview never persists a choice. */
