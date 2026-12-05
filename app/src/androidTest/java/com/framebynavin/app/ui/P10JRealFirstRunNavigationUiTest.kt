@@ -133,6 +133,9 @@ class P10JRealFirstRunNavigationUiTest {
         // The actual final setup remains mounted during the short exit.
         // Wait for the transition before asserting absence of onboarding.
         finishCreatorEntryHandoff()
+        // The optional offer never starts a guided lesson by itself.
+        awaitTag("p6-studio-tour-invitation")
+        rule.onNodeWithTag("p6-tour-maybe-later").performClick()
         awaitHomeReminderHub()
         noOnboardingLoop()
         openHomeReminderHub()

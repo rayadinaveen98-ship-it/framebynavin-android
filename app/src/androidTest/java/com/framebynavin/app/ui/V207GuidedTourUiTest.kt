@@ -44,7 +44,7 @@ class V207GuidedTourUiTest {
         }
     }
 
-    @Test fun optionalCoachHasFourProgressSegmentsAndExplicitExit() {
+    @Test fun optionalCoachHasSixProgressSegmentsAndExplicitExit() {
         var next = 0
         var exit = 0
         rule.setContent {
@@ -58,7 +58,7 @@ class V207GuidedTourUiTest {
                 )
             }
         }
-        rule.onNodeWithText("HOME · 1/4").assertExists()
+        rule.onNodeWithText("HOME · 1/6").assertExists()
         rule.onNodeWithText("NEXT").performClick()
         rule.onNodeWithText("EXIT GUIDE").performClick()
         rule.runOnIdle {

@@ -182,7 +182,10 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
     var focusTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     var externalStudioId by rememberSaveable { mutableStateOf<String?>(null) }
     var externalStudioNonce by rememberSaveable { mutableLongStateOf(0L) }
-    var guidedTourStepName by rememberSaveable { mutableStateOf<String?>(null) }
+    // D19: invitation and tour are session-only; never replay on process restoration.
+    var guidedTourStepName by remember { mutableStateOf<String?>(null) }
+    var studioTourInvitation by remember { mutableStateOf(false) }
+    var studioTourExample by remember { mutableStateOf<CreatorGuidedTourStep?>(null) }
     val guideTargets = remember { mutableStateMapOf<CreatorGuidedTourStep, Rect>() }
     var pendingReminderConfirmation by remember { mutableStateOf<V203PendingReminderConfirmation?>(null) }
     var savedReminderConfirmation by remember { mutableStateOf<String?>(null) }
@@ -257,7 +260,37 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             homeSpacesRevision++
         }
     }
-    BackHandler(enabled = guidedTourStepName != null || focusTaskId != null || showComposer || showQuickCapture || showReminders || showControl || overlay != POverlay.NONE || tab != PTab.TODAY) {
+    fun dismissStudioInvitation() {
+        studioTourInvitation = false
+        settingsStore.markGuidedTourComplete()
+        settings = settingsStore.snapshot()
+    }
+    fun moveStudioTour(step: CreatorGuidedTourStep) {
+        studioTourExample = null
+        externalStudioId = null
+        tab = when (step) {
+            CreatorGuidedTourStep.TODAY, CreatorGuidedTourStep.WORKSPACE, CreatorGuidedTourStep.CONTROL -> PTab.TODAY
+            CreatorGuidedTourStep.IDEAS -> PTab.IDEAS
+            CreatorGuidedTourStep.PROJECT -> PTab.CREATE
+            CreatorGuidedTourStep.INSIGHTS -> PTab.INSIGHTS
+        }
+        guidedTourStepName = step.name
+    }
+    fun closeStudioTour() {
+        studioTourExample = null
+        guidedTourStepName = null
+        tab = PTab.TODAY
+        externalStudioId = null
+        settingsStore.markGuidedTourComplete()
+        settings = settingsStore.snapshot()
+    }
+    LaunchedEffect(tab, overlay, showComposer, showQuickCapture, showReminders, showControl, focusTaskId, externalLaunch?.nonce) {
+        if (studioTourInvitation && (tab != PTab.TODAY || overlay != POverlay.NONE || showComposer || showQuickCapture || showReminders || showControl || focusTaskId != null || externalLaunch != null)) {
+            dismissStudioInvitation()
+        }
+        if (tab != PTab.TODAY) guideTargets.remove(CreatorGuidedTourStep.WORKSPACE)
+    }
+    BackHandler(enabled = studioTourInvitation || guidedTourStepName != null || focusTaskId != null || showComposer || showQuickCapture || showReminders || showControl || overlay != POverlay.NONE || tab != PTab.TODAY) {
         when {
             // Real surfaces always get first chance to close. A Back press inside Quick Capture or
             // New Project must not silently count as skipping the entire guided journey.
@@ -267,22 +300,11 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             showReminders -> showReminders = false
             showControl -> { showControl = false; controlExpanded = false }
             overlay != POverlay.NONE -> leaveOverlay()
+            studioTourInvitation -> dismissStudioInvitation()
             guidedTourStepName != null -> {
-                // Back navigates the guide rather than silently permanently
-                // completing it. From lesson one, close for this session.
                 val current = CreatorGuidedTourStep.entries.firstOrNull { it.name == guidedTourStepName }
                 val previous = current?.let(V207GuidedTourPolicy::previous)
-                if (previous == null) guidedTourStepName = null
-                else {
-                    tab = when (previous) {
-                        CreatorGuidedTourStep.TODAY -> PTab.TODAY
-                        CreatorGuidedTourStep.IDEAS -> PTab.IDEAS
-                        CreatorGuidedTourStep.PROJECT -> PTab.CREATE
-                        CreatorGuidedTourStep.WORKSPACE, CreatorGuidedTourStep.CONTROL -> PTab.TODAY
-                        CreatorGuidedTourStep.INSIGHTS -> PTab.INSIGHTS
-                    }
-                    guidedTourStepName = previous.name
-                }
+                if (previous == null) closeStudioTour() else moveStudioTour(previous)
             }
             else -> {
                 externalStudioId = null
@@ -598,6 +620,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
         // Deep links and widgets must stay instant. A normal launch can resume the tour later.
         creatorEntryDestination = null
         creatorEntryProfile = null
+        studioTourInvitation = false
+        studioTourExample = null
         guidedTourStepName = null
         showControl = false
         showReminders = false
@@ -629,8 +653,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
         }
     }
 
-    // Guided lessons no longer auto-restart after setup or any Home tap.
-    // The approved guided tour remains explicitly replayable from Settings.
+    // D19: only a committed first setup can offer the optional invitation.
+    // Returning users and Settings replay do not trigger an automatic tour.
 
     val guidedTourStep = guidedTourStepName?.let { saved ->
         CreatorGuidedTourStep.entries.firstOrNull { it.name == saved }
@@ -658,6 +682,12 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                     onStart = vm::startTask,
                     onAdvance = ::advanceWorkflowWithJourney,
                     onViewAllReminders = { showReminders = true },
+                    revealReminderGuideTarget = guidedTourStep == CreatorGuidedTourStep.WORKSPACE && !showReminders,
+                    onReminderGuideTarget = { bounds ->
+                        if (bounds.width > 4f && bounds.height > 4f) {
+                            if (guideTargets[CreatorGuidedTourStep.WORKSPACE] != bounds) guideTargets[CreatorGuidedTourStep.WORKSPACE] = bounds
+                        } else guideTargets.remove(CreatorGuidedTourStep.WORKSPACE)
+                    },
                     onOpenPersonalSpace = { requestedSpaceId ->
                         // Routing to a Personal Space never changes Creator
                         // tasks, acknowledgement tokens or active alerts.
@@ -854,7 +884,11 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             if (overlay == POverlay.NONE && settings.onboardingComplete && !showControl) {
                 Surface(
                     onClick = { if (!controlExpanded) controlExpanded = true },
-                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = 98.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = 98.dp)
+                        .onGloballyPositioned { coordinates ->
+                            val bounds = coordinates.boundsInRoot()
+                            if (guideTargets[CreatorGuidedTourStep.CONTROL] != bounds) guideTargets[CreatorGuidedTourStep.CONTROL] = bounds
+                        },
                     shape = RoundedCornerShape(18.dp),
                     color = RecRed,
                     shadowElevation = 10.dp,
@@ -1014,8 +1048,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                 onFullScreen = ::requestFullScreen,
                 onBattery = ::openBatterySettings,
                 onReplayTour = {
-                    settingsStore.resetGuidedTour()
-                    settings = settingsStore.snapshot()
+                    studioTourInvitation = false
+                    studioTourExample = null
                     overlay = POverlay.NONE
                     showControl = false
                     showQuickCapture = false
@@ -1472,11 +1506,20 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             onBattery = ::openBatterySettings,
             onFinish = { profile ->
                 val previousProfile = settings.creatorProfile
+                val wasSetupComplete = settings.onboardingComplete
+                val previousTourVersion = settings.guidedTourVersion
                 val saved = settingsStore.completeCreatorSetup(profile)
                 settings = settingsStore.snapshot()
                 val completed = saved && settings.onboardingComplete &&
                     settings.creatorProfile.isComplete
                 if (completed) {
+                    studioTourInvitation = V207GuidedTourPolicy.offerAfterSetup(
+                        wasSetupComplete = wasSetupComplete,
+                        saved = completed,
+                        accountComplete = settings.accountOnboardingComplete,
+                        previousTourVersion = previousTourVersion,
+                        externalLaunch = externalLaunch != null,
+                    )
                     overlay = POverlay.NONE
                     // Keep targeted external/widget route intact; for a normal
                     // first launch the destination is the unified Creator Home.
@@ -1502,85 +1545,61 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
         }
     }
 
-    if (
-        creatorEntryDestination == null &&
-        guidedTourStep != null &&
-        settings.accountOnboardingComplete &&
-        settings.onboardingComplete &&
-        settings.creatorProfile.isComplete &&
-        !showComposer &&
-        !showQuickCapture &&
-        !showReminders &&
-        !showControl &&
-        focusTaskId == null &&
-        overlay == POverlay.NONE
-    ) {
+    val studioTourSurfaceReady = creatorEntryDestination == null &&
+        settings.accountOnboardingComplete && settings.onboardingComplete &&
+        settings.creatorProfile.isComplete && !showComposer && !showQuickCapture &&
+        !showReminders && !showControl && focusTaskId == null && overlay == POverlay.NONE
+    if (studioTourSurfaceReady && studioTourInvitation && guidedTourStep == null && tab == PTab.TODAY) {
+        P6StudioTourInvitation(
+            onStart = {
+                dismissStudioInvitation()
+                moveStudioTour(CreatorGuidedTourStep.TODAY)
+            },
+            onLater = ::dismissStudioInvitation,
+        )
+    }
+    if (studioTourSurfaceReady && guidedTourStep != null) {
+        val target = guideTargets[guidedTourStep]
         V137GuideSharpWindow(
             layer = v137GuideLayer,
             step = guidedTourStep,
             modifier = Modifier.fillMaxSize(),
-            targetBounds = guideTargets[guidedTourStep] ?: when (guidedTourStep) {
-                CreatorGuidedTourStep.WORKSPACE -> null // No measured Reminder Hub target yet.
-                CreatorGuidedTourStep.CONTROL -> guideTargets[CreatorGuidedTourStep.INSIGHTS]
-                else -> null
-            },
+            targetBounds = target,
         )
+        // The guide owns taps while visible. Real actions are offered explicitly.
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+            }
+        })
         V20GuidedFirstRunCoach(
             step = guidedTourStep,
-            hasProjects = vm.tasks.any { it.archivedAtMillis == 0L },
+            hasProjects = vm.tasksLoaded && vm.tasks.any { it.archivedAtMillis == 0L },
+            targetBounds = target,
+            onPrevious = { V207GuidedTourPolicy.previous(guidedTourStep)?.let(::moveStudioTour) },
             onPrimary = {
-                // Next is always non-destructive. Capture and project creation
-                // are optional secondary demonstrations, never completion gates.
-                when (V207GuidedTourPolicy.next(guidedTourStep)) {
-                    CreatorGuidedTourStep.IDEAS -> {
-                        tab = PTab.IDEAS
-                        guidedTourStepName = CreatorGuidedTourStep.IDEAS.name
-                    }
-                    CreatorGuidedTourStep.PROJECT -> {
-                        tab = PTab.CREATE
-                        guidedTourStepName = CreatorGuidedTourStep.PROJECT.name
-                    }
-                    CreatorGuidedTourStep.WORKSPACE -> {
-                        tab = PTab.TODAY
-                        guidedTourStepName = CreatorGuidedTourStep.WORKSPACE.name
-                    }
-                    CreatorGuidedTourStep.INSIGHTS -> {
-                        tab = PTab.INSIGHTS
-                        guidedTourStepName = CreatorGuidedTourStep.INSIGHTS.name
-                    }
-                    CreatorGuidedTourStep.CONTROL -> {
-                        tab = PTab.TODAY
-                        guidedTourStepName = CreatorGuidedTourStep.CONTROL.name
-                    }
-                    else -> {
-                        settingsStore.markGuidedTourComplete()
-                        settings = settingsStore.snapshot()
-                        guidedTourStepName = null
-                    }
-                }
+                val next = V207GuidedTourPolicy.next(guidedTourStep)
+                if (next == null) closeStudioTour() else moveStudioTour(next)
             },
             onSecondary = {
                 when (guidedTourStep) {
-                    CreatorGuidedTourStep.IDEAS -> showQuickCapture = true
-                    CreatorGuidedTourStep.PROJECT -> {
-                        val project = vm.tasks.firstOrNull { it.archivedAtMillis == 0L }
-                        if (project != null) openProject(project.id) else openComposer()
-                    }
+                    CreatorGuidedTourStep.IDEAS, CreatorGuidedTourStep.PROJECT -> studioTourExample = guidedTourStep
                     CreatorGuidedTourStep.WORKSPACE -> {
-                        personalReminderSpace = false
+                        personalReminderSpace = true
+                        activityCenterOpen = false
                         showReminders = true
                     }
-                    CreatorGuidedTourStep.INSIGHTS -> showControl = true
+                    CreatorGuidedTourStep.CONTROL -> showControl = true
                     else -> Unit
                 }
             },
-            onSkip = {
-                settingsStore.markGuidedTourComplete()
-                settings = settingsStore.snapshot()
-                guidedTourStepName = null
-            },
+            onSkip = ::closeStudioTour,
         )
+        studioTourExample?.let { example ->
+            P6StudioTourExample(step = example, onClose = { studioTourExample = null })
+        }
     }
+
 
 }
 

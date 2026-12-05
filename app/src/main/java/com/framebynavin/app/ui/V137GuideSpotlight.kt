@@ -9,10 +9,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -20,8 +18,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.framebynavin.app.data.CreatorGuidedTourStep
 import com.framebynavin.app.ui.theme.BacklotScrim
-import com.framebynavin.app.ui.theme.BacklotScrim
-import com.framebynavin.app.ui.theme.RecRed
+import com.framebynavin.app.ui.theme.MutedGold
 import com.framebynavin.app.ui.theme.VisualExperiencePrefs
 
 /** Capture the live app so the guide overlay can blur only the non-target area. */
@@ -59,10 +56,8 @@ internal fun V137GuideSharpWindow(
         val themeCorner = profile.cardRadius.value * 2.2f
         val corner = if (profile.cardRadius.value <= 4f) 5f else minOf(28f, themeCorner)
 
-        layer.renderEffect = BlurEffect(18f, 18f, TileMode.Decal)
-        drawLayer(layer)
-        layer.renderEffect = null
-        drawRect(BacklotScrim.copy(alpha = maxOf(profile.guideScrimAlpha, if (VisualExperiencePrefs.isLight) .48f else .68f)))
+        // D19: clear real target, restrained dim outside, no heavy blur pass.
+        drawRect(BacklotScrim.copy(alpha = maxOf(profile.guideScrimAlpha, if (VisualExperiencePrefs.isLight) .48f else .69f)))
 
         if (bounds != null) {
             val origin = Offset(bounds.left, bounds.top)
@@ -75,7 +70,7 @@ internal fun V137GuideSharpWindow(
                 blendMode = BlendMode.Clear,
             )
             drawRoundRect(
-                color = RecRed.copy(alpha = .90f),
+                color = MutedGold.copy(alpha = .90f),
                 topLeft = origin,
                 size = extent,
                 cornerRadius = CornerRadius(corner, corner),

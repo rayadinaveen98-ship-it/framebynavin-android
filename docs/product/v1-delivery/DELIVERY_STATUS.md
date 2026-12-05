@@ -35,3 +35,6 @@ Founder approved standalone Director's Cut journey. Screens 01–10 updated toge
 
 ## D18 — Screen 11 Studio Reveal source staging
 Founder approved refined prototype. Staged actual final setup exit (480 ms) and returning completed-profile welcome overlap (350 ms inside original 4 s); no extra title or animation screen. Real Home and routes retained; existing save and external launch guards, recovery precedence and reduced-motion path preserved. No new persistent state, backend or stable changes. Policy and navigation test source updated; no Gradle, CI, APK or device run. Next: Screen 12 App Tour prototype, then approved staging and consolidated acceptance.
+
+## D19 — Screen 12 Studio Tour
+Source staged after founder prototype approval. Opening Act V2 12/12 staged, NOT tested or released. Optional new-creator invitation, six real guided lessons, manual replay, original companion and opt-in narration; no forced onboarding, dummy records or backend changes. Tests updated in source only. Next: consolidated QA plan and explicit founder authorization before build/test, then signed APK and physical acceptance. G3 live hosted data gates remain separate.

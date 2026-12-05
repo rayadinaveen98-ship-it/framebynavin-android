@@ -1,51 +1,66 @@
 package com.framebynavin.app.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.*
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.framebynavin.app.data.CreatorGuidedTourStep
+import com.framebynavin.app.data.CreatorWorkflowEngine
 import com.framebynavin.app.ui.theme.*
 
-private data class GuidedCoachCopy(
-    val eyebrow: String,
-    val title: String,
-    val body: String,
-    val speech: String,
-    val primary: String,
-    val secondary: String? = null,
-    val icon: ImageVector,
-    val pose: FrameGuidePose = FrameGuidePose.POINT,
-)
+private data class StudioTourCopy(val label: String, val title: String, val body: String, val secondary: String? = null, val pose: FrameGuidePose = FrameGuidePose.PRESENT)
 
+/** Non-modal one-time offer, inside Home. Nothing auto-starts. */
+@Composable
+internal fun P6StudioTourInvitation(onStart: () -> Unit, onLater: () -> Unit) {
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.BottomCenter) {
+        Surface(
+            modifier = Modifier.padding(bottom = 88.dp).widthIn(max = 470.dp).fillMaxWidth()
+                .testTag("p6-studio-tour-invitation"),
+            shape = RoundedCornerShape(18.dp),
+            color = CinemaSurfaceRaised,
+            border = BorderStroke(1.dp, MutedGold.copy(alpha = .55f)),
+            shadowElevation = 8.dp,
+        ) {
+            Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("YOUR STUDIO · FIRST LOOK", color = MutedGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onLater) { Text("Dismiss", color = MutedText, fontSize = 12.sp) }
+                }
+                Text("Make yourself at home.", color = ProjectorIvory, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("Discover how Backlot helps you take an idea from your imagination to your audience.", color = MutedText, fontSize = 13.sp, lineHeight = 19.sp)
+                Spacer(Modifier.height(9.dp))
+                Text("About one minute · 6 steps · Exit anytime", color = MutedGold, fontSize = 11.sp)
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = RecRed)) { Text("Explore your studio") }
+                TextButton(onClick = onLater, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("p6-tour-maybe-later")) { Text("Maybe later", color = MutedText) }
+            }
+        }
+    }
+}
+
+/** Real measured spotlight; compact coach goes to the side with more room.
+ * Existing six IDs, selected companion and optional session-only narration. */
 @Composable
 internal fun V20GuidedFirstRunCoach(
     step: CreatorGuidedTourStep,
@@ -53,115 +68,77 @@ internal fun V20GuidedFirstRunCoach(
     onPrimary: () -> Unit,
     onSecondary: () -> Unit,
     onSkip: () -> Unit,
+    targetBounds: Rect? = null,
+    onPrevious: () -> Unit = {},
 ) {
-    var voiceGuideEnabled by rememberSaveable { mutableStateOf(false) }
-    V402TourNarration(
-        enabled = voiceGuideEnabled,
-        spokenCopy = guidedCopy(step, hasProjects).speech,
-    )
-    val placeAtTop = true // Navigation highlights sit below; never cover the actual target.
-    val pointRight = step.ordinal % 2 == 0
-    // Actual spotlight geometry is measured from laid-out navigation items by
-    // V137GuideSharpWindow. The coach must never draw a second guessed hole.
-    Box(Modifier.fillMaxSize()) {
+    var voiceEnabled by remember { mutableStateOf(false) }
+    val reduced = p5ReducedMotion()
+    val copy = studioTourCopy(step, hasProjects)
+    V402TourNarration(enabled = voiceEnabled, spokenCopy = copy.body)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val heightPx = with(density) { maxHeight.toPx() }
+        val abovePx = targetBounds?.top?.coerceIn(0f, heightPx) ?: heightPx
+        val belowPx = targetBounds?.let { (heightPx - it.bottom).coerceAtLeast(0f) } ?: 0f
+        val atTop = abovePx >= belowPx
+        val available = with(density) { maxOf(abovePx, belowPx).toDp() }
+        // Very short viewports keep an accessible scrollable panel rather than
+        // clipping exit or navigation. If no target is measured, no hole exists.
+        val panelLimit = (available - 44.dp).coerceAtLeast(180.dp).coerceAtMost(maxHeight - 36.dp)
         AnimatedContent(
             targetState = step,
+            modifier = Modifier.align(if (atTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .then(if (atTop) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding())
+                .padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 470.dp)
+                .fillMaxWidth().heightIn(max = panelLimit),
             transitionSpec = {
-                (slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { if (targetState.ordinal >= initialState.ordinal) it / 4 else -it / 4 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(tween(220)) { if (targetState.ordinal >= initialState.ordinal) -it / 5 else it / 5 } + fadeOut(tween(150)))
+                if (reduced) EnterTransition.None togetherWith ExitTransition.None
+                else fadeIn(tween(240)) togetherWith fadeOut(tween(160))
             },
-            modifier = Modifier
-                .align(if (placeAtTop) Alignment.TopCenter else Alignment.BottomCenter)
-                .then(if (placeAtTop) Modifier.statusBarsPadding().padding(top = 10.dp) else Modifier.navigationBarsPadding().padding(bottom = 88.dp))
-                .padding(horizontal = 16.dp)
-                .widthIn(max = 470.dp),
-            label = "frameGuideSpotlightJourney",
+            label = "studioTourCoach",
         ) { current ->
-            val copy = guidedCopy(current, hasProjects)
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    horizontalArrangement = if (pointRight) Arrangement.Start else Arrangement.End,
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    if (pointRight) {
-                        FrameGuideCompanion(
-                            pose = copy.pose,
-                            modifier = Modifier.size(width = 75.dp, height = 90.dp),
-                            pointRight = true,
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        V145GuideSpeechBubble(copy.speech)
-                    } else {
-                        V145GuideSpeechBubble(copy.speech)
-                        Spacer(Modifier.width(7.dp))
-                        FrameGuideCompanion(
-                            pose = copy.pose,
-                            modifier = Modifier.size(width = 75.dp, height = 90.dp),
-                            pointRight = false,
-                        )
+            val currentCopy = studioTourCopy(current, hasProjects)
+            val index = V207GuidedTourPolicy.indexOf(current)
+            val total = V207GuidedTourPolicy.lessons.size
+            Surface(
+                shape = RoundedCornerShape(18.dp), color = CinemaSurfaceRaised,
+                border = BorderStroke(1.dp, MutedGold.copy(alpha = .55f)), shadowElevation = 10.dp,
+                modifier = Modifier.fillMaxWidth().testTag("p6-studio-tour-coach"),
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${currentCopy.label} · ${index + 1}/$total", color = MutedGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("EXIT GUIDE", color = MutedText, fontSize = 11.sp)
+                        }
                     }
-                }
-
-                Spacer(Modifier.height(4.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = CinemaSurfaceRaised.copy(alpha = if (VisualExperiencePrefs.isGlass) .90f else .98f),
-                    border = BorderStroke(1.2.dp, RecRed.copy(alpha = .58f)),
-                    shadowElevation = 20.dp,
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            repeat(V207GuidedTourPolicy.lessons.size) { index ->
-                                Box(
-                                    Modifier.weight(1f).height(if (index == V207GuidedTourPolicy.indexOf(current)) 4.dp else 2.dp)
-                                        .background(if (index <= V207GuidedTourPolicy.indexOf(current)) RecRed else CinemaLine, RoundedCornerShape(100.dp))
-                                )
-                            }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(total) { i ->
+                            Box(Modifier.weight(1f).height(3.dp).background(
+                                when { i < index -> MutedGold; i == index -> RecRed; else -> CinemaLine },
+                                RoundedCornerShape(100.dp)))
                         }
-                        Spacer(Modifier.height(9.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(Modifier.size(34.dp), RoundedCornerShape(11.dp), RecRed.copy(alpha = .16f)) {
-                                Box(contentAlignment = Alignment.Center) { Icon(copy.icon, null, tint = RecRed, modifier = Modifier.size(18.dp)) }
-                            }
-                            Spacer(Modifier.width(9.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("${copy.eyebrow} · ${V207GuidedTourPolicy.indexOf(current) + 1}/${V207GuidedTourPolicy.lessons.size}", color = MutedGold, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = .7.sp)
-                                Text(copy.title, color = ProjectorIvory, fontSize = 17.sp, fontWeight = FontWeight.Black)
-                            }
-                            TextButton(onClick = onSkip, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
-                                Text("EXIT GUIDE", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(currentCopy.title, color = ProjectorIvory, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
+                            Spacer(Modifier.height(5.dp))
+                            Text(currentCopy.body, color = MutedText, fontSize = 13.sp, lineHeight = 18.sp)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(copy.body, color = ProjectorIvory.copy(alpha = .76f), fontSize = 13.sp, lineHeight = 18.sp)
-                        TextButton(onClick = { voiceGuideEnabled = !voiceGuideEnabled },
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
-                            Text(if (voiceGuideEnabled) "VOICE GUIDE ON" else "VOICE GUIDE OFF",
-                                color = MutedGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            copy.secondary?.let { label ->
-                                OutlinedButton(
-                                    onClick = onSecondary,
-                                    modifier = Modifier.weight(.78f).heightIn(min = 48.dp),
-                                    shape = RoundedCornerShape(13.dp),
-                                    border = BorderStroke(1.dp, CinemaLine),
-                                ) { Text(label, fontSize = 12.sp, fontWeight = FontWeight.Black) }
-                            }
-                            Button(
-                                onClick = onPrimary,
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = RecRed),
-                                shape = RoundedCornerShape(13.dp),
-                            ) {
-                                Text(copy.primary, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                                Spacer(Modifier.width(5.dp))
-                                Icon(Icons.Outlined.ArrowForward, null, modifier = Modifier.size(14.dp))
-                            }
-                        }
+                        Spacer(Modifier.width(6.dp))
+                        FrameGuideCompanion(pose = currentCopy.pose, modifier = Modifier.size(width = 55.dp, height = 66.dp), pointRight = false)
+                    }
+                    TextButton(onClick = { voiceEnabled = !voiceEnabled }, contentPadding = PaddingValues(horizontal = 2.dp)) {
+                        Text(if (voiceEnabled) "VOICE GUIDE ON" else "VOICE GUIDE OFF", color = MutedGold, fontSize = 11.sp)
+                    }
+                    currentCopy.secondary?.let { label ->
+                        OutlinedButton(onClick = onSecondary, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp)) { Text(label, fontSize = 12.sp) }
+                        Spacer(Modifier.height(7.dp))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onPrevious, enabled = index > 0, modifier = Modifier.weight(.8f).heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp)) { Text("BACK", fontSize = 12.sp) }
+                        Button(onClick = onPrimary, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = RecRed)) { Text(if (index == total - 1) "FINISH TOUR" else "NEXT", fontSize = 12.sp) }
                     }
                 }
             }
@@ -169,85 +146,36 @@ internal fun V20GuidedFirstRunCoach(
     }
 }
 
+/** In-memory examples only. No project, idea, reminders or permissions are written. */
 @Composable
-private fun V145GuideSpeechBubble(text: String) {
-    Surface(
-        modifier = Modifier.widthIn(min = 150.dp, max = 255.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = CinemaSurfaceRaised,
-        border = BorderStroke(1.dp, CinemaLine),
-        shadowElevation = 10.dp,
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            color = ProjectorIvory,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
+internal fun P6StudioTourExample(step: CreatorGuidedTourStep, onClose: () -> Unit) {
+    var idea by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (step == CreatorGuidedTourStep.IDEAS) "Catch the spark." else "Content workspace") },
+        text = {
+            Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (step == CreatorGuidedTourStep.IDEAS) {
+                    Text("Try typing a thought. This example never saves a record.")
+                    OutlinedTextField(value = idea, onValueChange = { idea = it.take(500) }, modifier = Modifier.fillMaxWidth(), label = { Text("Sample idea") }, minLines = 3)
+                } else {
+                    Text("YouTube Long-form example. Other formats have their own workflow.")
+                    CreatorWorkflowEngine.templateFor("YouTube", "Long-form").stages.forEachIndexed { index, stage ->
+                        Text("${index + 1}. ${stage.label}", fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("Your actual content workspace organizes the brief, research, script, production and publishing work.")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Return to tour") } },
+    )
 }
 
-private fun guidedCopy(step: CreatorGuidedTourStep, hasProjects: Boolean): GuidedCoachCopy = when (step) {
-    CreatorGuidedTourStep.TODAY -> GuidedCoachCopy(
-        "HOME",
-        "Your command center",
-        "Home shows the next thing worth your attention.",
-        "See what's important today, all in one place.",
-        "NEXT",
-        icon = Icons.Outlined.Home,
-        pose = FrameGuidePose.PRESENT,
-    )
-    CreatorGuidedTourStep.IDEAS -> GuidedCoachCopy(
-        "IDEA VAULT",
-        "Capture before it disappears",
-        "Use + for a quick thought. Organize it later.",
-        "Save ideas now. Turn them into projects later.",
-        "NEXT",
-        "TRY CAPTURE",
-        Icons.Outlined.Lightbulb,
-        FrameGuidePose.POINT,
-    )
-    CreatorGuidedTourStep.PROJECT -> v149GuidedProjectReminderCopy(hasProjects).let { projectCopy ->
-        GuidedCoachCopy(
-            "PROJECT + REMINDERS",
-            projectCopy.title,
-            projectCopy.body,
-            projectCopy.speech,
-            "NEXT",
-            if (hasProjects) "OPEN PROJECT" else "CREATE PROJECT",
-            Icons.Outlined.NotificationsActive,
-            FrameGuidePose.WALK,
-        )
-    }
-    CreatorGuidedTourStep.WORKSPACE -> GuidedCoachCopy(
-        "REMINDER HUB",
-        "Every reminder, one place",
-        "Use Reminder Hub for Creator and Personal alerts, scheduling, and response history.",
-        "See what's due and what still needs your attention.",
-        "NEXT",
-        "OPEN REMINDERS",
-        icon = Icons.Outlined.NotificationsActive,
-        pose = FrameGuidePose.WAVE,
-    )
-    CreatorGuidedTourStep.INSIGHTS -> GuidedCoachCopy(
-        "INSIGHTS",
-        "Understand your progress",
-        "Insights helps you learn. Quick Actions is always one tap away.",
-        "Connect YouTube to see what's working.",
-        "NEXT",
-        "QUICK ACTIONS",
-        icon = Icons.Outlined.Insights,
-        pose = FrameGuidePose.THINK,
-    )
-    CreatorGuidedTourStep.CONTROL -> GuidedCoachCopy(
-        "CONTROL",
-        "Fast actions live here",
-        "Create, capture and manage the system from one place.",
-        "Quickly start a project or save an idea.",
-        "FINISH TOUR",
-        icon = Icons.Outlined.GridView,
-        pose = FrameGuidePose.CELEBRATE,
-    )
+private fun studioTourCopy(step: CreatorGuidedTourStep, hasProjects: Boolean): StudioTourCopy = when (step) {
+    CreatorGuidedTourStep.TODAY -> StudioTourCopy("HOME", "Your creative headquarters", "Home brings today’s priorities, next project actions and weekly goals together.")
+    CreatorGuidedTourStep.IDEAS -> StudioTourCopy("IDEAS VAULT", "Capture the spark", "Save ideas as they come. Organize them and turn the best ones into projects when ready.", "TRY CAPTURE", FrameGuidePose.POINT)
+    CreatorGuidedTourStep.PROJECT -> StudioTourCopy("CONTENT WORKSPACES", "From idea to audience", if (hasProjects) "Your projects follow a workflow tailored to your content. Research, script, produce and publish without losing your next step." else "Start with an idea, then use a workflow tailored to your content. Explore an example without creating a project.", "SEE THE WORKFLOW")
+    CreatorGuidedTourStep.WORKSPACE -> StudioTourCopy("REMINDER HUB", "Stay on track. Take care.", "Keep creator deadlines and personal reminders in one hub. Personal and Creator are always available.", "OPEN REMINDER HUB", FrameGuidePose.POINT)
+    CreatorGuidedTourStep.INSIGHTS -> StudioTourCopy("INSIGHTS", "Learn from your work", "Review creative progress and connect YouTube if you want channel insights. Connection is optional.", pose = FrameGuidePose.THINK)
+    CreatorGuidedTourStep.CONTROL -> StudioTourCopy("QUICK ACTIONS", "Everything within reach", "Start a project, capture a thought, open Daily Brief or plan your Content Calendar from one place.", "OPEN QUICK ACTIONS", FrameGuidePose.POINT)
 }

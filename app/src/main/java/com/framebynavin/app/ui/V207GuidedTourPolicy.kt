@@ -16,6 +16,11 @@ internal object V207GuidedTourPolicy {
         CreatorGuidedTourStep.CONTROL,
     )
 
+    /** Invitation is only from a newly committed setup event, never startup or update. */
+    fun offerAfterSetup(wasSetupComplete: Boolean, saved: Boolean, accountComplete: Boolean, previousTourVersion: Int, externalLaunch: Boolean): Boolean =
+        !wasSetupComplete && saved && accountComplete && !externalLaunch &&
+            previousTourVersion < com.framebynavin.app.data.CreatorGuidedTourPolicy.CURRENT_VERSION
+
     fun indexOf(step: CreatorGuidedTourStep): Int = lessons.indexOf(step).coerceAtLeast(0)
 
     fun next(step: CreatorGuidedTourStep): CreatorGuidedTourStep? =

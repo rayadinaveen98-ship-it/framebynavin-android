@@ -33,6 +33,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -80,6 +85,7 @@ import java.time.ZoneId
 import java.util.Calendar
 import java.util.Locale
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun PTodayScreen(
     creatorProfile: CreatorProfile,
@@ -107,7 +113,16 @@ internal fun PTodayScreen(
     homeSpacesRevision: Int = 0,
     homeGreetingName: String? = null,
     weeklyFocusRequestNonce: Long = 0L,
+    revealReminderGuideTarget: Boolean = false,
+    onReminderGuideTarget: (Rect) -> Unit = {},
 ) {
+    val reminderGuideRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(revealReminderGuideTarget) {
+        if (revealReminderGuideTarget) {
+            withFrameNanos { }
+            reminderGuideRequester.bringIntoView()
+        }
+    }
     // V222 pre-Play cold-start fix: CreatorViewModel.tasks is a mutableStateListOf.
     // The list object keeps its identity while DataStore loads projects into it,
     // so remember(tasks) previously froze Home's initial EMPTY queue until a tab
@@ -252,7 +267,12 @@ internal fun PTodayScreen(
             // Up Next instead of below channel stats and weekly-focus content.
             // One tap opens the existing V157 Center with unchanged safe actions.
             Spacer(Modifier.height(12.dp))
-            V219ReminderHomeEntry(tasks = tasks, onOpenHub = onViewAllReminders)
+            V219ReminderHomeEntry(
+                tasks = tasks,
+                onOpenHub = onViewAllReminders,
+                modifier = Modifier.bringIntoViewRequester(reminderGuideRequester)
+                    .onGloballyPositioned { onReminderGuideTarget(it.boundsInRoot()) },
+            )
 
             // Personal Spaces immediately follow the Reminder Hub. This is
             // read-only Home data; Space editing stays inside Personal.
