@@ -1,12 +1,14 @@
 name: Backlot G3 isolated deletion composition
 on:
-  push:
-    branches: [dot/backlot-g3-deletion-composition-20261205]
-    paths: ['.github/workflows/backlot-g3-deletion-composition.yml', 'supabase/account-deletion/deletion_composition_fixture.sql']
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-dot-g3-base-20261204]
+    paths: ['.github/workflows/backlot-g3-deletion-composition.yml']
 permissions:
   contents: read
 jobs:
   disposable-composition-fixture:
+    if: github.event.pull_request.head.ref == 'dot/backlot-g3-deletion-composition-20261205' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     services:
@@ -28,14 +30,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify isolated review-only tree
         shell: bash
         run: |
           set -euo pipefail
-          base=156760b72a9fc5dd847b78096101bd4e8e48e4ee
+          base=2fb67eb1b5a082f818d2d09075049534dd64e60c
           git merge-base --is-ancestor "$base" HEAD
+          for dir in supabase app; do
+            test "$(git rev-parse "$base:$dir")" = "$(git rev-parse "HEAD:$dir")"
+          done
           while IFS= read -r file; do
             case "$file" in
               .github/workflows/backlot-g3-deletion-composition.yml|supabase/account-deletion/deletion_composition_fixture.sql|docs/roadmap/BACKLOT_G3_CLOUD_DATA_SAFETY_20261204.md) ;;
