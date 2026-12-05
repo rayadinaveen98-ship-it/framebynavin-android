@@ -3,6 +3,19 @@ package com.framebynavin.app.ui
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -131,6 +144,11 @@ internal fun P4LivingAccountChoice(
     onSignIn: () -> Unit,
     onContinueLocally: () -> Unit,
     error: String?,
+    screen: P4AccountEntryStep = P4AccountEntryStep.CHOICE,
+    busy: Boolean = false,
+    verifying: Boolean = false,
+    onGoogleSignIn: () -> Unit = {},
+    onBack: () -> Unit = {},
 ) {
     val context = LocalContext.current.applicationContext
     val reduced = remember(context) {
@@ -176,7 +194,8 @@ internal fun P4LivingAccountChoice(
     val h = P4ContinuityTimeline.progress(ms)
     val scroll = rememberScrollState()
     // Back during the noninteractive ident must not reveal the underlying OS.
-    BackHandler(enabled = !ready) { }
+    BackHandler(enabled = !ready || (screen == P4AccountEntryStep.SIGN_IN && busy)) { }
+    LaunchedEffect(screen) { scroll.scrollTo(0) }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("p4-account-entry")
         .background(entryBase).statusBarsPadding().navigationBarsPadding()) {
         val safeHeight = maxHeight
@@ -224,62 +243,117 @@ internal fun P4LivingAccountChoice(
                 }
             }
             Spacer(Modifier.height((headerY - destinationY - markSize / 2f).coerceAtLeast(0.dp)))
-            if (ms >= 4600L) {
-                val textIn = P4ContinuityTimeline.headline(ms)
-                Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().graphicsLayer {
-                    alpha = textIn
-                    translationY = (18f * (1f - textIn)).dp.toPx()
-                }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Your creative\nspace awaits.", color = entryText, fontSize = 30.sp,
-                        lineHeight = 37.sp, fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-1.2).sp, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(15.dp))
-                    Text("Choose how you'd like to begin.", color = entryMuted,
-                        fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
-                }
-            }
-            if (ms >= 4820L) {
-                val buttonsIn = P4ContinuityTimeline.actions(ms)
-                Spacer(Modifier.height(34.dp))
-                Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().graphicsLayer {
-                    alpha = buttonsIn
-                    translationY = (15f * (1f - buttonsIn)).dp.toPx()
-                }, horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onCreate, enabled = ready,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("p4-open-sign-up"),
-                        colors = ButtonDefaults.buttonColors(containerColor = entryIvory,
-                            contentColor = Color(0xFF191719), disabledContainerColor = entryIvory,
-                            disabledContentColor = Color(0xFF191719)),
-                        shape = RoundedCornerShape(14.dp)) {
-                        Text("Create account", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            // Screen 02 and 03 share the SAME mark, atmosphere and scroll container.
+            // Only the interactive content is animated; no splash replay or logo replacement.
+            AnimatedContent(
+                targetState = screen,
+                modifier = Modifier.fillMaxWidth(),
+                transitionSpec = {
+                    if (reduced) {
+                        (EnterTransition.None togetherWith ExitTransition.None)
+                            .using(SizeTransform(clip = false) { _, _ -> tween(0) })
+                    } else {
+                        val forward = targetState == P4AccountEntryStep.SIGN_IN
+                        val easing = P4SignInMotion.easing
+                        val enter = fadeIn(tween(P4SignInMotion.IN_MS,
+                            delayMillis = P4SignInMotion.IN_DELAY_MS, easing = easing)) +
+                            slideInVertically(tween(P4SignInMotion.IN_MS,
+                                delayMillis = P4SignInMotion.IN_DELAY_MS, easing = easing)) {
+                                (if (forward) 14.dp else -12.dp).roundToPx()
+                            }
+                        val exit = fadeOut(tween(P4SignInMotion.OUT_MS, easing = easing)) +
+                            slideOutVertically(tween(P4SignInMotion.OUT_MS, easing = easing)) {
+                                (if (forward) -12.dp else 14.dp).roundToPx()
+                            }
+                        (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ ->
+                            tween(P4SignInMotion.DURATION_MS, easing = LinearEasing)
+                        })
                     }
-                    OutlinedButton(onClick = onSignIn, enabled = ready,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("p4-open-sign-in"),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE9E5DF),
-                            disabledContentColor = Color(0xFFE9E5DF)),
-                        border = BorderStroke(1.dp, Color(0xFF4B4853)), shape = RoundedCornerShape(14.dp)) {
-                        Text("Sign in", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = .07f))
-                        Text("OR", color = Color(0xFFAAA7AF), fontSize = 10.sp, letterSpacing = 1.4.sp)
-                        HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = .07f))
-                    }
-                    TextButton(onClick = onContinueLocally, enabled = ready,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("p4-continue-without-account"),
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFBFBAC3),
-                            disabledContentColor = Color(0xFFBFBAC3))) {
-                        Text("Continue without account", fontSize = 14.sp, textAlign = TextAlign.Center)
-                    }
-                    if (!error.isNullOrBlank()) {
-                        Text(error, color = entryText, fontSize = 12.sp, lineHeight = 18.sp,
-                            modifier = Modifier.testTag("p4-account-error"))
+                },
+                label = "p4-pure-continuity",
+            ) { shown ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth()) {
+                    if (shown == P4AccountEntryStep.SIGN_IN) {
+                        P4PureSignInContent(
+                            busy = busy, verifying = verifying, reduced = reduced,
+                            enabled = ready && screen == shown,
+                            error = error, onGoogle = onGoogleSignIn,
+                        )
+                    } else {
+                        if (ms >= 4600L) {
+                            val textIn = P4ContinuityTimeline.headline(ms)
+                            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().graphicsLayer {
+                                alpha = textIn
+                                translationY = (18f * (1f - textIn)).dp.toPx()
+                            }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Your creative\nspace awaits.", color = entryText, fontSize = 30.sp,
+                                    lineHeight = 37.sp, fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-1.2).sp, textAlign = TextAlign.Center)
+                                Spacer(Modifier.height(15.dp))
+                                Text("Choose how you'd like to begin.", color = entryMuted,
+                                    fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+                            }
+                        }
+                        if (ms >= 4820L) {
+                            val buttonsIn = P4ContinuityTimeline.actions(ms)
+                            Spacer(Modifier.height(34.dp))
+                            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().graphicsLayer {
+                                alpha = buttonsIn
+                                translationY = (15f * (1f - buttonsIn)).dp.toPx()
+                            }, horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Button(onClick = onCreate, enabled = ready && screen == P4AccountEntryStep.CHOICE,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("p4-open-sign-up"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = entryIvory,
+                                        contentColor = Color(0xFF191719), disabledContainerColor = entryIvory,
+                                        disabledContentColor = Color(0xFF191719)),
+                                    shape = RoundedCornerShape(14.dp)) {
+                                    Text("Create account", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                }
+                                OutlinedButton(onClick = onSignIn, enabled = ready && screen == P4AccountEntryStep.CHOICE,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("p4-open-sign-in"),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE9E5DF),
+                                        disabledContentColor = Color(0xFFE9E5DF)),
+                                    border = BorderStroke(1.dp, Color(0xFF4B4853)), shape = RoundedCornerShape(14.dp)) {
+                                    Text("Sign in", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                }
+                                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = .07f))
+                                    Text("OR", color = Color(0xFFAAA7AF), fontSize = 10.sp, letterSpacing = 1.4.sp)
+                                    HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = .07f))
+                                }
+                                TextButton(onClick = onContinueLocally, enabled = ready && screen == P4AccountEntryStep.CHOICE,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("p4-continue-without-account"),
+                                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFBFBAC3),
+                                        disabledContentColor = Color(0xFFBFBAC3))) {
+                                    Text("Continue without account", fontSize = 14.sp, textAlign = TextAlign.Center)
+                                }
+                                if (!error.isNullOrBlank()) {
+                                    Text(error, color = entryText, fontSize = 12.sp, lineHeight = 18.sp,
+                                        modifier = Modifier.testTag("p4-account-error"))
+                                }
+                            }
+                        }
+            
                     }
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+        if (screen == P4AccountEntryStep.SIGN_IN) {
+            TextButton(
+                onClick = onBack, enabled = ready && !busy,
+                modifier = Modifier.align(Alignment.TopStart)
+                    .padding(start = 12.dp, top = 8.dp).heightIn(min = 48.dp)
+                    .testTag("p4-back"),
+                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFDDD9E2)),
+            ) {
+                Icon(Icons.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Back", fontSize = 14.sp)
+            }
         }
         // Welcome typography is separate from the account layout and completely
         // removed after its dissolve. It never appears below the settled mark.

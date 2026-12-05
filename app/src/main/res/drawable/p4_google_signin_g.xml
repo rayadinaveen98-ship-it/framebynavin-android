@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <!-- Multicolor G geometry from the approved Screen 03 browser reference.
+         Compare against Google's official current Android branding asset during QA. -->
+    <path android:fillColor="#EA4335" android:pathData="M24,9.5 C27.54,9.5 30.71,10.72 33.21,13.1 L40.06,6.25 C35.9,2.38 30.47,0 24,0 C14.62,0 6.51,5.38 2.56,13.22 L10.54,19.41 C12.43,13.72 17.74,9.5 24,9.5 Z"/>
+    <path android:fillColor="#4285F4" android:pathData="M46.98,24.55 C46.98,22.98 46.83,21.46 46.6,20 H24 V29.02 H36.94 C36.36,31.98 34.72,34.5 32.2,36.2 L39.93,42.2 C44.45,38.02 46.98,31.85 46.98,24.55 Z"/>
+    <path android:fillColor="#FBBC05" android:pathData="M10.53,28.59 C10.02,27.18 9.75,25.63 9.75,24 C9.75,22.41 10.02,20.87 10.53,19.41 L2.55,13.22 C0.92,16.47 0,20.13 0,24 C0,27.87 0.93,31.53 2.56,34.78 L10.53,28.59 Z"/>
+    <path android:fillColor="#34A853" android:pathData="M24,48 C30.48,48 35.93,45.87 39.91,42.2 L32.18,36.2 C30.03,37.65 27.27,38.5 24,38.5 C17.74,38.5 12.43,34.28 10.54,28.59 L2.56,34.78 C6.51,42.62 14.62,48 24,48 Z"/>
+</vector>

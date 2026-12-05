@@ -20,3 +20,6 @@ Founder explicitly approved Living mode and per-screen source staging. D11/D12 r
 
 ## Screen 02 source staging — Living Continuity
 D13 approved. Fresh no-session normal first-run account choice hosts one native composition for the original four-second signature and staggered 1.65-second independent-panel transfer. Final centered account layout, cinematic atmosphere, no repeated brand name; existing three options, handlers and test tags preserved. Existing signed-in and shortcut paths retain original launch routing. Source and targeted regression test staged; Android compile/test/physical visual verification pending. No APK or backend changes; stable/G3 held. Screen 03 remains untouched.
+
+## Screen 03 source staging — Pure Continuity
+D14 recorded. Shared account-choice/sign-in surface with persistent mark/lighting, 360ms reversible content transition, existing Google handler, real connecting/verifying state and recoverable errors. Separate sign-up/review/Creator ID screens retained. Google neutral button is a small branding-driven deviation from preview; official asset fidelity and Android rendering must be checked. Test source staged; no compile, APK, CI, backend or stable changes. Next screen is Sign Up.

@@ -61,6 +61,7 @@ internal fun V23AccountOnboarding(
     var profile by remember { mutableStateOf(manager.cachedCreatorProfile()) }
     var checkingExisting by remember { mutableStateOf(session != null) }
     var busy by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var screenName by rememberSaveable { mutableStateOf(P4AccountEntryStep.CHOICE.name) }
     var creatorIdBackStep by rememberSaveable {
@@ -105,6 +106,7 @@ internal fun V23AccountOnboarding(
             return
         }
         busy = true
+        verifying = false
         error = null
         scope.launch {
             try {
@@ -130,6 +132,7 @@ internal fun V23AccountOnboarding(
                         if (!finishReturning()) {
                             // A backend-authenticated identity is not proof of an
                             // existing Backlot Creator ID. Refresh before routing.
+                            verifying = true
                             val refresh = manager.refreshCreatorIdentity()
                             if (refresh.isFailure) {
                                 error = "Google connected, but we couldn't check your " +
@@ -167,6 +170,7 @@ internal fun V23AccountOnboarding(
             } catch (failure: Throwable) {
                 error = failure.message ?: "Google authentication failed."
             } finally {
+                verifying = false
                 busy = false
             }
         }
@@ -222,14 +226,19 @@ internal fun V23AccountOnboarding(
         else P4AccountEntryPolicy.backFrom(screen))
     }
 
-    if (!checkingExisting && screen == P4AccountEntryStep.CHOICE) {
+    if (!checkingExisting && (screen == P4AccountEntryStep.CHOICE || screen == P4AccountEntryStep.SIGN_IN)) {
         P4LivingAccountChoice(
-            playEntrance = livingEntranceRequested && !livingEntranceConsumed && session == null,
+            playEntrance = screen == P4AccountEntryStep.CHOICE && livingEntranceRequested && !livingEntranceConsumed && session == null,
             onEntranceFinished = { livingEntranceConsumed = true },
             onCreate = { enter(P4AccountEntryStep.SIGN_UP) },
             onSignIn = { enter(P4AccountEntryStep.SIGN_IN) },
             onContinueLocally = onContinueLocally,
             error = error,
+            screen = screen,
+            busy = busy,
+            verifying = verifying,
+            onGoogleSignIn = { startGoogleAuthentication(P4AccountIntent.SIGN_IN) },
+            onBack = { enter(P4AccountEntryStep.CHOICE) },
         )
         return
     }
@@ -264,24 +273,6 @@ internal fun V23AccountOnboarding(
                         Spacer(Modifier.width(5.dp))
                         Text("Back")
                     }
-                }
-
-                if (screen == P4AccountEntryStep.SIGN_IN) {
-                    Spacer(Modifier.height(27.dp))
-                    Text("Welcome back.", color = ProjectorIvory,
-                        fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Sign in with Google to return to your Backlot account.",
-                        color = MutedText, fontSize = 13.sp, lineHeight = 19.sp)
-                    Spacer(Modifier.height(24.dp))
-                    Button(
-                        onClick = { startGoogleAuthentication(P4AccountIntent.SIGN_IN) },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
-                            .testTag("p4-sign-in-google"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ProjectorIvory, contentColor = CinemaBlack),
-                    ) { Text(if (busy) "CONNECTING…" else "SIGN IN WITH GOOGLE",
-                        fontWeight = FontWeight.SemiBold) }
                 }
 
                 if (screen == P4AccountEntryStep.SIGN_UP) {
