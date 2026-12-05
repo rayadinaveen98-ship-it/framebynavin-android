@@ -6,7 +6,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import com.framebynavin.app.MainActivity
 import androidx.compose.ui.test.*
 import com.framebynavin.app.data.CreatorGuidedTourStep
 import org.junit.Assert.assertEquals
@@ -16,11 +19,17 @@ import org.junit.Test
 
 /** Navigation layout supplies actual spotlight rectangles; no screenshot-size guesses. */
 class V207GuidedTourUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    // The signed Lab variant has no debug-only Compose host activity.
+    // Mount the isolated fixture in the real, manifest-declared Activity.
+    private fun setFixture(content: @Composable () -> Unit) {
+        rule.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
+    }
 
     @Test fun guideNavTargetsAreMeasuredInRootOnCurrentLayout() {
         val measured = mutableStateMapOf<PTab, Rect>()
-        rule.setContent {
+        setFixture {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     PBottomNav(
@@ -47,7 +56,7 @@ class V207GuidedTourUiTest {
     @Test fun optionalCoachHasSixProgressSegmentsAndExplicitExit() {
         var next = 0
         var exit = 0
-        rule.setContent {
+        setFixture {
             MaterialTheme {
                 V20GuidedFirstRunCoach(
                     step = CreatorGuidedTourStep.TODAY,
