@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -193,6 +194,7 @@ internal fun P4LivingAccountChoice(
     val ready = ms >= P4ContinuityTimeline.TOTAL_MS
     val h = P4ContinuityTimeline.progress(ms)
     val scroll = rememberScrollState()
+    val density = LocalDensity.current
     // Back during the noninteractive ident must not reveal the underlying OS.
     BackHandler(enabled = !ready || (screen == P4AccountEntryStep.SIGN_IN && busy)) { }
     LaunchedEffect(screen) { scroll.scrollTo(0) }
@@ -259,11 +261,11 @@ internal fun P4LivingAccountChoice(
                             delayMillis = P4SignInMotion.IN_DELAY_MS, easing = easing)) +
                             slideInVertically(tween(P4SignInMotion.IN_MS,
                                 delayMillis = P4SignInMotion.IN_DELAY_MS, easing = easing)) {
-                                (if (forward) 14.dp else -12.dp).roundToPx()
+                                with(density) { (if (forward) 14.dp else -12.dp).roundToPx() }
                             }
                         val exit = fadeOut(tween(P4SignInMotion.OUT_MS, easing = easing)) +
                             slideOutVertically(tween(P4SignInMotion.OUT_MS, easing = easing)) {
-                                (if (forward) -12.dp else 14.dp).roundToPx()
+                                with(density) { (if (forward) -12.dp else 14.dp).roundToPx() }
                             }
                         (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ ->
                             tween(P4SignInMotion.DURATION_MS, easing = LinearEasing)
