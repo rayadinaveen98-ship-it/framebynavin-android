@@ -3,7 +3,10 @@ package com.framebynavin.app.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import com.framebynavin.app.MainActivity
 import com.framebynavin.app.data.CreatorModeRegistry
 import com.framebynavin.app.data.CreatorPlatformRegistry
 import com.framebynavin.app.data.CreatorProfile
@@ -14,10 +17,16 @@ import org.junit.Test
 
 /** Historical test class name retained for the inherited emulator matrix. */
 class V207FirstRunUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    // The signed Lab variant has no debug-only Compose host activity.
+    // Mount the isolated fixture in the real, manifest-declared Activity.
+    private fun setFixture(content: @Composable () -> Unit) {
+        rule.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
+    }
 
     private fun show(onFinish: (CreatorProfile) -> Boolean) {
-        rule.setContent {
+        setFixture {
             MaterialTheme {
                 V18CreatorOnboarding(
                     profile = CreatorProfile(),
