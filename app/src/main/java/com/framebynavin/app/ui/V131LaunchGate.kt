@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.framebynavin.app.ui.theme.BacklotBackground
 import com.framebynavin.app.widget.CreatorWidgetLaunch
+import com.framebynavin.app.data.CreatorOsSettingsStore
+import com.framebynavin.app.cloud.CloudSyncManager
 
 internal object V151LaunchPolicy {
     /** Normal launches show the minimal 3-panel signature; widget/deep-link launches remain instant. */
@@ -36,6 +38,26 @@ internal object V151SetupPolicy {
 @Composable
 fun V131LaunchGate(externalLaunch: CreatorWidgetLaunch?) {
     val context = LocalContext.current
+    // A single native composition owns both assemblies on a fresh, local
+    // first-run account-choice path. Never speculate about a signed-in identity.
+    val continuousEntry = remember {
+        if (externalLaunch != null) false else runCatching {
+            val settings = CreatorOsSettingsStore(context.applicationContext).snapshot()
+            P4LivingContinuityPolicy.eligible(
+                externalLaunch = false,
+                accountComplete = settings.accountOnboardingComplete,
+                setupComplete = settings.onboardingComplete,
+                profileComplete = settings.creatorProfile.isComplete,
+                hasSession = CloudSyncManager(context.applicationContext).localState().session != null,
+            )
+        }.getOrDefault(false)
+    }
+    if (continuousEntry) {
+        CompositionLocalProvider(LocalP4LivingEntrance provides (externalLaunch == null)) {
+            FrameByNavinV101BApp(externalLaunch = externalLaunch)
+        }
+        return
+    }
     val shouldShowIdent = remember(externalLaunch?.nonce) {
         V151LaunchPolicy.shouldShowCinematicIdent(externalLaunch = externalLaunch != null)
     }

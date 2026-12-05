@@ -118,7 +118,7 @@ private val livingEdgePaths = listOf(
 )
 
 /** Elliptical radial light. No offscreen blur or additional image assets. */
-private fun DrawScope.livingGlow(
+internal fun DrawScope.livingGlow(
     center: Offset, rx: Float, ry: Float, brush: Brush, opacity: Float,
 ) {
     if (opacity <= 0f || rx <= 0f || ry <= 0f) return
@@ -168,9 +168,13 @@ private fun LivingAtmosphere(ms: Long) {
 }
 
 @Composable
-private fun LivingPanel(index: Int, ms: Long) {
+internal fun LivingPanel(
+    index: Int, ms: Long, extraRotation: Float = 0f,
+    extraScale: Float = 1f, extraHighlight: Float = 0f,
+) {
     val spec = P3SignatureTimeline.panels[index]
     val frame = P3SignatureTimeline.panel(ms, index)
+    val highlight = (frame.highlight + extraHighlight).coerceIn(0f, 1f)
     val edge = remember(index) { PathParser().parsePathString(livingEdgePaths[index]).toPath() }
     val edgeBrush = remember {
         Brush.linearGradient(
@@ -185,16 +189,16 @@ private fun LivingPanel(index: Int, ms: Long) {
         alpha = frame.opacity
         translationX = frame.x * size.width / 108f
         translationY = frame.y * size.height / 108f
-        rotationZ = frame.rotation
-        scaleX = frame.scale
-        scaleY = frame.scale
+        rotationZ = frame.rotation + extraRotation
+        scaleX = frame.scale * extraScale
+        scaleY = frame.scale * extraScale
     }) {
         Image(painterResource(livingPanelDrawables[index]), contentDescription = null,
             modifier = Modifier.fillMaxSize())
         Canvas(Modifier.fillMaxSize()) {
-            if (frame.highlight > 0f) {
+            if (highlight > 0f) {
                 scale(size.width / 108f, size.height / 108f, pivot = Offset.Zero) {
-                    drawPath(edge, edgeBrush, alpha = frame.highlight,
+                    drawPath(edge, edgeBrush, alpha = highlight,
                         style = Stroke(width = .65f, cap = StrokeCap.Round))
                 }
             }

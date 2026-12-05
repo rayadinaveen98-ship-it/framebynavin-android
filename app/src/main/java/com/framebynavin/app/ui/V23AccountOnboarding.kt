@@ -71,6 +71,8 @@ internal fun V23AccountOnboarding(
     }
     var username by rememberSaveable { mutableStateOf(profile?.username.orEmpty()) }
     val screen = P4AccountEntryStep.valueOf(screenName)
+    val livingEntranceRequested = LocalP4LivingEntrance.current
+    var livingEntranceConsumed by rememberSaveable { mutableStateOf(false) }
 
     fun reload() {
         session = manager.localState().session
@@ -220,6 +222,18 @@ internal fun V23AccountOnboarding(
         else P4AccountEntryPolicy.backFrom(screen))
     }
 
+    if (!checkingExisting && screen == P4AccountEntryStep.CHOICE) {
+        P4LivingAccountChoice(
+            playEntrance = livingEntranceRequested && !livingEntranceConsumed && session == null,
+            onEntranceFinished = { livingEntranceConsumed = true },
+            onCreate = { enter(P4AccountEntryStep.SIGN_UP) },
+            onSignIn = { enter(P4AccountEntryStep.SIGN_IN) },
+            onContinueLocally = onContinueLocally,
+            error = error,
+        )
+        return
+    }
+
     Surface(Modifier.fillMaxSize().testTag("p4-account-entry"), color = CinemaBlack) {
         Column(
             Modifier.fillMaxSize()
@@ -250,48 +264,6 @@ internal fun V23AccountOnboarding(
                         Spacer(Modifier.width(5.dp))
                         Text("Back")
                     }
-                } else {
-                    Spacer(Modifier.height(40.dp))
-                }
-
-                if (screen == P4AccountEntryStep.CHOICE) {
-                    Image(
-                        painter = painterResource(R.drawable.backlot_v198_brand_mark),
-                        contentDescription = "Backlot logo",
-                        modifier = Modifier.size(80.dp).testTag("p4-brand-mark"),
-                    )
-                    Text("Backlot", color = ProjectorIvory,
-                        fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-
-                    Spacer(Modifier.height(28.dp))
-                    Text("Your creative space awaits.", color = ProjectorIvory,
-                        fontSize = 29.sp, lineHeight = 35.sp,
-                        fontWeight = FontWeight.SemiBold)
-                    Text("Choose how you'd like to begin.", color = MutedText,
-                        fontSize = 14.sp, lineHeight = 20.sp)
-                    Spacer(Modifier.height(22.dp))
-                    Button(
-                        onClick = { enter(P4AccountEntryStep.SIGN_UP) },
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
-                            .testTag("p4-open-sign-up"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ProjectorIvory, contentColor = CinemaBlack),
-                        shape = RoundedCornerShape(14.dp),
-                    ) { Text("CREATE ACCOUNT", fontWeight = FontWeight.SemiBold) }
-                    OutlinedButton(
-                        onClick = { enter(P4AccountEntryStep.SIGN_IN) },
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
-                            .testTag("p4-open-sign-in"),
-                        border = BorderStroke(1.dp, CinemaLine),
-                        shape = RoundedCornerShape(14.dp),
-                    ) { Text("SIGN IN", color = ProjectorIvory,
-                        fontWeight = FontWeight.SemiBold) }
-                    Spacer(Modifier.height(9.dp))
-                    TextButton(
-                        onClick = onContinueLocally,
-                        modifier = Modifier.fillMaxWidth()
-                            .testTag("p4-continue-without-account"),
-                    ) { Text("Continue without account", color = MutedText) }
                 }
 
                 if (screen == P4AccountEntryStep.SIGN_IN) {
