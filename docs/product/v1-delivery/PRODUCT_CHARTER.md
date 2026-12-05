@@ -1,0 +1,12 @@
+# Backlot V1 — Product charter
+Date: 2026-12-05. Founder approved delivery approach in conversation. Deadline: 2026-12-30 IST. Target: launch-ready Lab V1; public Google Play availability depends on eligibility, review and final founder release approval.
+## Product
+Independent video creators; local-first personal production studio. Core journey: capture idea -> plan -> script -> produce -> prepare and record publication -> learn. Reminders, Personal OS, routines, and companions support the core, not compete with it.
+## Scope
+Refine existing Home/navigation, Ideas, project creation, workspace cohesion, script/research references, stage execution, calendar/planning, publishing handoff and learning. Preserve functioning Personal OS/reminders and existing records. Reliability, accessible layouts, actual device QA and required release compliance are in scope. Avoid wholesale rewrite.
+HOLD: advanced backup/restore/autosync/account deletion development, including Drive activation and proposed record-level sync. Preserve G1-G3 code, evidence, flags and current connected Lab behavior. No destructive changes, hosted migrations, paid services, extra AI/companions/wellness, direct publishing or video editing. Any safety/compliance requirement must be addressed before applicable public release; hold is not a compliance waiver.
+Local-first public edition is preferred in principle under approved approach; actual account/API reachability audit, production package/signing and flavor selection require explicit release-scope decision before code changes. No new spend without founder approval.
+## Ownership
+Founder controls scope, design direction, architecture changes, costs, promotion and release. Product lead coordinates multidisciplinary AI-assisted work, not actual staff. Routine scoped fixes delegated. GitHub is authoritative. Desktop Codex for actual emulator/implementation, Work for bounded research/design, Figma for approved layouts if available, chat for decisions; no simultaneous edits by Dot or other agents. No unattended work implied.
+## Success
+First useful action <=60s, text capture <=10s, voice start <=2 interactions, active project resume <=2 interactions, routine project setup <=30s (targets, not measured). Complete one real idea-to-publication-to-learning workflow; no P0/P1 defects; preserve data; measured performance, accessibility, reliability; signed evidence and founder acceptance. Public launch conditional.
