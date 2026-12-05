@@ -61,7 +61,10 @@ case "${1:-}" in
     run_one rollback com.framebynavin.app.cloud.PersonalCloudV2SnapshotDeviceTest#coveredRollbackDecisionSurvivesInterruptionAndRestoresOriginalHistory
     run_one drive-inventory-owner com.framebynavin.app.cloud.G3DriveInventoryReviewDeviceTest#reviewRequiresExplicitOpenAndRefusesChangedAccountDuringRead
     ;;
-  *) echo 'Expected opening, creator, or g3' >&2; exit 2 ;;
+  extended)
+    run_one full-opening-replay-and-entry com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedLaunchRoutesAndSixChapterTourWorkOffline
+    ;;
+  *) echo 'Expected opening, creator, g3, or extended' >&2; exit 2 ;;
 esac
 
 exit "$failed"
