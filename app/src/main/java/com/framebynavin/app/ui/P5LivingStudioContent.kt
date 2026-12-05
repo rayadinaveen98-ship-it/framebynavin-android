@@ -71,12 +71,11 @@ internal fun p5ReducedMotion(): Boolean {
     }
 }
 
-private val studioBase = Color(0xFF0C0D11)
-private val studioText = Color(0xFFF6F4F2)
-private val studioMuted = Color(0xFFAAA7AF)
-private val studioIvory = Color(0xFFF1EDE5)
-private fun studioAccent(guide: V144GuideIdentity): Color =
-    if (guide == V144GuideIdentity.MIRA) Color(0xFFDF9EB8) else Color(0xFF9B87D5)
+private val studioBase = P6OpeningPalette.background
+private val studioText = P6OpeningPalette.foreground
+private val studioMuted = P6OpeningPalette.supporting
+private val studioIvory = P6OpeningPalette.foreground
+private fun studioAccent(guide: V144GuideIdentity): Color = P6OpeningPalette.gold
 
 @Composable
 private fun LivingStudioLight(candidate: V144GuideIdentity, reduced: Boolean) {
@@ -122,7 +121,7 @@ private fun LivingStudioPortrait(
         }
         Crossfade(targetState = guide to pose,
             animationSpec = if (reduced) snap() else tween(P5LivingStudioPolicy.POSE_CHANGE_MS),
-            modifier = Modifier.fillMaxSize().padding(8.dp),
+            modifier = Modifier.fillMaxSize().padding(8.dp).p6SharedCompanion(guide),
             label = "p5LivingPose") { (character, characterPose) ->
             // Existing original artwork and breathing renderer, never redrawn.
             V144GuideCharacter(guide = character,
@@ -179,7 +178,7 @@ internal fun P5LivingStudioContent(
                 Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("YOUR CREATIVE COMPANION", color = Color(0xFFC7B8D8),
+                    Text("YOUR CREATIVE COMPANION", color = P6OpeningPalette.gold,
                         fontSize = 10.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center)
                     Text(if (confirmed == null) "Meet your\ncompanion." else "Let’s create together.",
@@ -202,7 +201,7 @@ internal fun P5LivingStudioContent(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             V145SelectableGuides.forEach { guide ->
                                 val selectedGuide = candidate == guide
-                                val accent = studioAccent(guide)
+                                val accent = P6OpeningPalette.red
                                 Surface(
                                     onClick = { previewName = guide.name; pose = P5CompanionPose.WELCOME },
                                     modifier = Modifier.weight(1f).heightIn(min = 60.dp)
@@ -212,8 +211,8 @@ internal fun P5LivingStudioContent(
                                             contentDescription = "Preview " + guide.displayName
                                         },
                                     shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, if (selectedGuide) accent else Color(0xFF403C49)),
-                                    color = if (selectedGuide) accent.copy(alpha = .12f) else Color(0xFF15141B),
+                                    border = BorderStroke(1.dp, if (selectedGuide) accent else P6OpeningPalette.line),
+                                    color = if (selectedGuide) P6OpeningPalette.selected else P6OpeningPalette.surface,
                                 ) {
                                     Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -233,7 +232,7 @@ internal fun P5LivingStudioContent(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
                                 .testTag("v217-choose-button-" + candidate.name),
                             colors = ButtonDefaults.buttonColors(containerColor = studioIvory,
-                                contentColor = Color(0xFF191719)),
+                                contentColor = P6OpeningPalette.background),
                             shape = RoundedCornerShape(14.dp)) {
                             Text("Continue with " + candidate.displayName,
                                 fontSize = 14.sp, fontWeight = FontWeight.SemiBold,

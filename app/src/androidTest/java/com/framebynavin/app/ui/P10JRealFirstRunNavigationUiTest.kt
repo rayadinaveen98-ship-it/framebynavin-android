@@ -126,7 +126,7 @@ class P10JRealFirstRunNavigationUiTest {
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 
         rule.onNodeWithText("Reminders & alerts").assertExists()
-        rule.onNodeWithText("5/5").assertExists()
+        rule.onNodeWithText("05 / 05").assertExists()
         // No OS permission is requested by the test; permission setup is optional.
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 

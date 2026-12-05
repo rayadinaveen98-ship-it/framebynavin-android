@@ -89,49 +89,18 @@ internal object P4ContinuityTimeline {
     fun actions(ms: Long) = smooth(ms, 4820L, TOTAL_MS)
 }
 
-private val entryBase = Color(0xFF0C0D11)
-private val entryIvory = Color(0xFFF1EDE5)
-private val entryText = Color(0xFFF6F4F2)
-private val entryMuted = Color(0xFFAAA7AF)
+private val entryBase = P6OpeningPalette.background
+private val entryIvory = P6OpeningPalette.foreground
+private val entryText = P6OpeningPalette.foreground
+private val entryMuted = P6OpeningPalette.supporting
 
 @Composable
 private fun P4LivingAtmosphere(ms: Long) {
-    val base = remember {
-        Brush.radialGradient(0f to Color(0xFF202235), .48f to Color(0xFF14151E),
-            1f to entryBase, center = Offset.Zero, radius = 1f)
-    }
-    val blue = remember {
-        Brush.radialGradient(listOf(Color(0xFF687BFF).copy(alpha = .22f),
-            Color(0xFF687BFF).copy(alpha = 0f)), center = Offset.Zero, radius = 1f)
-    }
-    val warm = remember {
-        Brush.radialGradient(listOf(Color(0xFFEAA18A).copy(alpha = .16f),
-            Color(0xFFEAA18A).copy(alpha = 0f)), center = Offset.Zero, radius = 1f)
-    }
-    val violet = remember {
-        Brush.radialGradient(listOf(Color(0xFF9780CC).copy(alpha = .10f),
-            Color(0xFF9780CC).copy(alpha = 0f)), center = Offset.Zero, radius = 1f)
-    }
-    Canvas(Modifier.fillMaxSize()) {
-        val unit = minOf(size.width / 360f, 1.dp.toPx())
-        val h = P4ContinuityTimeline.progress(ms)
-        val uy = size.height / 780f
-        fun at(x: Float, y: Float) = Offset(size.width / 2f + (x - 180f) * unit, y * uy)
-        val top = P3SignatureTimeline.panel(ms, 0)
-        val lower = P3SignatureTimeline.panel(ms, 2)
-        val t = P4ContinuityTimeline.panel(ms, 0)
-        val b = P4ContinuityTimeline.panel(ms, 2)
-        val light = P3SignatureTimeline.light(ms)
-        livingGlow(at(180f, 360f - 177f * h), (216f + 25f * h) * unit,
-            (230f + 45f * h) * unit, base, P3SignatureTimeline.atmosphere(ms) + .15f * h)
-        livingGlow(at(157f + top.x * .7f + t.x + 5f * h,
-            337f + top.y * .7f - 158f * t.progress + t.y + 14f * h),
-            115f * unit, 105f * unit, blue, light * .9f + .15f * h)
-        livingGlow(at(190f + lower.x * .7f + b.x,
-            380f + lower.y * .7f - 158f * b.progress + b.y + 26f * h),
-            100f * unit, 100f * unit, warm, light * .73f * (1f - .6f * h))
-        livingGlow(at(180f, 165f), 198f * unit, 195f * unit, violet, .8f * h)
-    }
+    val handoff = P4ContinuityTimeline.progress(ms)
+    P6OpeningAtmosphere(
+        centerFraction = .44f - .24f * handoff,
+        strength = .3f + .7f * P3SignatureTimeline.smooth(ms, 300L, 2100L),
+    )
 }
 
 /**
@@ -223,7 +192,7 @@ internal fun P4LivingAccountChoice(
         val markSize = (geometry.markDp * 152f / 130f).dp * referenceUnit.value
         val finalScale = 130f / 152f
         val destinationY = maxOf(markSize / 2f + 12.dp, safeHeight * (geometry.centerY / 780f))
-        val startY = maxOf(markSize / 2f + 12.dp, safeHeight * (351f / 780f))
+        val startY = maxOf(markSize / 2f + 12.dp, safeHeight * .44f)
         val travel = startY - destinationY
         val headerY = maxOf(safeHeight * geometry.headerFraction,
             destinationY + markSize / 2f + (24f - 12f * compact).dp)
@@ -336,28 +305,28 @@ internal fun P4LivingAccountChoice(
                                 Button(onClick = onCreate, enabled = ready && screen == P4AccountEntryStep.CHOICE,
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("p4-open-sign-up"),
                                     colors = ButtonDefaults.buttonColors(containerColor = entryIvory,
-                                        contentColor = Color(0xFF191719), disabledContainerColor = entryIvory,
-                                        disabledContentColor = Color(0xFF191719)),
+                                        contentColor = P6OpeningPalette.background, disabledContainerColor = entryIvory,
+                                        disabledContentColor = P6OpeningPalette.background),
                                     shape = RoundedCornerShape(14.dp)) {
                                     Text("Create account", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 }
                                 OutlinedButton(onClick = onSignIn, enabled = ready && screen == P4AccountEntryStep.CHOICE,
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("p4-open-sign-in"),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE9E5DF),
-                                        disabledContentColor = Color(0xFFE9E5DF)),
-                                    border = BorderStroke(1.dp, Color(0xFF4B4853)), shape = RoundedCornerShape(14.dp)) {
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = P6OpeningPalette.foreground,
+                                        disabledContentColor = P6OpeningPalette.foreground),
+                                    border = BorderStroke(1.dp, Color(0xFF514A41)), shape = RoundedCornerShape(14.dp)) {
                                     Text("Sign in", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 }
                                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = .07f))
-                                    Text("OR", color = Color(0xFFAAA7AF), fontSize = 10.sp, letterSpacing = 1.4.sp)
+                                    Text("OR", color = P6OpeningPalette.supporting, fontSize = 10.sp, letterSpacing = 1.4.sp)
                                     HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = .07f))
                                 }
                                 TextButton(onClick = onContinueLocally, enabled = ready && screen == P4AccountEntryStep.CHOICE,
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("p4-continue-without-account"),
-                                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFBFBAC3),
-                                        disabledContentColor = Color(0xFFBFBAC3))) {
+                                    colors = ButtonDefaults.textButtonColors(contentColor = P6OpeningPalette.supporting,
+                                        disabledContentColor = P6OpeningPalette.supporting)) {
                                     Text("Continue without account", fontSize = 14.sp, textAlign = TextAlign.Center)
                                 }
                                 if (!error.isNullOrBlank()) {
@@ -378,7 +347,7 @@ internal fun P4LivingAccountChoice(
                 modifier = Modifier.align(Alignment.TopStart)
                     .padding(start = 12.dp, top = 8.dp).heightIn(min = 48.dp)
                     .testTag("p4-back"),
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFDDD9E2)),
+                colors = ButtonDefaults.textButtonColors(contentColor = P6OpeningPalette.foreground),
             ) {
                 Icon(Icons.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
@@ -400,7 +369,7 @@ internal fun P4LivingAccountChoice(
                         translationY = (9f * (1f - w) - 10f * h).dp.toPx()
                     })
                 Spacer(Modifier.height(11.dp))
-                Text("BUILT FOR CREATORS", color = entryMuted, fontSize = 10.sp,
+                Text("BUILT FOR CREATORS", color = P6OpeningPalette.gold, fontSize = 10.sp,
                     fontWeight = FontWeight.Medium, letterSpacing = (2.4f + 1.25f * (1f - g)).sp,
                     modifier = Modifier.graphicsLayer {
                         alpha = P4ContinuityTimeline.tagline(ms)

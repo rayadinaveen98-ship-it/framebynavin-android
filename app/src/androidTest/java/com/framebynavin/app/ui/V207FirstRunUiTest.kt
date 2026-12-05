@@ -40,19 +40,19 @@ class V207FirstRunUiTest {
         show { saved.value = it; true }
         val mode = CreatorModeRegistry.labels.first()
         val platform = CreatorPlatformRegistry.supportedPlatforms.first()
-        rule.onNodeWithText("1/5").assertExists()
+        rule.onNodeWithText("01 / 05").assertExists()
         rule.onNodeWithText(mode).performClick()
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
-        rule.onNodeWithText("2/5").assertExists()
+        rule.onNodeWithText("02 / 05").assertExists()
         rule.onNodeWithText(platform).performClick()
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
-        rule.onNodeWithText("3/5").assertExists()
+        rule.onNodeWithText("03 / 05").assertExists()
         // Production styles remain optional, and skipping must not block setup.
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
-        rule.onNodeWithText("4/5").assertExists()
+        rule.onNodeWithText("04 / 05").assertExists()
         rule.onNodeWithText("Publish consistently").performClick()
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
-        rule.onNodeWithText("5/5").assertExists()
+        rule.onNodeWithText("05 / 05").assertExists()
         rule.onNodeWithText("Reminders & alerts", substring = true).assertExists()
         // Do not require notification/battery permissions to save a valid profile.
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
@@ -69,9 +69,9 @@ class V207FirstRunUiTest {
         val mode = CreatorModeRegistry.labels.first()
         rule.onNodeWithText(mode).performClick()
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
-        rule.onNodeWithText("2/5").assertExists()
+        rule.onNodeWithText("02 / 05").assertExists()
         rule.onNodeWithTag("v197-onboarding-back").performClick()
-        rule.onNodeWithText("1/5").assertExists()
+        rule.onNodeWithText("01 / 05").assertExists()
         rule.onNodeWithTag("v197-onboarding-primary").assertIsEnabled()
     }
 }

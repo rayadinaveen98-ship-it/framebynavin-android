@@ -30,7 +30,7 @@ internal object P4StudioIdentityPolicy {
     data class Geometry(val markDp: Float, val centerY: Float, val headerFraction: Float)
     fun geometry(compact: Float): Geometry {
         val p = compact.coerceIn(0f, 1f)
-        return Geometry(130f - 44f * p, 193f - 76f * p, .39f - .15f * p)
+        return Geometry(130f - 44f * p, 156f - 70.2f * p, .36f - .15f * p)
     }
     data class Preview(val initial: String, val name: String, val handle: String)
     fun preview(displayName: String, username: String): Preview {
@@ -52,10 +52,10 @@ internal object P4StudioIdentityPolicy {
     }
 }
 
-private val identityText = Color(0xFFF6F4F2)
-private val identityMuted = Color(0xFFAAA7AF)
-private val identityIvory = Color(0xFFF1EDE5)
-private val identityInk = Color(0xFF191719)
+private val identityText = P6OpeningPalette.foreground
+private val identityMuted = P6OpeningPalette.supporting
+private val identityIvory = P6OpeningPalette.foreground
+private val identityInk = P6OpeningPalette.background
 
 @Composable
 private fun IdentityHeadline(title: String, description: String, compact: Boolean = false) {
@@ -76,7 +76,7 @@ private fun IdentityFeedback(error: String?) {
         modifier = Modifier.fillMaxWidth().testTag("p4-account-error")
             .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .025f),
-        border = BorderStroke(1.dp, Color(0xFF514B5E)),
+        border = BorderStroke(1.dp, Color(0xFF633934)),
     ) {
         Text(error, color = identityText, fontSize = 13.sp, lineHeight = 19.sp,
             modifier = Modifier.padding(14.dp))
@@ -156,13 +156,13 @@ internal fun P4StudioIdentityContent(
                 val preview = P4StudioIdentityPolicy.preview(displayName, username)
                 Surface(Modifier.fillMaxWidth().testTag("p4-identity-preview"),
                     color = Color.White.copy(alpha = .02f),
-                    border = BorderStroke(1.dp, Color(0xFF464051)),
+                    border = BorderStroke(1.dp, P6OpeningPalette.line),
                     shape = RoundedCornerShape(14.dp)) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(44.dp).clip(CircleShape).background(
-                            Brush.linearGradient(listOf(Color(0xFF655CA0), Color(0xFFB48AAF)))),
+                            Brush.linearGradient(listOf(Color(0xFF30281A), Color(0xFF30281A)))),
                             contentAlignment = Alignment.Center) {
-                            Text(preview.initial, color = Color.White, fontSize = 18.sp,
+                            Text(preview.initial, color = P6OpeningPalette.gold, fontSize = 18.sp,
                                 fontWeight = FontWeight.Medium, maxLines = 1,
                                 overflow = TextOverflow.Clip)
                         }
@@ -179,12 +179,12 @@ internal fun P4StudioIdentityContent(
                 Spacer(Modifier.height(18.dp))
                 val fieldColors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = identityText, unfocusedTextColor = identityText,
-                    focusedBorderColor = Color(0xFFB09CD8), unfocusedBorderColor = Color(0xFF625D6C),
-                    focusedLabelColor = Color(0xFFD8C9F4), unfocusedLabelColor = identityMuted,
+                    focusedBorderColor = P6OpeningPalette.gold, unfocusedBorderColor = Color(0xFF534C43),
+                    focusedLabelColor = P6OpeningPalette.gold, unfocusedLabelColor = identityMuted,
                     focusedContainerColor = Color.White.copy(alpha = .025f),
                     unfocusedContainerColor = Color.White.copy(alpha = .025f),
                     focusedPlaceholderColor = identityMuted, unfocusedPlaceholderColor = identityMuted,
-                    cursorColor = Color(0xFFD8C9F4),
+                    cursorColor = P6OpeningPalette.gold,
                 )
                 OutlinedTextField(value = displayName, onValueChange = onDisplayNameChange,
                     enabled = enabled && !busy, singleLine = true,

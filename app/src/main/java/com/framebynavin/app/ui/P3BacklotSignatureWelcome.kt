@@ -105,7 +105,7 @@ internal object P3SignatureTimeline {
     fun light(ms: Long) = smooth(ms, 280L, 1300L) * (1f - .63f * smooth(ms, 2400L, 3450L))
 }
 
-private val livingBase = Color(0xFF0C0D11)
+private val livingBase = P6OpeningPalette.background
 private val livingPanelDrawables = listOf(
     R.drawable.p3_backlot_top_panel,
     R.drawable.p3_backlot_middle_panel,
@@ -136,37 +136,11 @@ internal fun DrawScope.livingGlow(
 
 @Composable
 private fun LivingAtmosphere(ms: Long) {
-    val base = remember {
-        Brush.radialGradient(
-            0f to Color(0xFF202235), .48f to Color(0xFF14151E), 1f to livingBase,
-            center = Offset.Zero, radius = 1f,
-        )
-    }
-    val blue = remember {
-        Brush.radialGradient(
-            listOf(Color(0xFF687BFF).copy(alpha = .22f), Color(0xFF687BFF).copy(alpha = 0f)),
-            center = Offset.Zero, radius = 1f,
-        )
-    }
-    val warm = remember {
-        Brush.radialGradient(
-            listOf(Color(0xFFEAA18A).copy(alpha = .16f), Color(0xFFEAA18A).copy(alpha = 0f)),
-            center = Offset.Zero, radius = 1f,
-        )
-    }
-    Canvas(Modifier.fillMaxSize()) {
-        val unit = minOf(size.width / 360f, 1.dp.toPx())
-        val origin = Offset(size.width / 2f - 180f * unit, size.height / 2f - 390f * unit)
-        fun at(x: Float, y: Float) = origin + Offset(x * unit, y * unit)
-        val top = P3SignatureTimeline.panel(ms, 0)
-        val lower = P3SignatureTimeline.panel(ms, 2)
-        val light = P3SignatureTimeline.light(ms)
-        livingGlow(at(180f, 360f), 216f * unit, 230f * unit, base, P3SignatureTimeline.atmosphere(ms))
-        livingGlow(at(157f + top.x * .7f, 337f + top.y * .7f), 115f * unit, 105f * unit, blue, light * .9f)
-        livingGlow(at(190f + lower.x * .7f, 380f + lower.y * .7f), 100f * unit, 100f * unit, warm, light * .73f)
-    }
+    P6OpeningAtmosphere(
+        centerFraction = .44f,
+        strength = .3f + .7f * P3SignatureTimeline.smooth(ms, 300L, 2100L),
+    )
 }
-
 @Composable
 internal fun LivingPanel(
     index: Int, ms: Long, extraRotation: Float = 0f,
@@ -286,7 +260,7 @@ internal fun P3BacklotSignatureWelcome(onFinished: () -> Unit) {
                     alpha = wordmark
                     translationY = (9f * (1f - wordmark)).dp.toPx()
                 },
-                color = Color(0xFFF6F4F2),
+                color = P6OpeningPalette.foreground,
                 fontSize = 32.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-.75f + 1.5f * (1f - wordmark)).sp,
                 textAlign = TextAlign.Center,
@@ -298,7 +272,7 @@ internal fun P3BacklotSignatureWelcome(onFinished: () -> Unit) {
                     alpha = tagline
                     translationY = (4f * (1f - tagline)).dp.toPx()
                 },
-                color = Color(0xFFAAA7AF),
+                color = P6OpeningPalette.gold,
                 fontSize = 10.sp, fontWeight = FontWeight.Medium,
                 letterSpacing = (2.4f + 1.25f * (1f - tagline)).sp,
                 textAlign = TextAlign.Center,

@@ -1440,14 +1440,14 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                 settings = settingsStore.snapshot()
             },
         )
-    } else if (P5LivingStudioPolicy.showGate(gate, p5CelebrationActive)) {
-        // New creators choose the companion before the restored five-page setup.
-        // A confirmed selection has already been saved; hold only its celebration.
-        // Do NOT show this gate to existing users whose setup is complete.
-        P5LivingCompanionGate(onCelebrationActive = { p5CelebrationActive = it })
-    } else if (gate == P6aUnifiedFirstRunGate.FIVE_PAGE_SETUP) {
-        // The ORIGINAL five-page Creator onboarding is the sole new-user
-        // setup for all. It is independent of tab, Personal OS or old focus.
+    } else if (P5LivingStudioPolicy.showGate(gate, p5CelebrationActive) ||
+        gate == P6aUnifiedFirstRunGate.FIVE_PAGE_SETUP) {
+        // D17: same visual host for selection and the original five-page setup.
+        // Durable account/companion/recovery routing remains above this surface.
+        P6OpeningActHost(
+            showCompanion = P5LivingStudioPolicy.showGate(gate, p5CelebrationActive),
+            onCelebrationActive = { p5CelebrationActive = it },
+        ) {
         V18CreatorOnboarding(
             profile = settings.creatorProfile,
             notificationsReady = permissions.notifications,
@@ -1482,6 +1482,7 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                 completed
             },
         )
+        }
     }
 
     if (

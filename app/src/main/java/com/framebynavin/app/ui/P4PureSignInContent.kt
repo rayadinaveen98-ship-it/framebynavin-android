@@ -54,8 +54,8 @@ internal fun P4PureSignInContent(
     busy: Boolean, verifying: Boolean, reduced: Boolean, enabled: Boolean,
     error: String?, onGoogle: () -> Unit,
 ) {
-    val text = Color(0xFFF6F4F2)
-    val muted = Color(0xFFAAA7AF)
+    val text = P6OpeningPalette.foreground
+    val muted = P6OpeningPalette.supporting
     val googleNeutral = Color(0xFFF2F2F2)
     val googleInk = Color(0xFF1F1F1F)
     Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(),
@@ -105,7 +105,7 @@ internal fun P4PureSignInContent(
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 shape = RoundedCornerShape(12.dp),
                 color = Color.White.copy(alpha = .025f),
-                border = BorderStroke(1.dp, Color(0xFF514B5E)),
+                border = BorderStroke(1.dp, Color(0xFF633934)),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(feedback.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)

@@ -123,6 +123,7 @@ internal fun V144GuideChoiceGate(content: @Composable () -> Unit) {
 @Composable
 internal fun P5LivingCompanionGate(
     onCelebrationActive: (Boolean) -> Unit,
+    holdUntilDisposed: Boolean = false,
     content: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -134,7 +135,9 @@ internal fun P5LivingCompanionGate(
     androidx.compose.runtime.LaunchedEffect(confirmed) {
         if (confirmed != null) {
             kotlinx.coroutines.delay(P5LivingStudioPolicy.celebrationMs(reduced))
-            confirmed = null
+            // A shared transition needs the outgoing confirmed portrait to
+            // remain composed until the destination has completed its handoff.
+            if (!holdUntilDisposed) confirmed = null
             activeCallback(false)
         }
     }
