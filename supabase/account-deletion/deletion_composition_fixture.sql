@@ -31,7 +31,16 @@ declare
   media_token uuid;
   after_retry uuid;
   found_metadata record;
+  assertions_enabled boolean := false;
 begin
+  begin
+    assert false, 'composition assertion probe';
+  exception when assert_failure then
+    assertions_enabled := true;
+  end;
+  if not assertions_enabled then
+    raise exception 'Deletion composition fixture requires PL/pgSQL assertions';
+  end if;
   insert into auth.users values(a),(b);
   insert into public.personal_sync_heads values(a),(b);
   insert into storage.objects values(a::text || '/a',a,a::text),(b::text || '/b',b,b::text);
