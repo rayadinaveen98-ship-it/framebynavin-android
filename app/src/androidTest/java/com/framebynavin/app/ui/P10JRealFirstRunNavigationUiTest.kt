@@ -139,6 +139,11 @@ class P10JRealFirstRunNavigationUiTest {
 
         rule.onNodeWithText("Reminders & alerts").assertExists()
         rule.onNodeWithText("05 / 05").assertExists()
+        if (interrupt) {
+            rule.activityRule.scenario.recreate()
+            awaitText("05 / 05")
+            rule.onNodeWithTag("v197-onboarding-primary").assertExists()
+        }
         // No OS permission is requested by the test; permission setup is optional.
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 
@@ -205,6 +210,7 @@ class P10JRealFirstRunNavigationUiTest {
         val saved = CreatorOsSettingsStore(context).snapshot()
         assertTrue(saved.accountOnboardingComplete && saved.onboardingComplete && saved.creatorProfile.isComplete)
         assertEquals("Publish consistently", saved.creatorProfile.primaryGoal)
+        assertTrue(CreatorPlatformRegistry.supportedPlatforms.first() in saved.creatorProfile.platforms)
         assertEquals(V144GuideIdentity.MIRA.name, context.getSharedPreferences(
             "backlot_character_identity_v151", android.content.Context.MODE_PRIVATE,
         ).getString("selected_character", null))
