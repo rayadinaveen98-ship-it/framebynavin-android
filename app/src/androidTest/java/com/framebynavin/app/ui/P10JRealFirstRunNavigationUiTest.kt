@@ -236,8 +236,10 @@ class P10JRealFirstRunNavigationUiTest {
 
         // Exercise the intent contract that installed widgets and reminders send.
         openExternal(CreatorWidgetContract.ACTION_OPEN_REMINDERS)
-        awaitTag("v2232-open-personal", timeoutMs = 30_000L)
+        awaitTag("v2232-personal-space-switcher", timeoutMs = 30_000L)
         noOnboardingLoop()
+        rule.onNodeWithTag("v2232-open-creator").performClick()
+        awaitTag("v2232-open-personal", timeoutMs = 30_000L)
         openExternal(PersonalDeliveryContract.ACTION_OPEN_PERSONAL)
         awaitTag("v2232-personal-space-switcher", timeoutMs = 30_000L)
         noOnboardingLoop()
