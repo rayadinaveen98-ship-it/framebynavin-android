@@ -8,6 +8,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -150,6 +152,14 @@ internal fun P4LivingAccountChoice(
     verifying: Boolean = false,
     onGoogleSignIn: () -> Unit = {},
     onBack: () -> Unit = {},
+    onGoogleSignUp: () -> Unit = {},
+    onReviewCreate: () -> Unit = {},
+    displayName: String = "",
+    username: String = "",
+    hasSession: Boolean = false,
+    onDisplayNameChange: (String) -> Unit = {},
+    onUsernameChange: (String) -> Unit = {},
+    onClaimCreatorId: () -> Unit = {},
 ) {
     val context = LocalContext.current.applicationContext
     val reduced = remember(context) {
@@ -196,20 +206,27 @@ internal fun P4LivingAccountChoice(
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     // Back during the noninteractive ident must not reveal the underlying OS.
-    BackHandler(enabled = !ready || (screen == P4AccountEntryStep.SIGN_IN && busy)) { }
+    BackHandler(enabled = !ready || (screen != P4AccountEntryStep.CHOICE && busy)) { }
     LaunchedEffect(screen) { scroll.scrollTo(0) }
+    val compact by animateFloatAsState(
+        targetValue = if (screen == P4AccountEntryStep.CREATOR_ID) 1f else 0f,
+        animationSpec = if (reduced) snap() else tween(P4SignInMotion.DURATION_MS, easing = P4SignInMotion.easing),
+        label = "p4-identity-header",
+    )
     BoxWithConstraints(Modifier.fillMaxSize().testTag("p4-account-entry")
-        .background(entryBase).statusBarsPadding().navigationBarsPadding()) {
+        .background(entryBase).statusBarsPadding().navigationBarsPadding().imePadding()) {
         val safeHeight = maxHeight
         val referenceUnit = minOf(maxWidth / 360f, 1.dp)
         // Adapt the approved 360x780 layout to usable viewport, with a minimum
         // logo/header gap and scrollable actions on compact or large-text devices.
-        val markSize = 152.dp * (referenceUnit.value)
+        val geometry = P4StudioIdentityPolicy.geometry(compact)
+        val markSize = (geometry.markDp * 152f / 130f).dp * referenceUnit.value
         val finalScale = 130f / 152f
-        val destinationY = maxOf(markSize / 2f + 12.dp, safeHeight * (193f / 780f))
+        val destinationY = maxOf(markSize / 2f + 12.dp, safeHeight * (geometry.centerY / 780f))
         val startY = maxOf(markSize / 2f + 12.dp, safeHeight * (351f / 780f))
         val travel = startY - destinationY
-        val headerY = maxOf(safeHeight * .39f, destinationY + markSize / 2f + 24.dp)
+        val headerY = maxOf(safeHeight * geometry.headerFraction,
+            destinationY + markSize / 2f + (24f - 12f * compact).dp)
         P4LivingAtmosphere(ms)
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll, enabled = ready)
@@ -255,7 +272,8 @@ internal fun P4LivingAccountChoice(
                         (EnterTransition.None togetherWith ExitTransition.None)
                             .using(SizeTransform(clip = false) { _, _ -> tween(0) })
                     } else {
-                        val forward = targetState == P4AccountEntryStep.SIGN_IN
+                        val forward = targetState != P4AccountEntryStep.CHOICE &&
+                            initialState != P4AccountEntryStep.CREATOR_ID
                         val easing = P4SignInMotion.easing
                         val enter = fadeIn(tween(P4SignInMotion.IN_MS,
                             delayMillis = P4SignInMotion.IN_DELAY_MS, easing = easing)) +
@@ -281,6 +299,16 @@ internal fun P4LivingAccountChoice(
                             busy = busy, verifying = verifying, reduced = reduced,
                             enabled = ready && screen == shown,
                             error = error, onGoogle = onGoogleSignIn,
+                        )
+                    } else if (shown != P4AccountEntryStep.CHOICE) {
+                        P4StudioIdentityContent(
+                            screen = shown, enabled = ready && screen == shown,
+                            busy = busy, verifying = verifying, reduced = reduced, error = error,
+                            displayName = displayName, username = username, hasSession = hasSession,
+                            onDisplayNameChange = onDisplayNameChange,
+                            onUsernameChange = onUsernameChange,
+                            onGoogle = onGoogleSignUp, onReviewCreate = onReviewCreate,
+                            onClaimCreatorId = onClaimCreatorId,
                         )
                     } else {
                         if (ms >= 4600L) {
@@ -344,7 +372,7 @@ internal fun P4LivingAccountChoice(
             }
             Spacer(Modifier.height(24.dp))
         }
-        if (screen == P4AccountEntryStep.SIGN_IN) {
+        if (screen != P4AccountEntryStep.CHOICE) {
             TextButton(
                 onClick = onBack, enabled = ready && !busy,
                 modifier = Modifier.align(Alignment.TopStart)

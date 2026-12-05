@@ -226,7 +226,7 @@ internal fun V23AccountOnboarding(
         else P4AccountEntryPolicy.backFrom(screen))
     }
 
-    if (!checkingExisting && (screen == P4AccountEntryStep.CHOICE || screen == P4AccountEntryStep.SIGN_IN)) {
+    if (!checkingExisting) {
         P4LivingAccountChoice(
             playEntrance = screen == P4AccountEntryStep.CHOICE && livingEntranceRequested && !livingEntranceConsumed && session == null,
             onEntranceFinished = { livingEntranceConsumed = true },
@@ -238,7 +238,26 @@ internal fun V23AccountOnboarding(
             busy = busy,
             verifying = verifying,
             onGoogleSignIn = { startGoogleAuthentication(P4AccountIntent.SIGN_IN) },
-            onBack = { enter(P4AccountEntryStep.CHOICE) },
+            onBack = {
+                enter(if (screen == P4AccountEntryStep.CREATOR_ID)
+                    P4AccountEntryStep.valueOf(creatorIdBackStep)
+                else P4AccountEntryPolicy.backFrom(screen))
+            },
+            onGoogleSignUp = { startGoogleAuthentication(P4AccountIntent.SIGN_UP) },
+            onReviewCreate = {
+                creatorIdBackStep = P4AccountEntryStep.ACCOUNT_REVIEW.name
+                enter(P4AccountEntryStep.CREATOR_ID)
+            },
+            displayName = displayName,
+            username = username,
+            hasSession = session != null,
+            onDisplayNameChange = { displayName = it.take(40) },
+            onUsernameChange = { raw ->
+                username = raw.lowercase().filter { ch ->
+                    ch in 'a'..'z' || ch in '0'..'9' || ch == '_'
+                }.take(24)
+            },
+            onClaimCreatorId = ::claimCreatorId,
         )
         return
     }
@@ -251,116 +270,11 @@ internal fun V23AccountOnboarding(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (checkingExisting) {
-                Spacer(Modifier.height(70.dp))
-                Text("Checking your account…", color = ProjectorIvory,
-                    fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                CircularProgressIndicator(Modifier.size(22.dp),
-                    color = MutedGold, strokeWidth = 2.dp)
-            } else {
-                if (screen != P4AccountEntryStep.CHOICE) {
-                    TextButton(
-                        onClick = {
-                            enter(if (screen == P4AccountEntryStep.CREATOR_ID)
-                                P4AccountEntryStep.valueOf(creatorIdBackStep)
-                            else P4AccountEntryPolicy.backFrom(screen))
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.testTag("p4-back"),
-                    ) {
-                        Icon(Icons.Outlined.ArrowBack, contentDescription = null,
-                            modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Back")
-                    }
-                }
-
-                if (screen == P4AccountEntryStep.SIGN_UP) {
-                    Spacer(Modifier.height(27.dp))
-                    Text("Create your account.", color = ProjectorIvory,
-                        fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Connect Google to create your Backlot identity. " +
-                        "If this account already exists, we'll take you to it.",
-                        color = MutedText, fontSize = 13.sp, lineHeight = 19.sp)
-                    Spacer(Modifier.height(24.dp))
-                    Button(
-                        onClick = { startGoogleAuthentication(P4AccountIntent.SIGN_UP) },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
-                            .testTag("p4-sign-up-google"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ProjectorIvory, contentColor = CinemaBlack),
-                    ) { Text(if (busy) "CONNECTING…" else "CONTINUE WITH GOOGLE",
-                        fontWeight = FontWeight.SemiBold) }
-                }
-
-                if (screen == P4AccountEntryStep.ACCOUNT_REVIEW) {
-                    Spacer(Modifier.height(27.dp))
-                    Text("Account needs setup.", color = ProjectorIvory,
-                        fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Google is connected, but we couldn't find a completed " +
-                        "Backlot Creator ID. You can explicitly create one, or return.",
-                        color = MutedText, fontSize = 13.sp, lineHeight = 20.sp)
-                    Spacer(Modifier.height(20.dp))
-                    Button(
-                        onClick = {
-                            creatorIdBackStep = P4AccountEntryStep.ACCOUNT_REVIEW.name
-                            enter(P4AccountEntryStep.CREATOR_ID)
-                        },
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
-                            .testTag("p4-review-create-account"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ProjectorIvory, contentColor = CinemaBlack),
-                    ) { Text("CREATE ACCOUNT", fontWeight = FontWeight.SemiBold) }
-                }
-
-                if (screen == P4AccountEntryStep.CREATOR_ID) {
-                    Spacer(Modifier.height(20.dp))
-                    Text("Finish creating your account.", color = ProjectorIvory,
-                        fontSize = 27.sp, lineHeight = 33.sp,
-                        fontWeight = FontWeight.SemiBold)
-                    Text("Choose the Creator ID shown on your Backlot profile.",
-                        color = MutedText, fontSize = 13.sp, lineHeight = 19.sp)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = displayName,
-                        onValueChange = { displayName = it.take(40) },
-                        modifier = Modifier.fillMaxWidth().testTag("p4-display-name"),
-                        label = { Text("Display name") },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { raw ->
-                            username = raw.lowercase().filter { ch ->
-                                ch in 'a'..'z' || ch in '0'..'9' || ch == '_'
-                            }.take(24)
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("p4-username"),
-                        prefix = { Text("@") },
-                        label = { Text("Username") },
-                        supportingText = { Text("3–24 letters, numbers or underscores") },
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = ::claimCreatorId,
-                        enabled = !busy && session != null &&
-                            displayName.trim().isNotBlank() &&
-                            P4AccountEntryPolicy.usernameAllowed(username),
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
-                            .testTag("p4-create-account"),
-                        colors = ButtonDefaults.buttonColors(containerColor = RecRed),
-                    ) { Text(if (busy) "CREATING…" else "CREATE ACCOUNT",
-                        fontWeight = FontWeight.SemiBold) }
-                }
-                if (!error.isNullOrBlank()) {
-                    Spacer(Modifier.height(9.dp))
-                    Text(error.orEmpty(), color = ProjectorIvory,
-                        fontSize = 12.sp, lineHeight = 18.sp,
-                        modifier = Modifier.testTag("p4-account-error"))
-                }
-            }
+            Spacer(Modifier.height(70.dp))
+            Text("Checking your account…", color = ProjectorIvory,
+                fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            CircularProgressIndicator(Modifier.size(22.dp),
+                color = MutedGold, strokeWidth = 2.dp)
         }
     }
 }

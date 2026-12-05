@@ -23,3 +23,6 @@ D13 approved. Fresh no-session normal first-run account choice hosts one native 
 
 ## Screen 03 source staging — Pure Continuity
 D14 recorded. Shared account-choice/sign-in surface with persistent mark/lighting, 360ms reversible content transition, existing Google handler, real connecting/verifying state and recoverable errors. Separate sign-up/review/Creator ID screens retained. Google neutral button is a small branding-driven deviation from preview; official asset fidelity and Android rendering must be checked. Test source staged; no compile, APK, CI, backend or stable changes. Next screen is Sign Up.
+
+## Screen 04 source staging — Studio Identity
+D15 approved and staged. Google registration, Creator ID form and existing account review share established entry surface. Compact logo transition, responsive live initials/name/handle preview, native text fields, preserved V23 validation/claim/auth, actual progress and server errors. Existing checking-account state retained. Native compile, auth, keyboard/accessibility and visual QA pending. No build/APK/backend/stable changes. Next review: Companion selection.
