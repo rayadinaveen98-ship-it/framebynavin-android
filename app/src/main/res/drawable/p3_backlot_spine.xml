@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Exact spine paths from backlot_v198_brand_mark; single persistent animated layer. -->
+    <path
+        android:fillColor="#181939"
+        android:pathData="M30,20 H62 C79,20 86,29 86,39 C86,46 82,51 77,54 C85,58 90,66 90,75 C90,89 80,91 62,91 H30 Z"/>
+    <path
+        android:pathData="M30,21 L66,21 C77,21 82,26 82,38 C82,43 80,47 76,50 L30,50 Z"
+        android:fillColor="#25204C"
+        android:fillAlpha="0.7"/>
+</vector>
