@@ -2,7 +2,10 @@ package com.framebynavin.app.ui
 
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import com.framebynavin.app.MainActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.framebynavin.app.data.CreatorProfile
 import com.framebynavin.app.data.CreatorTask
@@ -20,7 +23,13 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class V222ColdStartProjectsUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    // The signed Lab variant has no debug-only Compose host activity.
+    // Mount the isolated fixture in the real, manifest-declared Activity.
+    private fun setFixture(content: @Composable () -> Unit) {
+        rule.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
+    }
 
     @Test fun coldStartMutableTaskListLoadsHomeWithoutSwitchingTabs() {
         HardeningTestEnvironment.requireCiEmulator()
@@ -31,7 +40,7 @@ class V222ColdStartProjectsUiTest {
             platforms = setOf("YouTube"),
             primaryGoal = "Create meaningful cinema",
         )
-        rule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = profile,
