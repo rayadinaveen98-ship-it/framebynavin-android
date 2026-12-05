@@ -14,14 +14,19 @@ pkg=com.framebynavin.app.lab
 runner="$pkg.test/androidx.test.runner.AndroidJUnitRunner"
 adb shell pm list instrumentation | tee output/g3continuity/runtime/instrumentation.txt
 grep -Fq "$runner (target=$pkg)" output/g3continuity/runtime/instrumentation.txt
+failed=0
 run_one() {
-  local name="$1" cls="$2"
-  adb shell pm clear "$pkg" | grep -Fq Success
-  timeout 20m adb shell am instrument -w -r -e hardeningTestEnvironment ci-emulator -e class "$cls" "$runner" | tee "output/g3continuity/runtime/$name.txt"
-  grep -Eq '^OK \(1 test\)' "output/g3continuity/runtime/$name.txt"
-  ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "output/g3continuity/runtime/$name.txt"
+  local name="$1" cls="$2" log="output/g3continuity/runtime/$1.txt"
+  if adb shell pm clear "$pkg" | grep -Fq Success &&
+    timeout 20m adb shell am instrument -w -r -e hardeningTestEnvironment ci-emulator -e class "$cls" "$runner" | tee "$log" &&
+    grep -Eq '^OK \(1 test\)' "$log" &&
+    ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$log"; then
+    echo "PASS: $name" | tee -a output/g3continuity/runtime/result.txt
+  else
+    failed=1
+    echo "FAIL: $name" | tee -a output/g3continuity/runtime/result.txt
+  fi
   adb exec-out screencap -p > "output/g3continuity/runtime/$name-post-test.png" || true
-  echo "PASS: $name" | tee -a output/g3continuity/runtime/result.txt
 }
 
 case "${1:-}" in
@@ -58,3 +63,5 @@ case "${1:-}" in
     ;;
   *) echo 'Expected opening, creator, or g3' >&2; exit 2 ;;
 esac
+
+exit "$failed"
