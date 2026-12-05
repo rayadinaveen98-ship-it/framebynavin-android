@@ -40,6 +40,7 @@ jobs:
           run-id: '47563996259'
           github-token: ${{ github.token }}
           path: output/verified-opening-act/
+          merge-multiple: true
       - name: Retain the original signed app bytes
         shell: bash
         run: |
