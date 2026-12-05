@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=eff5a479db677b1ba0c84b708d31cd253b137fa8
+          BASE=d98ddd9e8d5a2a25a2f72c122ef91292bee6fd60
           git merge-base --is-ancestor "$BASE" HEAD
           test "$(git rev-parse "$BASE:app")" = "$(git rev-parse HEAD:app)"
           test "$(git rev-parse HEAD:app/src/main)" = "$(git rev-parse "$BASE:app/src/main")"
