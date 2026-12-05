@@ -156,7 +156,7 @@ internal fun P5LivingStudioContent(
             delay(P5LivingStudioPolicy.THINK_AFTER_MS)
             pose = P5LivingStudioPolicy.pose(P5LivingStudioPolicy.THINK_AFTER_MS, false, false)
             delay(P5LivingStudioPolicy.THINK_DURATION_MS)
-            pose = P5LivingStudioPolicy.WELCOME
+            pose = P5CompanionPose.WELCOME
         }
     }
     val shownPose = if (confirmed != null) P5CompanionPose.CELEBRATE else pose
