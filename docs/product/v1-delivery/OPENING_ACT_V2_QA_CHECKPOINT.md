@@ -12,3 +12,9 @@
 
 ## Follow-up evidence to reconcile before handover
 Source contains targeted `P4AccountEntryPolicyTest`, `V149LaunchPolicyTest`, `V151LaunchGateTest` for account/launch routing; `V145ProjectPulseDeepLinkTest` and `V2273WidgetMigrationUiTest` for widget/notification route signals. Determine whether evidence already exists or exercise applicable checks on the same signed pair. The initial offline matrix is deliberately not a real Google OAuth test. Explicitly distinguish policy-level reduced motion and account routing from actual device/native UI behavior. For real phone/tablet acceptance use the Lab build with test data; don't alter normal user data, uninstall stable, or activate held G3.
+
+
+## 19:10 UTC checkpoint
+PR #521 still points to the frozen QA commit; authoritative staging still points to `c86d954f5be04c0568a6d6c8683f497f6605b962`. The configured signed-task preflight passed. App/instrumentation Kotlin compilation is running, with no package or test claim. Do not restart or edit the frozen PR for a documentation change.
+
+Reconciled coverage for candidate follow-up: `P4AccountEntryPolicyTest` covers sign-in vs sign-up and completed local/Google profiles without requiring live credentials. `V149LaunchPolicyTest` and `V151LaunchGateTest` cover normal/repeated launches, external launch skips and setup gating at the policy level. Existing `V145ProjectPulseDeepLinkTest` is an exact Project intent route check, while `V2273WidgetMigrationUiTest` is a widget settings preview/disabled state check, not full launcher activation. Use these distinctions instead of grouping all cases under “passed” once the first APK is available. No app changes.
