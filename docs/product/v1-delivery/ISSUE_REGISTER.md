@@ -1,0 +1,21 @@
+# V1 issue and risk register
+Severity: P0 data loss/security/unusable; P1 major workflow; P2 moderate UX; P3 cosmetic. Priorities below are provisional pending runtime reproduction, not all confirmed bugs.
+| ID | Severity | Finding | Evidence/status |
+|---|---|---|---|
+| B01 | P1 | Data & Privacy status-bar overlap on scroll | observed owner screenshots; fix only if retained release route |
+| B02 | P2 | Content behind bottom nav | observed; inspect scroll clearance |
+| B03 | P1 | Combined restore unavailable copy alongside restore choice | observed disclosure inconsistency; preserve gates |
+| B04 | P2 | Passphrase removal displayed despite no ready passphrase | observed appearance; actual enabled state unverified |
+| B05 | P3 | Removed 1 projects grammar | observed |
+| B06 | P1 | Automatic new-user app tour absent | historical owner report; reproduce fresh install |
+| B07 | P1 | Reminder delivery across lockscreen, idle, reboot and permissions | historical reliability issues; current smoke normal, full matrix unverified |
+| B08 | P2 | Workspace tool cohesion and discoverability | source-based UX hypothesis; test complete journey |
+| B09 | P2 | Small 8–11sp labels and dense layouts | source-based risk; measure text scaling and contrast |
+| B10 | P1 | Public account deletion unavailable if account creation offered | verified closed feature; public local-only configuration or complete compliance required |
+| B11 | P1 | Production flavor points to original backend, Lab to separate backend | source; public flavor selection and no unintended calls required |
+| B12 | P1 | Play eligibility/test track unknown | external dependency |
+| B13 | P1 | Local restore activation/coverage not complete | staged G3 hold; no false backup safety claims |
+| B14 | P2 | Overlapping Today/Brief/Weekly/Quick Actions; Calendar secondary | source hypothesis, compare runtime task times |
+| B15 | P1 | Full Creator workflow, accessibility, startup/performance evidence missing | baseline blocker, not proof of failure |
+| B16 | P1 | Potential concurrent Dot work | activity unknown; reconcile before source edits |
+No known P0 proven from current smoke evidence; this does NOT certify absence. G3 live tests and record-level sync remain deferred, not fixed. Reclassify after measured reproduction.
