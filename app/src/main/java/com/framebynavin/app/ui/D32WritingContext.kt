@@ -60,6 +60,12 @@ internal fun D32ProjectWritingContext(task: CreatorTask) {
                                     val fields = WritingContextPolicy.brief(task)
                                     if (fields.isEmpty()) Text("No saved creative brief yet.", color = MutedText)
                                     fields.forEach { D32ContextText(it.label, it.value) }
+                                    val saved = task.workspace.scriptStudio
+                                    if (saved != null) {
+                                        val opening = WritingStudioPolicy.opening(saved)
+                                        D32ContextText(if (opening.explicitlySelected) "Saved selected opening"
+                                            else "Saved default opening preview", opening.text)
+                                    } else D32ContextText("Saved legacy opening", task.workspace.hook)
                                 }
                             }
                         }
@@ -134,7 +140,7 @@ private fun D32ContextSource(source: CreatorProjectReference?, missing: String) 
 private fun D32ContextMaterial(asset: CreatorProjectAsset?, missing: String) {
     val context = LocalContext.current
     var error by remember(asset) { mutableStateOf<String?>(null) }
-    D32ContextText("Material", asset?.label?.ifBlank { asset.location } ?: missing)
+    D32ContextText("Material", asset?.let { it.label.ifBlank { it.location } } ?: missing)
     if (asset != null) {
         D32ContextText("Type", asset.kind.name)
         D32ContextText("Saved notes", asset.notes)
