@@ -99,4 +99,44 @@ class WritingStudioPolicyTest {
         val studio = original.copy(beats = listOf(old, plain))
         assertEquals(old, WritingStudioPolicy.prepareSave(task(studio), studio).beats.first())
     }
+
+    @Test fun recoveredDestructiveChangesRequireFreshConfirmation() {
+        val draft = original.copy(beats = emptyList())
+        val pending = WritingStudioPolicy.pendingConfirmations(original, draft, auth())
+        assertEquals(setOf("locked"), pending.unlocked)
+        assertEquals(setOf("locked", "plain"), pending.removed)
+        val confirmed = WritingStudioPolicy.pendingConfirmations(original, draft,
+            auth(pending.unlocked, pending.removed))
+        assertTrue(confirmed.unlocked.isEmpty())
+        assertTrue(confirmed.removed.isEmpty())
+    }
+
+    @Test fun reorderingLockedSectionsNeedsNoConfirmation() {
+        val pending = WritingStudioPolicy.pendingConfirmations(original,
+            original.copy(beats = listOf(plain, locked)), auth())
+        assertTrue(pending.unlocked.isEmpty())
+        assertTrue(pending.removed.isEmpty())
+    }
+
+    @Test fun startersUseExplicitContentIntentWithoutChangingSavedScript() {
+        val film = task().copy(contentDna = CreatorContentDna(creatorModeId = "film_entertainment", archetypeId = "analysis"))
+        val music = task().copy(contentDna = CreatorContentDna(creatorModeId = "music_audio", archetypeId = "original_work"))
+        val report = task().copy(contentDna = CreatorContentDna(creatorModeId = "gaming", archetypeId = "news_update"))
+        assertEquals("Central thesis", WritingStudioPolicy.starterSections(film).first().label)
+        assertEquals("Opening motif", WritingStudioPolicy.starterSections(music).first().label)
+        assertEquals("Lead", WritingStudioPolicy.starterSections(report).first().label)
+        assertEquals(original, film.workspace.scriptStudio)
+        assertEquals(original, music.workspace.scriptStudio)
+        assertEquals("Opening", WritingStudioPolicy.starterSections(task()).first().label)
+    }
+
+    @Test fun proposedStarterSectionsContainUsefulPurposeAndNoMandatoryNarration() {
+        val project = task().copy(contentDna = CreatorContentDna(creatorModeId = "art_design", archetypeId = "process"))
+        val sections = WritingStudioPolicy.starterSections(project)
+        assertEquals("Creative intention", sections.first().label)
+        assertTrue(sections.all { it.label.isNotBlank() && it.purpose.isNotBlank() })
+        val added = sections.map { CreatorScriptBeat(label = it.label, purpose = it.purpose) }
+        assertTrue(added.all { WritingStudioPolicy.hasContent(it) && it.narration.isBlank() })
+    }
+
 }
