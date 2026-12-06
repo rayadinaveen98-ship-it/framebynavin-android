@@ -32,3 +32,5 @@ No known P0 proven from current smoke evidence; this does NOT certify absence. G
 - Signed Android test compile failed at five obsolete fixture callsites (Home and four Script/Publish/Recovery suites). Test fixtures updated; Android compile and display/navigation behavior not yet certified. Preserved 109 passing JVM results; no new app, backend or stable edits.
 
 - Entry matrix 146166431694 stalled only in the widget/reminder ActivityScenario test's cleanup; real warm/cold Android-intent check on same APK is underway. Independent same-base editor journals can potentially overwrite active data; test launched before repair. Keep safety acceptance open pending exact evidence.
+
+- Confirmed (P1 data safety on overlapping unsaved script editors): second independent same-base writer could overwrite first editor's draft. Reproduced on original signed app using synthetic data; source fix stages claimed journal and recovery preservation. [Exact fixed-byte evidence pending](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47686895212). No observed production or owner record change.
