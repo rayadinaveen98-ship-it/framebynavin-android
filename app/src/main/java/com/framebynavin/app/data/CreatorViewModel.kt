@@ -377,28 +377,23 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
         val index = tasks.indexOfFirst { it.id == id }
         if (index == -1) return null
         val current = tasks[index]
-        val formatChanged = current.platform != projectPlatform || current.contentType != projectFormat
-        val newTemplate = CreatorWorkflowEngine.templateFor(projectPlatform, projectFormat)
-        val nextStageIndex = if (formatChanged) {
-            CreatorWorkflowEngine.stageIndexFromProgress(current.progress, newTemplate.stages.size)
-        } else {
-            CreatorWorkflowEngine.stageIndex(current).coerceIn(0, newTemplate.stages.lastIndex)
-        }
-        val nextProgress = if (!formatChanged) current.progress
-        else if (current.status == TaskStatus.DONE) 100
-        else CreatorWorkflowEngine.progressForStage(nextStageIndex, newTemplate.stages.size)
+        val identity = ProjectWorkflowEditPolicy.resolve(
+            current, platform, contentType, contentDna,
+        ) ?: return null
+        val formatChanged = current.platform != identity.platform || current.contentType != identity.contentType
+        val workflowChanged = identity.templateChanged
 
         // Evaluate the creator's intent before touching live reminder state. In particular,
         // title/notes edits must not clear a snooze, working pause or acknowledged checkpoint.
         val requested = current.copy(
             title = title.trim(),
-            platform = projectPlatform,
-            contentType = projectFormat,
-            contentDna = storedDna,
+            platform = identity.platform,
+            contentType = identity.contentType,
+            contentDna = identity.contentDna,
             dueLabel = if (dueAtMillis == current.dueAtMillis) current.dueLabel else dueLabel.ifBlank { current.dueLabel },
             dueAtMillis = dueAtMillis,
-            progress = nextProgress,
-            workflowStageIndex = nextStageIndex,
+            progress = identity.progress,
+            workflowStageIndex = identity.stageIndex,
             reminderEnabled = enabled,
             reminderAtMillis = normalizedReminderAt,
             priority = priority,
@@ -419,7 +414,7 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
             autoRetryMaxAttempts = autoRetryMaxAttempts.coerceIn(1, 3),
             attentionPlan = attentionPlan,
         )
-        val refreshReminders = V171ProjectEditSafety.remindersNeedRefresh(current, requested, formatChanged)
+        val refreshReminders = V171ProjectEditSafety.remindersNeedRefresh(current, requested, formatChanged || workflowChanged)
         val configured = requested.copy(
             reminderEnabled = if (refreshReminders) enabled else current.reminderEnabled,
             reminderAtMillis = if (refreshReminders) normalizedReminderAt else current.reminderAtMillis,
