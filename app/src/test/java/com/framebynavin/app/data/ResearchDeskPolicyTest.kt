@@ -152,4 +152,31 @@ class ResearchDeskPolicyTest {
         assertTrue(ResearchDeskPolicy.searchMaterials(assets, "no match").isEmpty())
     }
 
+
+    @Test fun exactObservationTargetRejectsUnavailableTemplateStageOrRecord() {
+        val base = researchTask()
+        val template = CreatorWorkflowEngine.templateFor(base)
+        val stage = template.stages.first()
+        val owner = ResearchDeskPolicy.StageKey(template.id, stage.id)
+        val work = CreatorStageWork(template.id, stage.id, evidence = listOf(evidence("valid")))
+        val task = base.copy(workspace = base.workspace.copy(stageWork = listOf(work)))
+        assertTrue(ResearchDeskPolicy.canOpenObservation(task, ResearchDeskPolicy.ObservationTarget(owner)))
+        assertTrue(ResearchDeskPolicy.canOpenObservation(task, ResearchDeskPolicy.ObservationTarget(owner, "valid")))
+        assertFalse(ResearchDeskPolicy.canOpenObservation(task, ResearchDeskPolicy.ObservationTarget(owner, "absent")))
+        assertFalse(ResearchDeskPolicy.canOpenObservation(task, ResearchDeskPolicy.ObservationTarget(owner.copy(templateId = "other"))))
+        assertFalse(ResearchDeskPolicy.canOpenObservation(task, ResearchDeskPolicy.ObservationTarget(owner.copy(stageId = "absent"))))
+    }
+
+    @Test fun observationTargetRejectsClosedAndAmbiguousOwners() {
+        val base = researchTask()
+        val template = CreatorWorkflowEngine.templateFor(base)
+        val stage = template.stages.first()
+        val target = ResearchDeskPolicy.ObservationTarget(ResearchDeskPolicy.StageKey(template.id, stage.id))
+        val work = CreatorStageWork(template.id, stage.id)
+        assertFalse(ResearchDeskPolicy.canOpenObservation(base.copy(status = TaskStatus.DONE), target))
+        assertFalse(ResearchDeskPolicy.canOpenObservation(base.copy(status = TaskStatus.SKIPPED), target))
+        assertFalse(ResearchDeskPolicy.canOpenObservation(base.copy(archivedAtMillis = 1L), target))
+        assertFalse(ResearchDeskPolicy.canOpenObservation(base.copy(workspace = base.workspace.copy(stageWork = listOf(work, work))), target))
+    }
+
 }
