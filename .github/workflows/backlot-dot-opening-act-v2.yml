@@ -11,107 +11,35 @@ concurrency:
   group: backlot-dot-opening-act-v2-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  build-pair:
+  external-launch:
     if: github.event.pull_request.head.ref == 'dot/backlot-opening-act-v2-lab-20261205' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Guard unchanged candidate source and isolated test-only repairs
+      - name: Freeze app, backend and all reviewed test source
         shell: bash
         run: |
           set -euo pipefail
-          BASE=40b9554615ce159011de1bd35a583bf23d12aea4
-          TEST=36ba64d26f7e7af4946cf20d6cdd95d932469c4a
-          git merge-base --is-ancestor "$TEST" HEAD
-          git diff --exit-code "$BASE" HEAD -- . ':!app/src/androidTest' ':!.github/workflows/backlot-dot-opening-act-v2.yml' ':!tools/qa/backlot_dot_opening_act_v2.sh'
-          test "$(git rev-parse HEAD:app/src/androidTest)" = "$(git rev-parse "$TEST:app/src/androidTest")"
-          git diff --name-only "$BASE" "$TEST"
-          mkdir -p output/g3continuity/build output/g3continuity/apks
-          printf '%s\n' "$BASE" > output/g3continuity/build/app-source-sha.txt
-          git rev-parse HEAD > output/g3continuity/build/test-source-sha.txt
+          git diff --exit-code c82a43740a504edc8d9e1607557fa8776c4f09f3 HEAD -- . ':!.github/workflows/backlot-dot-opening-act-v2.yml' ':!tools/qa/backlot_dot_opening_act_v2.sh'
       - uses: actions/download-artifact@v4
         with:
-          artifact-ids: '15957509639'
-          run-id: '47575305773'
+          artifact-ids: '15961807216'
+          run-id: '47586256739'
           github-token: ${{ github.token }}
-          path: output/verified-opening-act/
           merge-multiple: true
-      - name: Retain the original signed app bytes
-        shell: bash
-        run: |
-          set -euo pipefail
-          cp output/verified-opening-act/app.apk output/g3continuity/apks/app.apk
-          printf '%s  %s\n' 'aba117af3e64ebe750e951660009e6d2625a97d76494907f5ff54ac8430ae5fc' output/g3continuity/apks/app.apk | sha256sum -c
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-      - name: Assemble only the corrected signed instrumentation APK
-        shell: bash
-        run: |
-          set -o pipefail
-          gradle :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
-            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
-            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
-            '-Porg.gradle.parallel=false' 2>&1 | tee output/g3continuity/build/test-package.log
-      - name: Verify original app and repaired test APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t tests < <(find app/build/outputs/apk/androidTest/personalStable -type f -name '*.apk')
-          test "${#tests[@]}" = 1
-          cp "${tests[0]}" output/g3continuity/apks/test.apk
-          (cd output/g3continuity/apks && sha256sum app.apk test.apk > SHA256SUMS)
-          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
-          test -x "$apksigner"
-          for apk in app test; do
-            "$apksigner" verify --print-certs "output/g3continuity/apks/$apk.apk" > "output/g3continuity/build/$apk-cert.txt"
-            grep -Fq 'certificate SHA-256 digest: f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0' "output/g3continuity/build/$apk-cert.txt"
-          done
-          cat output/g3continuity/build/{app,test}-source-sha.txt output/g3continuity/apks/SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Opening-Act-V2-extended-APK-pair
           path: output/g3continuity/apks/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Opening-Act-V2-extended-build-evidence
-          path: output/g3continuity/build/
-          if-no-files-found: warn
-          retention-days: 14
-  local-fixtures:
-    needs: build-pair
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [extended]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Opening-Act-V2-extended-APK-pair
-          path: output/g3continuity/apks/
-      - name: Verify pair and enable emulator hardware
+      - name: Verify original pair and enable emulator hardware
         shell: bash
         run: |
           set -euo pipefail
-          (cd output/g3continuity/apks && sha256sum -c SHA256SUMS)
+          cd output/g3continuity/apks
+          sha256sum -c SHA256SUMS
+          printf '%s  app.apk\n' 'aba117af3e64ebe750e951660009e6d2625a97d76494907f5ff54ac8430ae5fc' | sha256sum -c
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -124,11 +52,11 @@ jobs:
           heap-size: 512M
           disable-animations: true
           emulator-boot-timeout: 900
-          script: adb shell settings put global animator_duration_scale 0.0 && bash tools/qa/backlot_dot_opening_act_v2.sh ${{ matrix.suite }}
+          script: adb shell settings put global animator_duration_scale 0.0 && bash tools/qa/backlot_dot_opening_act_v2.sh external-shell
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Opening-Act-V2-${{ matrix.suite }}-runtime-evidence
+          name: Opening-Act-V2-cold-route-runtime-evidence
           path: output/g3continuity/runtime/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
