@@ -124,8 +124,11 @@ private fun D31ObservationCollection(task: CreatorTask) {
         }
     }
     Text("Observations", color = ProjectorIvory, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-    Text("Discoveries saved in your working stages. A saved observation is not independently verified.",
-        color = MutedText, fontSize = 13.sp, lineHeight = 19.sp)
+    val guidance = remember(task.contentDna) { AdaptiveResearchGuidance.forTask(task) }
+    Text(guidance.heading, color = MutedGold, fontSize = 14.sp)
+    Text(guidance.prompt, color = MutedText, fontSize = 13.sp, lineHeight = 19.sp)
+    Text("Saved discoveries from your working stages · not independently verified.",
+        color = MutedText, fontSize = 12.sp, lineHeight = 18.sp)
     Spacer(Modifier.height(8.dp))
     Text(if (ResearchDeskPolicy.editable(task)) "Add or edit observations in their owning Stage Desk."
         else "Saved observations · read only.", color = MutedGold, fontSize = 12.sp)
