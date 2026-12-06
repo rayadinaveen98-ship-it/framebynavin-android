@@ -62,7 +62,7 @@ internal fun P6IdeaNotebookReader(
                                 if (idea.notes.isNotBlank()) Text(idea.notes, color = ProjectorIvory, fontSize = 16.sp, lineHeight = 25.sp)
                             }
                         }
-                        if (idea.hasOriginalRecording) VoiceIdeaPlaybackControl(idea = idea)
+                        if (idea.hasOriginalRecording) VoiceIdeaPlaybackControl(idea = idea, expanded = true)
                         Surface(color = CinemaSurface, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, CinemaLine)) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(IdeaVaultLabels.category(idea.category), color = MutedGold, fontSize = 12.sp)

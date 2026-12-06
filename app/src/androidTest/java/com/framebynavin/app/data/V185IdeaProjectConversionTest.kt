@@ -26,6 +26,27 @@ class V185IdeaProjectConversionTest {
         IdeaVaultStore(context).save(listOf(idea))
     }
 
+    @Test fun unscheduledConversionIsIdempotentAndNeverArmsReminders() = runBlocking {
+        seed()
+        val req = request().copy(dueAtMillis = 0L)
+        val id = IdeaProjectConversion(context).convert(req)
+        assertEquals(id, IdeaProjectConversion(context).convert(req))
+        val task = TaskStore(context).load().single()
+        assertEquals(0L, task.dueAtMillis)
+        assertEquals("Not scheduled", task.dueLabel)
+        assertFalse(task.reminderEnabled)
+        assertEquals(ProjectAttentionPlan.OFF, task.attentionPlan)
+        assertEquals(id, IdeaVaultStore(context).load().single().projectTaskId)
+    }
+
+    @Test fun unscheduledConversionRejectsAutomaticReminders() = runBlocking {
+        seed()
+        val req = request(plan = ProjectAttentionPlan.LIGHT).copy(dueAtMillis = 0L)
+        assertTrue(runCatching { IdeaProjectConversion(context).convert(req) }.isFailure)
+        assertTrue(TaskStore(context).load().isEmpty())
+        assertTrue(IdeaVaultStore(context).load().single().projectTaskId.isBlank())
+    }
+
     @Test fun interruptionAtEveryWriteRecoversOneProjectLinkAndRewardWithOriginalAudio() = runBlocking {
         val audio = File(context.filesDir, "voice_ideas/voice_idea_conversion_test.m4a").apply {
             parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3))

@@ -47,6 +47,25 @@ class V184QuickCaptureDraftTest {
         assertEquals(12345L, idea.reminderAtMillis)
     }
 
+    @Test fun savedIdeaEditKeepsExactRevisionAndDoesNotReplaceNewerDraft() {
+        val base = CreatorIdea(id = "saved", title = "Original", notes = "Notes")
+        val fingerprint = IdeaVaultStore(context).revisionFingerprint(base)
+        val organization = QuickCaptureOrganization("", base.category, base.status, base.potential,
+            base.platformHint, base.formatHint, 0L, IdeaReminderCadence.ONCE)
+        val draft = SavedIdeaEditDraft(base.id, CreatorDataGate.generation(context), fingerprint, "Edited", "Draft notes", organization)
+        val store = SavedIdeaEditDraftStore(context)
+        store.save(draft)
+        assertEquals(draft, SavedIdeaEditDraftStore(context).load(base.id))
+        val next = draft.copy(baseFingerprint = IdeaVaultStore(context).revisionFingerprint(base.copy(notes = "Newer saved notes")))
+        assertNotEquals(fingerprint, next.baseFingerprint)
+        assertTrue(runCatching { store.save(next) }.isFailure)
+        assertEquals(draft, store.load(base.id))
+        store.clear(next)
+        assertEquals(draft, store.load(base.id))
+        store.clear(draft)
+        assertNull(store.load(base.id))
+    }
+
     @Test fun staleDraftIsNotRecoveredOrRewrittenAfterGenerationChange() {
         val store = QuickCaptureDraftStore(context)
         val draft = QuickCaptureDraft(generation = CreatorDataGate.generation(context), title = "old draft")

@@ -807,11 +807,12 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                     },
                     onConvertDurably = { request ->
                         val projectId = vm.convertIdeaToProject(request)
-                        if (V18CreatorJourney.afterProjectCreated(projectId) == V18JourneyDestination.CREATE) {
-                            externalStudioId = projectId
-                            externalStudioNonce += 1L
+                        if (projectId != null) {
+                            runCatching {
+                                context.startActivity(Intent(context, ContentWorkspaceActivity::class.java)
+                                    .putExtra(ContentWorkspaceActivity.EXTRA_PROJECT_ID, projectId))
+                            }.onFailure { openProject(projectId) }
                         }
-                        routeJourney(V18CreatorJourney.afterProjectCreated(projectId))
                         projectId
                     },
                     externalIdeaId = externalLaunch?.ideaId.orEmpty(),

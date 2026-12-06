@@ -7,6 +7,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import com.framebynavin.app.data.CreatorDataGate
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +64,8 @@ import java.io.File
 fun VoiceIdeaPlaybackControl(
     idea: CreatorIdea,
     modifier: Modifier = Modifier,
+    expanded: Boolean = false,
+    allowTranscription: Boolean = true,
 ) {
     if (!idea.hasOriginalRecording) return
 
@@ -61,10 +73,18 @@ fun VoiceIdeaPlaybackControl(
     val creatorViewModel: CreatorViewModel = viewModel()
     val latestIdea by rememberUpdatedState(idea)
     val localPath = idea.audioLocalPath
+    val openedGeneration = remember(idea.id, localPath) { CreatorDataGate.generation(context) }
+    val lifecycleOwner = remember(context) {
+        generateSequence(context) { current -> (current as? android.content.ContextWrapper)?.baseContext?.takeIf { it !== current } }
+            .filterIsInstance<LifecycleOwner>().firstOrNull()
+    }
 
     var player by remember(localPath) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(localPath) { mutableStateOf(false) }
     var unavailable by remember(localPath) { mutableStateOf(false) }
+    var position by remember(localPath) { mutableLongStateOf(0L) }
+    var duration by remember(localPath) { mutableLongStateOf(idea.audioDurationMillis.coerceAtLeast(0L)) }
+    var seeking by remember(localPath) { mutableStateOf(false) }
     var transcriptionState by remember(idea.id) { mutableStateOf(idea.transcriptionState) }
     var transcript by remember(idea.id) { mutableStateOf(idea.transcript) }
     var transcriptionError by remember(idea.id) { mutableStateOf(idea.transcriptionError) }
@@ -77,7 +97,12 @@ fun VoiceIdeaPlaybackControl(
         }
     }
 
-    val transcriber = remember(idea.id) {
+    fun persistTranscript(change: (CreatorIdea) -> CreatorIdea): Boolean {
+        if (CreatorDataGate.generation(context) != openedGeneration) return false
+        val live = creatorViewModel.ideas.firstOrNull { it.id == latestIdea.id && !it.isTrashed && it.audioLocalPath == localPath } ?: return false
+        return creatorViewModel.saveIdea(change(live)) != null
+    }
+    val transcriber = remember(idea.id, localPath, openedGeneration) {
         SavedVoiceIdeaTranscriber(
             context = context,
             listener = object : SavedVoiceIdeaTranscriberListener {
@@ -87,12 +112,7 @@ fun VoiceIdeaPlaybackControl(
                     when (state) {
                         IdeaTranscriptionState.FAILED,
                         IdeaTranscriptionState.UNAVAILABLE -> {
-                            creatorViewModel.saveIdea(
-                                latestIdea.copy(
-                                    transcriptionState = state,
-                                    transcriptionError = error,
-                                )
-                            )
+                            persistTranscript { it.copy(transcriptionState = state, transcriptionError = error) }
                         }
                         IdeaTranscriptionState.NOT_REQUESTED,
                         IdeaTranscriptionState.PENDING,
@@ -106,13 +126,10 @@ fun VoiceIdeaPlaybackControl(
                     transcript = clean
                     transcriptionState = IdeaTranscriptionState.COMPLETED
                     transcriptionError = ""
-                    creatorViewModel.saveIdea(
-                        latestIdea.copy(
-                            transcript = clean,
-                            transcriptionState = IdeaTranscriptionState.COMPLETED,
-                            transcriptionError = "",
-                        )
-                    )
+                    if (!persistTranscript { it.copy(transcript = clean, transcriptionState = IdeaTranscriptionState.COMPLETED, transcriptionError = "") }) {
+                        transcriptionState = IdeaTranscriptionState.FAILED
+                        transcriptionError = "Transcript could not be saved. Your original recording is unchanged."
+                    }
                 }
             },
         )
@@ -128,8 +145,19 @@ fun VoiceIdeaPlaybackControl(
     }
 
     fun pause() {
-        runCatching { player?.pause() }
+        runCatching { player?.pause(); position = player?.currentPosition?.toLong() ?: position }
         playing = false
+    }
+    DisposableEffect(lifecycleOwner, localPath) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) pause() }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
+    LaunchedEffect(playing, player) {
+        while (playing) {
+            if (!seeking) runCatching { player?.currentPosition?.toLong() }.getOrNull()?.let { position = it }
+            delay(250L)
+        }
     }
 
     fun play() {
@@ -141,20 +169,24 @@ fun VoiceIdeaPlaybackControl(
             return
         }
 
-        val active = player ?: runCatching {
-            MediaPlayer().apply {
-                setDataSource(file.absolutePath)
-                prepare()
-                setOnCompletionListener { completed ->
+        val active = player ?: MediaPlayer().let { created ->
+            try {
+                created.setDataSource(file.absolutePath)
+                created.prepare()
+                duration = created.duration.toLong().coerceAtLeast(0L)
+                created.setOnCompletionListener { completed ->
                     playing = false
+                    position = 0L
                     runCatching { completed.seekTo(0) }
                 }
+                if (position > 0) created.seekTo(position.coerceIn(0L, duration).toInt())
+                created.also { player = it }
+            } catch (_: Exception) {
+                runCatching { created.release() }
+                unavailable = true; playing = false
+                return
             }
-        }.getOrElse {
-            unavailable = true
-            playing = false
-            return
-        }.also { player = it }
+        }
 
         runCatching { active.start() }
             .onSuccess { playing = true }
@@ -179,29 +211,43 @@ fun VoiceIdeaPlaybackControl(
         color = CinemaSurface,
         border = BorderStroke(1.dp, CinemaLine),
     ) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+        Column(Modifier.padding(horizontal = if (expanded) 14.dp else 10.dp, vertical = if (expanded) 12.dp else 5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "VOICE • ${formatVoiceDuration(idea.audioDurationMillis)}",
+                    if (expanded) "Original voice idea" else "VOICE • ${formatVoiceDuration(idea.audioDurationMillis)}",
                     color = ProjectorIvory,
-                    fontSize = 9.sp,
+                    fontSize = if (expanded) 14.sp else 9.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.width(7.dp))
                 Text(
                     if (unavailable) "Audio unavailable" else "Original recording",
                     color = if (unavailable) RecRed else MutedText,
-                    fontSize = 8.5.sp,
+                    fontSize = if (expanded) 12.sp else 8.5.sp,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { if (playing) pause() else play() }) {
+                TextButton(onClick = { if (playing) pause() else play() }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(
                         if (playing) "PAUSE" else "PLAY",
                         color = if (playing) RecRed else MaterialTheme.colorScheme.primary,
-                        fontSize = 9.sp,
+                        fontSize = if (expanded) 13.sp else 9.sp,
                         fontWeight = FontWeight.Black,
                     )
                 }
+            }
+            if (expanded) {
+                Slider(value = position.coerceIn(0L, duration).toFloat(),
+                    onValueChange = { seeking = true; position = it.toLong() },
+                    onValueChangeFinished = { runCatching { player?.seekTo(position.toInt()) }; seeking = false },
+                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                    enabled = duration > 0 && !unavailable,
+                    colors = SliderDefaults.colors(thumbColor = RecRed, activeTrackColor = RecRed))
+                Row(Modifier.fillMaxWidth()) {
+                    Text(formatVoiceDuration(position), color = MutedText, fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(formatVoiceDuration(duration), color = MutedText, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(8.dp))
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -213,10 +259,10 @@ fun VoiceIdeaPlaybackControl(
                         IdeaTranscriptionState.UNAVAILABLE -> RecRed
                         else -> MutedText
                     },
-                    fontSize = 8.5.sp,
+                    fontSize = if (expanded) 12.sp else 8.5.sp,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                if (allowTranscription) TextButton(
                     onClick = ::transcribe,
                     enabled = transcriptionState != IdeaTranscriptionState.PENDING,
                 ) {
@@ -236,14 +282,13 @@ fun VoiceIdeaPlaybackControl(
 
             if (transcript.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    transcript,
-                    color = ProjectorIvory,
-                    fontSize = 9.sp,
-                    lineHeight = 12.5.sp,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                SelectionContainer {
+                    Text(transcript, color = ProjectorIvory,
+                        fontSize = if (expanded) 14.sp else 9.sp,
+                        lineHeight = if (expanded) 21.sp else 12.5.sp,
+                        maxLines = if (expanded) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis)
+                }
             } else if (transcriptionError.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(

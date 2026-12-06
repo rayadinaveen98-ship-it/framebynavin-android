@@ -58,3 +58,7 @@ Full New Idea durable journal reuse and Quick Capture interoperability source st
 
 ## D24 — Reader and existing-idea edit recovery staged
 Production Ideas tab opens a read-first notebook; edit uses revision-guarded device-local drafts and durable save. Source only; native runtime and data protection regressions pending. Remaining IV scope: voice polish, capture visual finish, conversion refinements and consolidated validation. No APK/test run.
+
+
+## D25 — Voice and conversion source stage
+Reader/editor playback and optional deadline conversion/direct workspace handoff source staged. Capture visual refinement and source reconciliation/acceptance review remain before full IV staging complete. Targeted tests in source only. Draft privacy/restore/deletion cleanup, no-date behavior, legacy UI automation and durable saves remain open QA gates. No roadmap expansion or release claim.

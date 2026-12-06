@@ -97,7 +97,9 @@ internal class IdeaProjectConversion(context: Context, private val afterWrite: (
         afterWrite("link")
         rewards.record(CreatorRewardEngine.ideaConverted(ideaId, task.id, marker.getLong("atMillis")))
         afterWrite("reward")
-        check(prefs.edit().putString("last_plan", task.attentionPlan.name).remove("pending").commit()) {
+        val completed = prefs.edit().remove("pending")
+        if (task.dueAtMillis > 0L) completed.putString("last_plan", task.attentionPlan.name)
+        check(completed.commit()) {
             "Project saved. Reopen the app to finish recovery."
         }
     }
@@ -107,12 +109,13 @@ internal class IdeaProjectConversion(context: Context, private val afterWrite: (
     }
 
     private fun buildTask(idea: CreatorIdea, request: IdeaProjectConversionRequest, now: Long): CreatorTask {
-        require(request.dueAtMillis >= now + 60_000L) { "Choose a deadline at least a minute from now." }
+        require(request.dueAtMillis == 0L || request.dueAtMillis >= now + 60_000L) { "Choose a deadline at least a minute from now, or leave it unscheduled." }
+        require(request.dueAtMillis != 0L || request.attentionPlan == ProjectAttentionPlan.OFF) { "Set a deadline before enabling scheduled project reminders." }
         val defaults = CreatorOsSettingsStore(context).snapshot()
         val task = CreatorTask(
             id = UUID.randomUUID().toString(), title = idea.title,
             platform = request.platform, contentType = request.contentType,
-            dueLabel = WeeklyScheduleEngine.dueLabel(request.dueAtMillis), dueAtMillis = request.dueAtMillis,
+            dueLabel = if (request.dueAtMillis == 0L) "Not scheduled" else WeeklyScheduleEngine.dueLabel(request.dueAtMillis), dueAtMillis = request.dueAtMillis,
             status = TaskStatus.PLANNED, progress = 0, workflowStageIndex = 0,
             reminderEnabled = false, reminderAtMillis = 0L, priority = TaskPriority.IMPORTANT,
             notes = IdeaProjectBridge.projectNotes(idea), alertType = ReminderAlertType.NOTIFICATION,

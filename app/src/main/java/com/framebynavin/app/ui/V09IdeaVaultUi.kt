@@ -373,6 +373,7 @@ internal fun V09IdeaVaultScreen(
             conversionFailed = conversionFailed,
             onConvert = { platform, format, due -> onConvert(idea.id, platform, format, due) },
             onConvertDurably = onConvertDurably,
+            allowUnscheduled = enableNotebookReader && onConvertDurably != null,
             onConverted = { converting = null; conversionFailed = false },
         )
     }
@@ -1163,7 +1164,7 @@ private fun V09IdeaEditor(
                     )
                 } else if (idea.hasOriginalRecording) {
                     Spacer(Modifier.height(10.dp))
-                    VoiceIdeaPlaybackControl(idea = idea)
+                    VoiceIdeaPlaybackControl(idea = idea, expanded = true, allowTranscription = onSaveDurably == null)
                 }
 
                 Spacer(Modifier.height(9.dp))
@@ -1339,13 +1340,15 @@ internal fun V09ConvertIdeaDialog(
     onConvert: (String, String, Long) -> String?,
     onConvertDurably: (suspend (IdeaProjectConversionRequest) -> String?)? = null,
     onConverted: () -> Unit = {},
+    allowUnscheduled: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val generation = remember { CreatorDataGate.generation(context) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var plan by remember { mutableStateOf(IdeaProjectConversion(context).rememberedPlan()) }
+    var scheduled by rememberSaveable { mutableStateOf(!allowUnscheduled) }
+    var plan by remember { mutableStateOf(if (allowUnscheduled) ProjectAttentionPlan.OFF else IdeaProjectConversion(context).rememberedPlan()) }
     val creatorProfile = remember { CreatorOsSettingsStore(context.applicationContext).snapshot().creatorProfile }
     val defaultPlatform = remember(creatorProfile) { CreatorPlatformRegistry.primaryPlatform(creatorProfile) }
     var platform by remember { mutableStateOf(idea.platformHint.ifBlank { defaultPlatform }) }
@@ -1401,23 +1404,29 @@ internal fun V09ConvertIdeaDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     formats.forEach { value -> FilterChip(format == value, { format = value }, { Text(value, fontSize = 12.sp) }, enabled = !saving) }
                 }
-                Spacer(Modifier.height(12.dp)); V09VaultLabel("PUBLISH DEADLINE")
+                Spacer(Modifier.height(12.dp)); V09VaultLabel("PUBLISH DEADLINE · OPTIONAL")
+                if (allowUnscheduled) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(!scheduled, { scheduled = false; plan = ProjectAttentionPlan.OFF }, { Text("Not scheduled") }, enabled = !saving, modifier = Modifier.testTag("conversion-unscheduled"))
+                    FilterChip(scheduled, { scheduled = true }, { Text("Set deadline") }, enabled = !saving, modifier = Modifier.testTag("conversion-scheduled"))
+                }
+                if (scheduled) {
                 Text(display, color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !saving, onClick = { pickDate() }, modifier = Modifier.weight(1f)) { Text("DATE", fontSize = 10.sp) }
                     OutlinedButton(enabled = !saving, onClick = { pickTime() }, modifier = Modifier.weight(1f)) { Text("TIME", fontSize = 10.sp) }
                 }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("Project reminders", color = ProjectorIvory, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     IdeaProjectConversion.supportedPlans.forEach { option ->
-                        FilterChip(selected = plan == option, onClick = { plan = option }, enabled = !saving,
+                        FilterChip(selected = plan == option, onClick = { plan = option }, enabled = !saving && (scheduled || option == ProjectAttentionPlan.OFF),
                             modifier = Modifier.testTag("conversion-plan-${option.name}"),
                             label = { Text(ProjectPulseEngine.planLabel(option), fontSize = 12.sp) })
                     }
                 }
                 Text(when (plan) {
-                    ProjectAttentionPlan.OFF -> "No automatic reminders. You can add them in the project."
+                    ProjectAttentionPlan.OFF -> if (scheduled) "No automatic reminders. You can add them in the project." else "Set a deadline to enable automatic project reminders."
                     ProjectAttentionPlan.LIGHT -> "Quiet notifications with longer gaps between check-ins."
                     ProjectAttentionPlan.GUIDED -> "Stage check-ins; voice or alarms may be used near the deadline."
                     else -> "Closer check-ins with voice or alarms near the deadline."
@@ -1438,7 +1447,7 @@ internal fun V09ConvertIdeaDialog(
                     scope.launch {
                         try {
                             val id = if (onConvertDurably != null) onConvertDurably(
-                                IdeaProjectConversionRequest(idea.id, platform, format, due, plan, generation))
+                                IdeaProjectConversionRequest(idea.id, platform, format, if (scheduled) due else 0L, if (scheduled) plan else ProjectAttentionPlan.OFF, generation))
                             else onConvert(platform, format, due)
                             if (id != null) onConverted()
                             else error = "Could not finish creating the project. Your idea was kept. Try again."
