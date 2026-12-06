@@ -160,8 +160,7 @@ internal fun CW3StageDesk(
         baseExperience.copy(heading = researchGuidance.heading, notePrompt = researchGuidance.prompt,
             evidencePrompt = researchGuidance.prompt, suggestedTasks = researchGuidance.suggestions)
     } else baseExperience
-    val contextualModule = if (researchGuidance != null && baseExperience.heading == "Evidence desk") null
-        else CW51StageModulePolicy.forStage(task, stage)
+    val contextualModule = CW51StageModulePolicy.forStage(task, stage)
     val canonicalDestination = StageWorkspaceRoutingPolicy.destination(stage)
     val hasOutputs = task.workspace.deliverables.isNotEmpty()
     val isProductionStage = stage.id in setOf(
@@ -434,7 +433,8 @@ internal fun CW3StageDesk(
                     }, enabled = newTask.isNotBlank()) { Text("ADD") }
                 }
                 experience.suggestedTasks.filter { suggestion ->
-                    checklist.none { it.title.equals(suggestion, ignoreCase = true) }
+                    checklist.none { it.title.equals(suggestion, ignoreCase = true) } &&
+                        contextualModule?.suggestedTasks.orEmpty().none { it.equals(suggestion, ignoreCase = true) }
                 }.forEach { suggestion ->
                     TextButton(onClick = {
                         checklist = checklist + CreatorStageChecklistItem(
