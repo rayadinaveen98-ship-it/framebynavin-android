@@ -59,6 +59,7 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 
 @Composable
 internal fun V09IdeaVaultScreen(
@@ -647,17 +648,18 @@ internal fun V09NewIdeaCleanEditor(
         modifier = Modifier.testTag("v2203-new-idea-window"),
     ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("THE IDEA VAULT", color = RecRed, fontSize = 11.sp,
                             fontWeight = FontWeight.Black, letterSpacing = 1.3.sp)
                         Text("Catch the spark.", color = ProjectorIvory,
-                            fontSize = 29.sp, lineHeight = 34.sp,
+                            fontSize = 25.sp, lineHeight = 30.sp,
                             fontWeight = FontWeight.Black)
-                        Text("One thought now. Make it something bigger later.",
-                            color = MutedText, fontSize = 12.sp, lineHeight = 17.sp)
+                        Text("Capture now. Organize when you’re ready.",
+                            color = MutedText, fontSize = 13.sp, lineHeight = 18.sp)
                     }
                     IconButton(onClick = ::dismiss) {
                         Icon(Icons.Outlined.Close, "Close", tint = ProjectorIvory)
@@ -667,11 +669,18 @@ internal fun V09NewIdeaCleanEditor(
                 Column(
                     Modifier
                         .weight(1f)
+                        .widthIn(max = 640.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 20.dp),
                 ) {
-                    if (recovered != null) Text("Your unfinished idea was recovered.", color = MutedGold, fontSize = 12.sp)
-                    journalError?.let { Text(it, color = RecRed, fontSize = 13.sp) }
+                    if (checkingRecovery) {
+                        Text("Checking your unfinished idea…", color = MutedText, fontSize = 13.sp)
+                    } else if (recovered != null) {
+                        Text("Your unfinished idea was recovered.", color = MutedGold, fontSize = 13.sp)
+                    }
+                    journalError?.let { Text(it, color = RecRed, fontSize = 13.sp, lineHeight = 18.sp) }
                     Text(
                         "START WITH",
                         color = MutedText, fontSize = 11.sp,
@@ -688,6 +697,7 @@ internal fun V09NewIdeaCleanEditor(
                             FilterChip(
                                 selected = writingPrompt == option,
                                 onClick = { writingPrompt = option },
+                                enabled = !submitting && !checkingRecovery,
                                 label = { Text(option.label, fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = RecRed.copy(alpha = .20f),
@@ -702,8 +712,8 @@ internal fun V09NewIdeaCleanEditor(
                     // this same durable title string.
                     Text(
                         writingPrompt.helper.uppercase(),
-                        color = RecRed, fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold, letterSpacing = .7.sp,
+                        color = MutedGold, fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp,
                         modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
                     )
                     OutlinedTextField(
@@ -714,8 +724,9 @@ internal fun V09NewIdeaCleanEditor(
                             .testTag("v2203-new-idea-title"),
                         placeholder = {
                             Text(writingPrompt.placeholder,
-                                fontSize = 14.sp, lineHeight = 20.sp)
+                                fontSize = 16.sp, lineHeight = 24.sp)
                         },
+                        textStyle = LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 24.sp),
                         minLines = 3,
                         maxLines = 10,
                         shape = RoundedCornerShape(17.dp),
@@ -725,13 +736,13 @@ internal fun V09NewIdeaCleanEditor(
                             Text(
                                 "Similar saved idea: " + duplicate.title +
                                     ". You can still save this.",
-                                color = MutedGold, fontSize = 11.sp,
+                                color = MutedGold, fontSize = 13.sp, lineHeight = 18.sp,
                             )
                         }
 
                     Text(
                         "These prompts are writing guides. Your exact words are saved.",
-                        color = MutedText, fontSize = 11.sp,
+                        color = MutedText, fontSize = 12.sp, lineHeight = 17.sp,
                         modifier = Modifier.padding(start = 3.dp, top = 8.dp),
                     )
                     Spacer(Modifier.height(13.dp))
@@ -786,7 +797,10 @@ internal fun V09NewIdeaCleanEditor(
 
                     Surface(
                         onClick = { showNotes = !showNotes },
-                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !submitting && !checkingRecovery,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .testTag("p6-new-idea-notes-section")
+                            .semantics { stateDescription = if (showNotes) "Expanded" else "Collapsed" },
                         shape = RoundedCornerShape(16.dp),
                         color = CinemaSurface,
                         border = BorderStroke(1.dp, CinemaLine),
@@ -796,10 +810,10 @@ internal fun V09NewIdeaCleanEditor(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(if (showNotes) "HIDE MORE NOTES" else "ADD MORE NOTES",
-                                    color = ProjectorIvory, fontSize = 11.sp,
+                                    color = ProjectorIvory, fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold)
-                                Text(if (notes.isBlank()) "Optional context and references" else "Notes saved in this draft",
-                                    color = MutedText, fontSize = 10.sp)
+                                Text(if (notes.isBlank()) "Optional context and references" else "Notes added",
+                                    color = MutedText, fontSize = 12.sp, lineHeight = 17.sp)
                             }
                             Icon(if (showNotes) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MutedText)
                         }
@@ -811,6 +825,7 @@ internal fun V09NewIdeaCleanEditor(
                                 notes,
                                 { if (!submitting && !checkingRecovery) { notes = it; preserveDraft() } },
                                 Modifier.fillMaxWidth().heightIn(min = 105.dp),
+                                enabled = !submitting && !checkingRecovery,
                                 label = { Text("Notes") },
                                 placeholder = { Text("Add any notes you want to keep…") },
                             )
@@ -820,7 +835,10 @@ internal fun V09NewIdeaCleanEditor(
                     Spacer(Modifier.height(8.dp))
                     Surface(
                         onClick = { showReminder = !showReminder },
-                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !submitting && !checkingRecovery,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .testTag("p6-new-idea-reminder-section")
+                            .semantics { stateDescription = if (showReminder) "Expanded" else "Collapsed" },
                         shape = RoundedCornerShape(16.dp),
                         color = CinemaSurface,
                         border = BorderStroke(1.dp, CinemaLine),
@@ -829,8 +847,8 @@ internal fun V09NewIdeaCleanEditor(
                             Icon(Icons.Outlined.Alarm, null, tint = MutedGold, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("REMINDER", color = ProjectorIvory, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
-                                Text(if (reminderAtMillis > 0L) "Reminder configured" else "Optional — decide later when to revisit", color = MutedText, fontSize = 7.8.sp)
+                                Text("REMINDER", color = ProjectorIvory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (reminderAtMillis > 0L) "Reminder configured" else "Optional — decide later when to revisit", color = MutedText, fontSize = 12.sp, lineHeight = 17.sp)
                             }
                             Icon(if (showReminder) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MutedText)
                         }
@@ -841,7 +859,7 @@ internal fun V09NewIdeaCleanEditor(
                             V144IdeaReminderPicker(
                                 reminderAtMillis = reminderAtMillis,
                                 cadence = reminderCadence,
-                                enabled = status != IdeaStatus.CONVERTED && status != IdeaStatus.ARCHIVED,
+                                enabled = !submitting && !checkingRecovery && status != IdeaStatus.CONVERTED && status != IdeaStatus.ARCHIVED,
                                 onChange = { at, cadence ->
                                     if (!submitting && !checkingRecovery) {
                                         reminderAtMillis = at
@@ -856,7 +874,10 @@ internal fun V09NewIdeaCleanEditor(
                     Spacer(Modifier.height(8.dp))
                     Surface(
                         onClick = { showOrganize = !showOrganize },
-                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !submitting && !checkingRecovery,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .testTag("p6-new-idea-organize-section")
+                            .semantics { stateDescription = if (showOrganize) "Expanded" else "Collapsed" },
                         shape = RoundedCornerShape(16.dp),
                         color = CinemaSurface,
                         border = BorderStroke(1.dp, CinemaLine),
@@ -865,8 +886,8 @@ internal fun V09NewIdeaCleanEditor(
                             Icon(Icons.Outlined.Tune, null, tint = MutedGold, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("ORGANIZE", color = ProjectorIvory, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
-                                Text("Topic, status and where to post", color = MutedText, fontSize = 7.8.sp)
+                                Text("ORGANIZE", color = ProjectorIvory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Topic, status and where to post", color = MutedText, fontSize = 12.sp, lineHeight = 17.sp)
                             }
                             Icon(if (showOrganize) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MutedText)
                         }
@@ -879,32 +900,32 @@ internal fun V09NewIdeaCleanEditor(
                             V09VaultLabel("CATEGORY")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 visibleCategories.forEach { value ->
-                                    FilterChip(category == value, { if (!submitting && !checkingRecovery) { category = value; preserveDraft() } }, { Text(IdeaVaultLabels.category(value), fontSize = 9.sp) })
+                                    FilterChip(category == value, { if (!submitting && !checkingRecovery) { category = value; preserveDraft() } }, { Text(IdeaVaultLabels.category(value), fontSize = 12.sp) })
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("STATUS")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 listOf(IdeaStatus.INBOX, IdeaStatus.WORTH_EXPLORING, IdeaStatus.RESEARCHING, IdeaStatus.READY_TO_PRODUCE, IdeaStatus.ARCHIVED).forEach { value ->
-                                    FilterChip(status == value, { if (!submitting && !checkingRecovery) { status = value; preserveDraft() } }, { Text(IdeaVaultLabels.status(value), fontSize = 9.sp) })
+                                    FilterChip(status == value, { if (!submitting && !checkingRecovery) { status = value; preserveDraft() } }, { Text(IdeaVaultLabels.status(value), fontSize = 12.sp) })
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("POTENTIAL")
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 IdeaPotential.entries.forEach { value ->
-                                    FilterChip(potential == value, { if (!submitting && !checkingRecovery) { potential = value; preserveDraft() } }, { Text(value.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 9.sp) })
+                                    FilterChip(potential == value, { if (!submitting && !checkingRecovery) { potential = value; preserveDraft() } }, { Text(value.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 12.sp) })
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("LIKELY PLATFORM")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                platformOptions.forEach { value -> FilterChip(platform == value, { if (!submitting && !checkingRecovery) { platform = value; preserveDraft() } }, { Text(value, fontSize = 9.sp) }) }
+                                platformOptions.forEach { value -> FilterChip(platform == value, { if (!submitting && !checkingRecovery) { platform = value; preserveDraft() } }, { Text(value, fontSize = 12.sp) }) }
                             }
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("LIKELY FORMAT")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                formats.forEach { value -> FilterChip(format == value, { if (!submitting && !checkingRecovery) { format = value; preserveDraft() } }, { Text(value, fontSize = 9.sp) }) }
+                                formats.forEach { value -> FilterChip(format == value, { if (!submitting && !checkingRecovery) { format = value; preserveDraft() } }, { Text(value, fontSize = 12.sp) }) }
                             }
                         }
                     }
@@ -976,8 +997,8 @@ internal fun V09NewIdeaCleanEditor(
                     ) {
                         Text(
                             if (submitting) "SAVING…" else if (voiceRecording != null) "SAVE VOICE IDEA" else "SAVE IDEA",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
