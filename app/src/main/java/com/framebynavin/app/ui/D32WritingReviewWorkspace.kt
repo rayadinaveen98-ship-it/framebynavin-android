@@ -108,9 +108,8 @@ internal fun D32WritingReviewWorkspace(
                 D32ReviewText("Purpose or intention", beat.purpose)
                 if (beat.narration.isBlank() && !WritingReviewPolicy.hasDirection(beat))
                     Text("Outline only", color = MutedText, fontSize = 12.sp)
-                val usage = WritingStudioPolicy.usage(task.workspace, beat.id)
-                if (unique && usage.observations > 0)
-                    Text("${usage.observations} linked saved observations", color = MutedGold, fontSize = 12.sp)
+                if (unique && WritingContextPolicy.observations(task, studio.beats, beat.id).isNotEmpty())
+                    D32SectionWritingContext(task, studio.beats, beat.id)
                 if (beat.narration.isNotBlank() || beat.visualNotes.isNotBlank() || beat.bRollNotes.isNotBlank() || beat.onScreenText.isNotBlank()) {
                     TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(if (expanded) "Hide section details" else "View section details")
