@@ -1,0 +1,60 @@
+package com.framebynavin.app.data
+
+/** Derived research navigation and usage; never a second persisted library. */
+internal object ResearchDeskPolicy {
+    data class StageKey(val templateId: String, val stageId: String)
+    data class Usage(val stages: Set<StageKey>, val observationCount: Int)
+    data class Observation(val owner: StageKey, val evidence: CreatorStageEvidence, val stageAvailable: Boolean)
+
+    fun editable(task: CreatorTask): Boolean =
+        task.archivedAtMillis == 0L && task.status != TaskStatus.DONE && task.status != TaskStatus.SKIPPED
+
+    fun stageAvailable(task: CreatorTask, key: StageKey): Boolean {
+        val template = CreatorWorkflowEngine.templateFor(task)
+        return key.templateId == template.id && template.stages.any { it.id == key.stageId }
+    }
+
+    fun observations(task: CreatorTask): List<Observation> {
+        val template = CreatorWorkflowEngine.templateFor(task)
+        val stageIds = template.stages.map { it.id }.toSet()
+        return task.workspace.stageWork.flatMap { work ->
+            val key = StageKey(work.workflowTemplateId, work.stageId)
+            work.evidence.map { Observation(key, it, key.templateId == template.id && key.stageId in stageIds) }
+        }
+    }
+
+    fun sourceUsage(workspace: CreatorContentWorkspace, sourceId: String): Usage {
+        if (sourceId.isBlank()) return Usage(emptySet(), 0)
+        val stages = linkedSetOf<StageKey>()
+        var count = 0
+        workspace.stageWork.forEach { work ->
+            val matches = work.evidence.count { it.referenceId == sourceId }
+            if (matches > 0 || sourceId in work.linkedReferenceIds)
+                stages += StageKey(work.workflowTemplateId, work.stageId)
+            count += matches
+        }
+        return Usage(stages, count)
+    }
+
+    fun validNewSource(source: CreatorProjectReference): Boolean =
+        source.id.isNotBlank() && CreatorWorkspaceLinkRules.isWebUrl(source.url)
+
+    /** A missing historical pointer may survive only on the exact evidence that owned it. */
+    fun validateEvidenceLinks(workspace: CreatorContentWorkspace, previous: CreatorStageWork?, next: CreatorStageWork) {
+        val oldById = previous?.evidence.orEmpty().associateBy { it.id }
+        val sourceIds = workspace.references.map { it.id }.toSet()
+        val assetIds = workspace.assets.map { it.id }.toSet()
+        val beatIds = workspace.scriptStudio?.beats.orEmpty().map { it.id }.toSet()
+        fun checkLink(id: String, allowed: Set<String>, old: String?, label: String) {
+            require(id.isBlank() || id in allowed || id == old) {
+                "Observation references an unavailable $label. Keep its original link or choose saved project material."
+            }
+        }
+        next.evidence.forEach { item ->
+            val old = oldById[item.id]
+            checkLink(item.referenceId, sourceIds, old?.referenceId, "source")
+            checkLink(item.assetId, assetIds, old?.assetId, "asset")
+            checkLink(item.scriptBeatId, beatIds, old?.scriptBeatId, "script beat")
+        }
+    }
+}
