@@ -86,3 +86,6 @@ Policy, ViewModel integration and existing composer guard staged; six unit regre
 
 ## D30 — Approved conversion and Adaptive Creative Brief UI source stage
 Founder accepted prototype. Optional conversion selector and canonical adaptive Plan brief, direct read-only saved brief and guarded save path source-staged (18e63ec, 1884e61, 87c6fbf, e56d179, e8ce13b); five policy tests staged (ca4a059). D30 feature source staging achieved, runtime/native visual acceptance open. Existing B hub native redesign remains pending; no other stage editor changes. Next: integrated source reconciliation including read-only process recreation and no-date behavior, then D31 Research & Evidence product discovery. No builds/tests executed, no release claim, no new costs or backend changes.
+
+## D30 — Source reconciliation checkpoint
+Brief entry recreation, Plan tab and learning-record preservation, and existing unscheduled reminder-off project editing source fixes staged. Two additional regression methods (16 D30 total) staged, not executed. See decision log for six source/test commits. D30 source milestone complete; integrated native acceptance deferred, including shared Plan draft semantics and archived Plan routes. B hub native layout remains pending. Next: D31 Research & Evidence product discovery, no new scope approved. Stable and backend untouched; no build/test execution.
