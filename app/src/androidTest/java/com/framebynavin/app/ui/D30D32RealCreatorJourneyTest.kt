@@ -144,4 +144,28 @@ class D30D32RealCreatorJourneyTest {
         assertEquals(task.workspace, loaded.workspace)
         assertEquals(task.workflowStageIndex, loaded.workflowStageIndex)
     }
+
+    @Test fun independentSameBaseScriptEditorsCannotOverwriteOrEraseEachOther() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(journeys.first())
+        val saved = checkNotNull(task.workspace.scriptStudio)
+        val revision = task.workspace.revision
+        val first = CreatorEditorDraftStore(context)
+        val second = CreatorEditorDraftStore(context)
+        first.prepareScriptJournal(task.id, revision, saved.revision)
+        second.prepareScriptJournal(task.id, revision, saved.revision)
+        val winner = saved.copy(creatorNotes = "First editor draft · తెలుగు")
+        val contender = saved.copy(creatorNotes = "Independent conflicting draft")
+        first.saveScript(task.id, revision, saved.revision, winner)
+        val failure = runCatching { second.saveScript(task.id, revision, saved.revision, contender) }
+        val reopened = CreatorEditorDraftStore(context)
+        assertEquals("A stale same-base writer must never replace the active journal",
+            winner, reopened.loadScript(task.id, revision, saved.revision))
+        assertTrue("The writer must see the conflict rather than a successful save", failure.isFailure)
+        assertTrue("The conflicting draft must remain recoverable", reopened.heldDrafts(task.id, "script")
+            .any { record -> record.fields.any { it.value == contender.creatorNotes } })
+        runCatching { second.clearScript(task.id, revision, saved.revision) }
+        assertEquals("The stale writer must not be able to discard another editor's work",
+            winner, reopened.loadScript(task.id, revision, saved.revision))
+    }
 }
