@@ -232,7 +232,9 @@ class D30D32RealCreatorJourneyTest {
             click(hasText("Review") and hasClickAction())
             await(hasTestTag("d32-review-body"))
             compose.onNodeWithTag("d32-review-body").assertTextContains(edited)
-            click(hasText("SAVE") and hasClickAction())
+            val save = hasText("SAVE") and hasClickAction()
+            await(save)
+            compose.onNode(save).performClick()
             await(hasTestTag("d31-research-entry"))
         }
         val stored = currentTask(original.id)
@@ -270,7 +272,9 @@ class D30D32RealCreatorJourneyTest {
                         revision = task.workspace.revision + 1))
                 })
             }
-            click(hasText("SAVE") and hasClickAction())
+            val save = hasText("SAVE") and hasClickAction()
+            await(save)
+            compose.onNode(save).performClick()
             compose.waitUntil(15_000L) {
                 preferences.getString(mutationKey, null) != firstMutation
             }
