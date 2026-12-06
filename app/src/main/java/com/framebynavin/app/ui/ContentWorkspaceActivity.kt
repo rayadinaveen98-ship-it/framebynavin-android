@@ -62,6 +62,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         private const val STATE_STAGE_ID = "cw3_selected_stage_id"
         private const val STATE_OBSERVATION_ID = "d31_selected_observation_id"
         private const val STATE_RESEARCH_TEMPLATE = "d31_selected_research_template"
+        private const val STATE_RESEARCH_COLLECTION = "d31_plan_collection"
         private const val STATE_OUTPUT_ID = "cw4_selected_output_id"
         private const val STATE_LEARNING_OUTPUT_ID = "ux051e_selected_learning_output_id"
     }
@@ -88,6 +89,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
     /** A stage-tool switch is only performed after the existing discard confirmation. */
     private var planOpenBrief by mutableStateOf(false)
     private var planOpenSection by mutableStateOf("")
+    private var planResearchCollection by mutableStateOf("Sources")
     private var pendingStageToolMode by mutableStateOf<Alpha6WorkspaceMode?>(null)
     /** Captured at the tool-switch tap; saved only after a successful revision-gated write. */
     private var pendingStageToolDraft by mutableStateOf<Pair<Long, CreatorStageWork>?>(null)
@@ -124,6 +126,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         }?.takeUnless { it == Alpha6WorkspaceMode.HUB }
         restorePlanBrief = savedInstanceState?.getBoolean(STATE_PLAN_BRIEF) == true
         restorePlanSection = savedInstanceState?.getString(STATE_PLAN_SECTION).orEmpty()
+        planResearchCollection = savedInstanceState?.getString(STATE_RESEARCH_COLLECTION)?.takeIf { it in setOf("Sources", "Materials", "Observations") } ?: "Sources"
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID).orEmpty()
         setContent {
             FrameByNavinTheme {
@@ -186,6 +189,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             },
                             onOpenPlanSection = { target ->
                                 planOpenBrief = false
+                                planResearchCollection = "Sources"
                                 planOpenSection = target.takeIf {
                                     it in setOf("RESEARCH", "ASSETS", "PRODUCTION", "DELIVERABLES")
                                 }.orEmpty()
@@ -232,6 +236,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             onBack = { mode = Alpha6WorkspaceMode.HUB },
                             onOpenPlanSection = { target ->
                                 planOpenBrief = false
+                                planResearchCollection = "Sources"
                                 planOpenSection = target.takeIf {
                                     it in setOf("RESEARCH", "ASSETS", "PRODUCTION", "DELIVERABLES")
                                 }.orEmpty()
@@ -268,8 +273,15 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 confirmEditorClose = true
                             },
                             requestedObservationId = selectedObservationId,
+                            researchOrigin = selectedResearchTemplate.isNotBlank(),
+                            onReturnResearch = { revision, edited ->
+                                pendingStageToolDraft = revision to edited
+                                pendingStageToolMode = Alpha6WorkspaceMode.PROJECT
+                                confirmEditorClose = true
+                            },
                             onSave = { revision, edited ->
-                                saveStageWork(task!!.id, revision, edited)
+                                saveStageWork(task!!.id, revision, edited,
+                                    nextMode = if (selectedResearchTemplate.isNotBlank()) Alpha6WorkspaceMode.PROJECT else Alpha6WorkspaceMode.HUB)
                             },
                             onOpenMainTool = { destination, revision, edited ->
                                 pendingStageToolDraft = revision to edited
@@ -307,6 +319,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 saveProject(id, revision, workspace, Alpha6WorkspaceMode.PROJECT)
                             },
                             researchSwitchInFlight = researchSwitchInFlight,
+                            initialResearchCollection = planResearchCollection,
                             onResearchSwitch = { target, revision, workspace, save ->
                                 switchToObservation(target, revision, workspace, save)
                             },
@@ -595,7 +608,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                     pendingStageToolDraft = null
                                     confirmEditorClose = false
                                     scriptStudio = null
-                                    if (nextMode == Alpha6WorkspaceMode.SCRIPT) {
+                                    if (mode == Alpha6WorkspaceMode.STAGE && nextMode == Alpha6WorkspaceMode.PROJECT && selectedResearchTemplate.isNotBlank()) {
+                                        returnToResearch()
+                                    } else if (nextMode == Alpha6WorkspaceMode.SCRIPT) {
                                         task?.let { openScriptStudio(it) }
                                             ?: run { mode = Alpha6WorkspaceMode.HUB }
                                     } else {
@@ -649,6 +664,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         outState.putString(STATE_EDITOR_MODE, mode.name)
         outState.putBoolean(STATE_PLAN_BRIEF, planOpenBrief)
         outState.putString(STATE_PLAN_SECTION, planOpenSection)
+        outState.putString(STATE_RESEARCH_COLLECTION, planResearchCollection)
         outState.putString(STATE_STAGE_ID, selectedStageId)
         outState.putString(STATE_OBSERVATION_ID, selectedObservationId)
         outState.putString(STATE_RESEARCH_TEMPLATE, selectedResearchTemplate)
@@ -1101,6 +1117,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 updated
             }
             withContext(Dispatchers.Main) {
+                researchSwitchInFlight = false
                 result.onSuccess { saved ->
                     task = saved
                     confirmEditorClose = false
@@ -1115,7 +1132,6 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 }
             }
             } finally {
-                researchSwitchInFlight = false
                 saveGate.end()
             }
         }
@@ -1143,6 +1159,15 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     android.widget.Toast.LENGTH_LONG).show()
             } finally { saveGate.end() }
         }
+    }
+
+    private fun returnToResearch() {
+        selectedObservationId = ""
+        selectedResearchTemplate = ""
+        planOpenBrief = false
+        planOpenSection = "RESEARCH"
+        planResearchCollection = "Observations"
+        mode = Alpha6WorkspaceMode.PROJECT
     }
 
     private fun openResearchObservation(current: CreatorTask, target: ResearchDeskPolicy.ObservationTarget) {
@@ -1273,10 +1298,13 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             android.util.Log.w("BacklotWorkspace", "Stage draft cleanup deferred", it)
                         }
                         // Transition only after the canonical project save completed.
-                        if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
+                        if (nextMode == Alpha6WorkspaceMode.PROJECT && selectedResearchTemplate.isNotBlank()) returnToResearch()
+                        else if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
                         else mode = nextMode
                     }.onFailure {
-                        error = it.message ?: "Could not save this stage. The prior project data is safe."
+                        if (selectedResearchTemplate.isNotBlank()) android.widget.Toast.makeText(applicationContext,
+                            it.message ?: "Could not save the stage. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
+                        else error = it.message ?: "Could not save this stage. The prior project data is safe."
                     }
                 }
             } finally {
