@@ -377,6 +377,8 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
         val index = tasks.indexOfFirst { it.id == id }
         if (index == -1) return null
         val current = tasks[index]
+        if (V171ProjectEditSafety.unscheduledOff(current, dueAtMillis) &&
+            (attentionPlan != ProjectAttentionPlan.OFF || reminderMode != ReminderMode.NONE)) return null
         val identity = ProjectWorkflowEditPolicy.resolve(
             current, platform, contentType, contentDna,
         ) ?: return null
