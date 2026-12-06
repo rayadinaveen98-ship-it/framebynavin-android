@@ -202,4 +202,91 @@ class D30D32RealCreatorJourneyTest {
         reopened.saveScript(task.id, rev + 1, fresh.revision, fresh)
         assertEquals(fresh, reopened.loadScript(task.id, rev + 1, fresh.revision))
     }
+
+    private fun replacePrimary(value: String) {
+        click(hasText("Write") and hasClickAction())
+        await(hasTestTag("d32-write-primary"))
+        compose.onNodeWithTag("d32-write-primary").performScrollTo().performTextReplacement(value)
+    }
+
+    private fun currentTask(id: String): CreatorTask =
+        runBlocking { TaskStore(context).load().single { it.id == id } }
+
+    @Test fun scriptEditsRecoverAfterRealActivityRecreationThenSaveExactlyOnce() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val original = project(journeys.first())
+        val originalStudio = checkNotNull(original.workspace.scriptStudio)
+        val edited = "Recovered exact script body · తెలుగు"
+        runBlocking { TaskStore(context).save(listOf(original)) }
+        val drafts = CreatorEditorDraftStore(context)
+        open(original) { scenario ->
+            script()
+            replacePrimary(edited)
+            compose.waitUntil(15_000L) {
+                drafts.loadScript(original.id, original.workspace.revision, originalStudio.revision)
+                    ?.beats?.singleOrNull()?.narration == edited
+            }
+            assertEquals(original.workspace, currentTask(original.id).workspace)
+            scenario.recreate()
+            await(hasText("Your unsaved script was recovered"))
+            click(hasText("Review") and hasClickAction())
+            await(hasTestTag("d32-review-body"))
+            compose.onNodeWithTag("d32-review-body").assertTextContains(edited)
+            click(hasText("SAVE") and hasClickAction())
+            await(hasTestTag("d31-research-entry"))
+        }
+        val stored = currentTask(original.id)
+        val storedStudio = checkNotNull(stored.workspace.scriptStudio)
+        assertEquals(edited, storedStudio.beats.single().narration)
+        assertEquals(original.workspace.revision + 1, stored.workspace.revision)
+        assertEquals(originalStudio.revision + 1, storedStudio.revision)
+        assertEquals(original.workflowStageIndex, stored.workflowStageIndex)
+        assertEquals(original.publishedAtMillis, stored.publishedAtMillis)
+        assertEquals(original.workspace.deliverables, stored.workspace.deliverables)
+        assertEquals(original.workspace.stageWork, stored.workspace.stageWork)
+        assertNull(drafts.loadScript(original.id, original.workspace.revision, originalStudio.revision))
+    }
+
+    @Test fun staleNativeScriptSaveKeepsSubmittedDraftAndDoesNotOverwriteNewerProject() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val original = project(journeys.first())
+        val originalStudio = checkNotNull(original.workspace.scriptStudio)
+        val edited = "Safe unsaved script after a save conflict"
+        val drafts = CreatorEditorDraftStore(context)
+        val preferences = context.getSharedPreferences("creator_editor_drafts_v19", 0)
+        val mutationKey = "mutation:script:" + original.id
+        runBlocking { TaskStore(context).save(listOf(original)) }
+        open(original) { scenario ->
+            script()
+            replacePrimary(edited)
+            compose.waitUntil(15_000L) {
+                drafts.loadScript(original.id, original.workspace.revision, originalStudio.revision)
+                    ?.beats?.singleOrNull()?.narration == edited
+            }
+            val firstMutation = checkNotNull(preferences.getString(mutationKey, null))
+            val newer = runBlocking {
+                checkNotNull(TaskStore(context).updateTask(original.id) { task ->
+                    task.copy(workspace = task.workspace.copy(promise = "Updated in another workspace",
+                        revision = task.workspace.revision + 1))
+                })
+            }
+            click(hasText("SAVE") and hasClickAction())
+            compose.waitUntil(15_000L) {
+                preferences.getString(mutationKey, null) != firstMutation
+            }
+            assertEquals(newer.workspace, currentTask(original.id).workspace)
+            assertEquals(edited, drafts.loadScript(original.id, original.workspace.revision, originalStudio.revision)
+                ?.beats?.singleOrNull()?.narration)
+            // Returning to the live editor after failure must not auto-apply to the new base.
+            await(hasTestTag("d32-project-context"))
+            scenario.recreate()
+            await(hasTestTag("d32-project-context"))
+            val held = drafts.heldDrafts(original.id, "script").single { entry ->
+                entry.fields.any { it.value == edited }
+            }
+            assertEquals(original.workspace.revision, held.baseWorkspaceRevision)
+            assertEquals(newer.workspace, currentTask(original.id).workspace)
+            assertNull(drafts.loadScript(original.id, newer.workspace.revision, originalStudio.revision))
+        }
+    }
 }
