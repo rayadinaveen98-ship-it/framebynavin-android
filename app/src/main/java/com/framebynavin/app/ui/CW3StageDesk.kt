@@ -2,6 +2,9 @@ package com.framebynavin.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,6 +121,7 @@ internal object CW3StageExperiencePolicy {
  * Everything is scoped by current project ID + stable template/stage IDs.
  * Drafts are locally journaled; only explicit Save touches TaskStore.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CW3StageDesk(
     task: CreatorTask,
@@ -127,6 +131,8 @@ internal fun CW3StageDesk(
     onOpenMainTool: (StageWorkspaceDestination, Long, CreatorStageWork) -> Unit,
     onOpenOutputCraft: (Long, CreatorStageWork) -> Unit,
     requestedObservationId: String = "",
+    researchOrigin: Boolean = false,
+    onReturnResearch: (Long, CreatorStageWork) -> Unit = { _, _ -> onBack() },
 ) {
     val context = LocalContext.current
     val template = CreatorWorkflowEngine.templateFor(task)
@@ -150,7 +156,8 @@ internal fun CW3StageDesk(
         baseExperience.copy(heading = researchGuidance.heading, notePrompt = researchGuidance.prompt,
             evidencePrompt = researchGuidance.prompt, suggestedTasks = researchGuidance.suggestions)
     } else baseExperience
-    val contextualModule = CW51StageModulePolicy.forStage(task, stage)
+    val contextualModule = if (researchGuidance != null && baseExperience.heading == "Evidence desk") null
+        else CW51StageModulePolicy.forStage(task, stage)
     val canonicalDestination = StageWorkspaceRoutingPolicy.destination(stage)
     val hasOutputs = task.workspace.deliverables.isNotEmpty()
     val isProductionStage = stage.id in setOf(
@@ -207,12 +214,17 @@ internal fun CW3StageDesk(
         claim = ""; timecode = ""; evidenceNotes = ""; evidenceSourceId = ""
         evidenceAssetId = ""; evidenceBeatId = ""; editingEvidenceId = ""; newTask = ""; decisionText = ""
     }
-    BackHandler(enabled = pendingInput && !pendingClose) { pendingClose = true }
+    fun requestClose() {
+        if (researchOrigin) onReturnResearch(revision, snapshot()) else onBack()
+    }
+    BackHandler(enabled = (pendingInput || researchOrigin) && !pendingClose) {
+        if (pendingInput) pendingClose = true else requestClose()
+    }
     if (pendingClose) AlertDialog(
         onDismissRequest = { pendingClose = false },
         title = { Text("Unfinished stage input") },
         text = { Text("Your observation, task or decision has not been added to the stage draft. Keep editing to add it, or discard only the unfinished input before leaving.") },
-        confirmButton = { TextButton(onClick = { clearPendingInput(); pendingClose = false; onBack() }) { Text("Discard input & continue") } },
+        confirmButton = { TextButton(onClick = { clearPendingInput(); pendingClose = false; requestClose() }) { Text("Discard input & continue") } },
         dismissButton = { TextButton(onClick = { pendingClose = false }) { Text("Keep editing") } },
     )
 
@@ -230,6 +242,15 @@ internal fun CW3StageDesk(
         if (failure != null) journalWarning = true
     }
 
+    val observationAnchor = remember(task.id, stage.id, revision) { BringIntoViewRequester() }
+    var didScrollToObservation by rememberSaveable(task.id, stage.id, revision, requestedObservationId) { mutableStateOf(false) }
+    LaunchedEffect(researchOrigin, requestedObservationId, editable) {
+        if (researchOrigin && editable && !didScrollToObservation) {
+            androidx.compose.runtime.withFrameNanos { }
+            observationAnchor.bringIntoView()
+            didScrollToObservation = true
+        }
+    }
     WorkspaceAdaptiveFrame {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -237,7 +258,7 @@ internal fun CW3StageDesk(
         ) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { if (pendingInput) pendingClose = true else onBack() }, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { if (pendingInput) pendingClose = true else requestClose() }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.ArrowBack, contentDescription = "Back to project", tint = ProjectorIvory)
                 }
                 Spacer(Modifier.width(6.dp))
@@ -521,7 +542,7 @@ internal fun CW3StageDesk(
                 }
                 OutlinedTextField(
                     value = claim, onValueChange = { claim = it },
-                    modifier = Modifier.fillMaxWidth().testTag("cw3-evidence-claim"),
+                    modifier = Modifier.fillMaxWidth().bringIntoViewRequester(observationAnchor).testTag("cw3-evidence-claim"),
                     label = { Text(researchGuidance?.observationLabel ?: "Scene, claim, take or observation") }, minLines = 2,
                 )
                 Spacer(Modifier.height(5.dp))
