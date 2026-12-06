@@ -161,6 +161,11 @@ class IdeaVaultStore(private val context: Context) {
         }
     }
 
+    internal fun revisionFingerprint(idea: CreatorIdea): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(encode(listOf(idea)).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
     private fun encode(ideas: List<CreatorIdea>): String {
         val array = JSONArray()
         ideas.forEach { idea ->

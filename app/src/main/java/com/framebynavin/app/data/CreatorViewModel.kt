@@ -802,6 +802,36 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
         return saved.id
     }
 
+    internal suspend fun saveExistingIdeaDurably(base: CreatorIdea, draft: CreatorIdea, generation: Long): Boolean {
+        publicationRecoveryReady.await()
+        if (writeError != null || pendingWrites != 0 || base.id != draft.id || draft.title.isBlank()) return false
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            CreatorDataGate.readyTransaction(getApplication()) {
+                CreatorDataGate.checkGeneration(getApplication(), generation)
+                ideaStore.mutate { rows ->
+                    val live = rows.firstOrNull { it.id == base.id }
+                    check(live != null && !live.isTrashed && live == base) {
+                        "This idea changed. Your edit draft is kept; reopen the latest idea."
+                    }
+                    val normalized = IdeaReminderPolicy.normalize(live.copy(
+                        title = draft.title.trim(), notes = draft.notes.trim(), topic = draft.topic.trim(),
+                        category = draft.category, potential = draft.potential,
+                        status = if (live.projectTaskId.isNotBlank()) live.status else draft.status,
+                        platformHint = draft.platformHint, formatHint = draft.formatHint,
+                        reminderAtMillis = draft.reminderAtMillis, reminderCadence = draft.reminderCadence,
+                        updatedAtMillis = maxOf(System.currentTimeMillis(), live.updatedAtMillis + 1),
+                    ))
+                    rows.map { if (it.id == live.id) normalized else it }
+                }
+            }
+        }
+        CreatorDataGate.checkGeneration(getApplication(), generation)
+        if (pendingWrites == 0) refreshCanonicalState()
+        ideaReminderScheduler.reconcile()
+        CreatorCloudSyncWorker.enqueueSoon(getApplication())
+        return true
+    }
+
     fun saveIdea(idea: CreatorIdea): String? {
         if (writeError != null || idea.title.isBlank()) return null
         val now = System.currentTimeMillis()

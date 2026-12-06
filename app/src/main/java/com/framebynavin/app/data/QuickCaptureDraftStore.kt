@@ -114,3 +114,50 @@ class QuickCaptureDraftStore(context: Context) {
 
     companion object { private val lock = Any() }
 }
+
+/** Draft of an already saved idea. The immutable base fingerprint prevents
+ * applying an interrupted edit to a different canonical revision. */
+internal data class SavedIdeaEditDraft(
+    val ideaId: String,
+    val generation: Long,
+    val baseFingerprint: String,
+    val title: String,
+    val notes: String,
+    val organization: QuickCaptureOrganization,
+) {
+    fun applyTo(base: CreatorIdea): CreatorIdea = organization.applyTo(
+        base.copy(title = title.trim().ifBlank { notes.trim().lineSequence().firstOrNull { it.isNotBlank() }?.take(120).orEmpty() },
+            notes = notes.trim())
+    ).let { if (base.projectTaskId.isNotBlank()) it.copy(status = base.status) else it }
+}
+
+internal class SavedIdeaEditDraftStore(context: Context) {
+    private val context = context.applicationContext
+    private val prefs = this.context.getSharedPreferences("quick_capture_draft_v184", Context.MODE_PRIVATE)
+    private fun key(id: String) = "saved_idea_edit:" + id
+
+    fun load(id: String): SavedIdeaEditDraft? = CreatorDataGate.withGeneration(context, CreatorDataGate.generation(context)) {
+        val raw = prefs.getString(key(id), null) ?: return@withGeneration null
+        val row = JSONObject(raw)
+        check(row.getInt("version") == 1 && row.getString("id") == id) { "Unrecognized idea draft. Saved idea is unchanged." }
+        if (row.getLong("generation") != CreatorDataGate.generation(context)) return@withGeneration null
+        SavedIdeaEditDraft(id, row.getLong("generation"), row.getString("base"),
+            row.getString("title"), row.getString("notes"), QuickCaptureOrganization.read(row.getJSONObject("organization")))
+    }
+
+    fun save(draft: SavedIdeaEditDraft) = CreatorDataGate.withGeneration(context, draft.generation) {
+        val row = JSONObject().put("version", 1).put("id", draft.ideaId)
+            .put("generation", draft.generation).put("base", draft.baseFingerprint)
+            .put("title", draft.title).put("notes", draft.notes).put("organization", draft.organization.json())
+        val previous = load(draft.ideaId)
+        check(previous == null || previous.baseFingerprint == draft.baseFingerprint) {
+            "An earlier draft is kept. Review it before writing a new draft."
+        }
+        check(prefs.edit().putString(key(draft.ideaId), row.toString()).commit()) { "Could not keep your edit. Keep the editor open." }
+    }
+
+    fun clear(draft: SavedIdeaEditDraft) = CreatorDataGate.withGeneration(context, draft.generation) {
+        if (load(draft.ideaId) == draft)
+            check(prefs.edit().remove(key(draft.ideaId)).commit()) { "Could not clear the saved edit." }
+    }
+}

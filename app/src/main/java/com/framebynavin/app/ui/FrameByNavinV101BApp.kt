@@ -820,6 +820,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                     bottomNavigationClearance = bottomNavClearanceDp.dp,
                     draftRefreshKey = showNewIdeaEditor || showQuickCapture,
                     onResumeCaptureDraft = { showNewIdeaEditor = true },
+                    enableNotebookReader = true,
+                    onSaveExistingDurably = vm::saveExistingIdeaDurably,
                     )
                 }
                 PTab.CREATE -> V131StudioScreen(

@@ -54,3 +54,7 @@ Creative Notebook design approved. Native Vault browsing, navigation continuity 
 
 ## D23 — Capture foundation staged
 Full New Idea durable journal reuse and Quick Capture interoperability source staged. Test source extended; no build or test run. Remaining Ideas Vault work: reader/edit protection, voice experience and conversion refinements. Do not promote or call complete before consolidated QA.
+
+
+## D24 — Reader and existing-idea edit recovery staged
+Production Ideas tab opens a read-first notebook; edit uses revision-guarded device-local drafts and durable save. Source only; native runtime and data protection regressions pending. Remaining IV scope: voice polish, capture visual finish, conversion refinements and consolidated validation. No APK/test run.

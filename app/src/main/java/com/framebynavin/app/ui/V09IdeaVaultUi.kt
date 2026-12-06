@@ -82,6 +82,8 @@ internal fun V09IdeaVaultScreen(
     onOpenLinkedProject: ((String) -> Unit)? = null,
     draftRefreshKey: Boolean = false,
     onResumeCaptureDraft: (() -> Unit)? = null,
+    onSaveExistingDurably: (suspend (CreatorIdea, CreatorIdea, Long) -> Boolean)? = null,
+    enableNotebookReader: Boolean = false,
 ) {
     val context = LocalContext.current
     val creatorProfile = remember { CreatorOsSettingsStore(context.applicationContext).snapshot().creatorProfile }
@@ -100,6 +102,7 @@ internal fun V09IdeaVaultScreen(
     var deletePending by remember { mutableStateOf<CreatorIdea?>(null) }
     var conversionFailed by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CreatorIdea?>(null) }
+    var readingId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var converting by remember { mutableStateOf<CreatorIdea?>(null) }
     var handledExternalNonce by rememberSaveable { mutableLongStateOf(0L) }
@@ -272,6 +275,7 @@ internal fun V09IdeaVaultScreen(
                             idea = idea,
                             isOpportunity = idea.id in opportunityIdeaIds,
                             onEdit = { editing = idea },
+                            onRead = if (enableNotebookReader) ({ readingId = idea.id }) else null,
                             onConvert = { converting = idea },
                             onArchive = { onArchive(idea.id) },
                             onOpenLinkedProject = if (idea.projectTaskId.isNotBlank() &&
@@ -313,6 +317,21 @@ internal fun V09IdeaVaultScreen(
         )
     }
 
+    if (editing == null && converting == null && deletePending == null) {
+        readingId?.let { id -> ideaSnapshot.firstOrNull { it.id == id }?.let { idea ->
+            P6IdeaNotebookReader(
+                idea = idea,
+                onDismiss = { readingId = null },
+                onEdit = { editing = idea },
+                onConvert = { converting = idea },
+                onArchive = { onArchive(idea.id); readingId = null },
+                onDelete = { deletePending = idea },
+                onOpenProject = if (idea.projectTaskId.isNotBlank() && onOpenLinkedProject != null)
+                    ({ onOpenLinkedProject.invoke(idea.projectTaskId) }) else null,
+            )
+        } }
+    }
+
     editing?.let { idea ->
         V09IdeaEditor(
             idea = idea,
@@ -323,10 +342,11 @@ internal fun V09IdeaVaultScreen(
                 accepted
             },
             existingIdeas = ideas,
-            onDelete = {
+            onSaveDurably = onSaveExistingDurably,
+            onDelete = if (enableNotebookReader) null else ({
                 editing = null
                 deletePending = idea
-            },
+            }),
         )
     }
 
@@ -338,7 +358,7 @@ internal fun V09IdeaVaultScreen(
             text = { Text("You can restore this idea later. Its original recording and linked project are kept.", color = MutedText) },
             confirmButton = {
                 Button(
-                    onClick = { onDelete(idea.id); deletePending = null },
+                    onClick = { onDelete(idea.id); readingId = null; deletePending = null },
                     colors = ButtonDefaults.buttonColors(containerColor = RecRed),
                 ) { Text("MOVE IDEA") }
             },
@@ -392,10 +412,11 @@ private fun V09IdeaCard(
     onConvert: () -> Unit,
     onArchive: () -> Unit,
     onOpenLinkedProject: (() -> Unit)? = null,
+    onRead: (() -> Unit)? = null,
 ) {
     var actionsOpen by remember { mutableStateOf(false) }
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onRead ?: onEdit),
         shape = RoundedCornerShape(17.dp),
         color = if (isOpportunity) MutedGold.copy(alpha = .07f) else CinemaSurfaceRaised,
         border = androidx.compose.foundation.BorderStroke(1.dp, if (isOpportunity) MutedGold.copy(alpha = .62f) else CinemaLine),
@@ -1006,6 +1027,7 @@ private fun V09IdeaEditor(
     onSave: (CreatorIdea) -> Boolean,
     existingIdeas: List<CreatorIdea>,
     onDelete: (() -> Unit)?,
+    onSaveDurably: (suspend (CreatorIdea, CreatorIdea, Long) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     if (idea.id.isBlank()) {
@@ -1019,37 +1041,64 @@ private fun V09IdeaEditor(
     val creatorProfile = remember { CreatorOsSettingsStore(context.applicationContext).snapshot().creatorProfile }
     val visibleCategories = remember(creatorProfile) { IdeaVaultLabels.categoriesFor(creatorProfile) }
     val defaultPlatform = remember(creatorProfile) { CreatorPlatformRegistry.primaryPlatform(creatorProfile) }
-    var title by remember(idea.id) { mutableStateOf(idea.title) }
-    var topic by remember(idea.id) { mutableStateOf(idea.topic) }
-    var category by remember(idea.id, visibleCategories) { mutableStateOf(if (idea.id.isBlank() && idea.category !in visibleCategories) visibleCategories.first() else idea.category) }
-    var status by remember(idea.id) { mutableStateOf(idea.status) }
-    var potential by remember(idea.id) { mutableStateOf(idea.potential) }
-    var platform by remember(idea.id) { mutableStateOf(if (idea.id.isBlank()) defaultPlatform else idea.platformHint.ifBlank { defaultPlatform }) }
-    var format by remember(idea.id) { mutableStateOf(if (idea.id.isBlank()) CreatorPlatformRegistry.defaultFormat(defaultPlatform) else idea.formatHint.ifBlank { CreatorPlatformRegistry.defaultFormat(platform) }) }
+    val editStore = remember { SavedIdeaEditDraftStore(context) }
+    val generation = rememberSaveable(idea.id) { CreatorDataGate.generation(context) }
+    val baseFingerprint = remember(idea) { IdeaVaultStore(context).revisionFingerprint(idea) }
+    val recovery = remember(idea.id) { runCatching { if (onSaveDurably != null) editStore.load(idea.id) else null } }
+    var heldDraft by remember(idea.id) { mutableStateOf(recovery.getOrNull()?.takeIf { it.baseFingerprint != baseFingerprint }) }
+    val restored = recovery.getOrNull()?.takeIf { it.baseFingerprint == baseFingerprint }
+    val org = restored?.organization
+    val scope = rememberCoroutineScope()
+    var editError by remember { mutableStateOf(recovery.exceptionOrNull()?.message) }
+    var journalUnreadable by remember { mutableStateOf(recovery.isFailure) }
+    var submitting by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
+    var confirmDiscardHeld by remember { mutableStateOf(false) }
+    var title by rememberSaveable(idea.id) { mutableStateOf(restored?.title ?: idea.title) }
+    var topic by rememberSaveable(idea.id) { mutableStateOf(org?.topic ?: idea.topic) }
+    var category by remember(idea.id, visibleCategories) { mutableStateOf(org?.category ?: idea.category) }
+    var status by remember(idea.id) { mutableStateOf(org?.status ?: idea.status) }
+    var potential by remember(idea.id) { mutableStateOf(org?.potential ?: idea.potential) }
+    var platform by remember(idea.id) { mutableStateOf(org?.platform ?: idea.platformHint.ifBlank { defaultPlatform }) }
+    var format by remember(idea.id) { mutableStateOf(org?.format ?: idea.formatHint.ifBlank { CreatorPlatformRegistry.defaultFormat(platform) }) }
     val platformOptions = remember(creatorProfile, idea.id, idea.platformHint) {
         CreatorPlatformRegistry.orderedSelected(creatorProfile, include = if (idea.id.isBlank()) null else idea.platformHint)
     }
-    var notes by remember(idea.id) { mutableStateOf(idea.notes) }
+    var notes by rememberSaveable(idea.id) { mutableStateOf(restored?.notes ?: idea.notes) }
     // Already-saved notes stay visible. Empty notes remain optional and folded.
     var showEditNotes by rememberSaveable(idea.id) {
-        mutableStateOf(idea.notes.isNotBlank())
+        mutableStateOf((restored?.notes ?: idea.notes).isNotBlank())
     }
     var showEditDictation by rememberSaveable(idea.id) { mutableStateOf(false) }
-    var reminderAtMillis by remember(idea.id) { mutableLongStateOf(idea.reminderAtMillis) }
-    var reminderCadence by remember(idea.id) { mutableStateOf(idea.reminderCadence) }
+    var reminderAtMillis by remember(idea.id) { mutableLongStateOf(org?.reminderAtMillis ?: idea.reminderAtMillis) }
+    var reminderCadence by remember(idea.id) { mutableStateOf(org?.reminderCadence ?: idea.reminderCadence) }
     var showOrganize by rememberSaveable(idea.id) { mutableStateOf(false) }
     var voiceRecording by remember(idea.id) { mutableStateOf<VoiceIdeaRecording?>(null) }
-    val formats = v09Formats(platform)
-    LaunchedEffect(platform) { if (format !in formats) format = formats.first() }
-
-    fun discardNewRecording() {
-        voiceRecording?.localPath?.takeIf { it.isNotBlank() }?.let { path -> runCatching { File(path).delete() } }
-        voiceRecording = null
+    fun currentEdit() = SavedIdeaEditDraft(idea.id, generation, baseFingerprint, title, notes,
+        QuickCaptureOrganization(topic, category, status, potential, platform, format, reminderAtMillis, reminderCadence))
+    fun canChange() = !submitting && heldDraft == null && !journalUnreadable
+    fun preserveEdit(): Boolean {
+        if (onSaveDurably == null) return true
+        if (!canChange()) return false
+        return runCatching { editStore.save(currentEdit()) }
+            .onSuccess { editError = null }.onFailure { editError = it.message }.isSuccess
     }
-
+    val formats = v09Formats(platform)
+    LaunchedEffect(platform) {
+        if (format !in formats && canChange()) {
+            format = formats.firstOrNull().orEmpty()
+            if (onSaveDurably != null && restored != null) preserveEdit()
+        }
+    }
     fun dismissEditor() {
-        discardNewRecording()
-        onDismiss()
+        if (submitting) return
+        if (onSaveDurably == null || heldDraft != null || journalUnreadable) {
+            onDismiss()
+        } else {
+            val current = currentEdit()
+            val unchanged = current.applyTo(idea) == idea
+            if (unchanged && restored == null) onDismiss() else confirmClose = true
+        }
     }
 
     // V216: an AlertDialog footer is not reliable on compact devices when
@@ -1072,7 +1121,7 @@ private fun V09IdeaEditor(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("EDIT IDEA", modifier = Modifier.weight(1f), color = ProjectorIvory,
+                    Text("DEVELOP YOUR IDEA", modifier = Modifier.weight(1f), color = ProjectorIvory,
                         fontSize = 22.sp, fontWeight = FontWeight.Black)
                     IconButton(onClick = ::dismissEditor) {
                         Icon(Icons.Outlined.Close, "Close edit idea", tint = ProjectorIvory)
@@ -1084,7 +1133,24 @@ private fun V09IdeaEditor(
                         .padding(horizontal = 16.dp)
                         .testTag("v216-edit-content"),
                 ) {
-                OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth().testTag("v216-edit-title"), singleLine = true, label = { Text("Idea title") })
+                if (restored != null && heldDraft == null) Text("Your unfinished edit was recovered.", color = MutedGold, fontSize = 12.sp)
+                editError?.let { Text(it, color = RecRed, fontSize = 13.sp) }
+                heldDraft?.let { held ->
+                    Surface(color = CinemaSurfaceRaised, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, CinemaLine)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("An earlier edit is kept", color = MutedGold, fontWeight = FontWeight.Bold)
+                            Text("The saved idea changed. This draft will not overwrite it. Copy your earlier writing or explicitly discard the draft.", color = MutedText, fontSize = 13.sp)
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(held.title + "\n\n" + held.notes, color = ProjectorIvory, fontSize = 14.sp)
+                            }
+                            TextButton(onClick = { confirmDiscardHeld = true }) { Text("DISCARD EARLIER EDIT", color = RecRed) }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                OutlinedTextField(title, { if (canChange()) { title = it; preserveEdit() } },
+                    enabled = canChange(), modifier = Modifier.fillMaxWidth().testTag("v216-edit-title"),
+                    minLines = 2, maxLines = 5, label = { Text("Idea title") })
                 IdeaVaultGuidance.similarTitles(title, existingIdeas, excludingId = idea.id).firstOrNull()?.let { duplicate ->
                     Text("Similar saved idea: ${duplicate.title}. You can still save this.", color = MutedGold, fontSize = 11.sp)
                 }
@@ -1117,8 +1183,9 @@ private fun V09IdeaEditor(
                 }
                 AnimatedVisibility(showEditNotes) {
                     OutlinedTextField(
-                        notes, { notes = it },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 95.dp)
+                        notes, { if (canChange()) { notes = it; preserveEdit() } },
+                        enabled = canChange(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp)
                             .testTag("v216-edit-notes"),
                         label = { Text("Notes · optional") },
                     )
@@ -1135,10 +1202,11 @@ private fun V09IdeaEditor(
                     V117VoiceIdeaInput(
                         onTranscript = { transcript ->
                             val clean = transcript.trim()
-                            if (clean.isNotBlank()) {
+                            if (clean.isNotBlank() && canChange()) {
                                 notes = if (notes.isBlank()) clean
                                     else notes.trimEnd() + System.lineSeparator() + clean
                                 showEditNotes = true
+                                preserveEdit()
                             }
                         },
                     )
@@ -1149,8 +1217,7 @@ private fun V09IdeaEditor(
                     cadence = reminderCadence,
                     enabled = status != IdeaStatus.CONVERTED && status != IdeaStatus.ARCHIVED,
                     onChange = { atMillis, cadence ->
-                        reminderAtMillis = atMillis
-                        reminderCadence = cadence
+                        if (canChange()) { reminderAtMillis = atMillis; reminderCadence = cadence; preserveEdit() }
                     },
                 )
                 Spacer(Modifier.height(12.dp))
@@ -1172,32 +1239,32 @@ private fun V09IdeaEditor(
                 AnimatedVisibility(visible = showOrganize) {
                     Column {
                         Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(topic, { topic = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Topic · optional") })
+                        OutlinedTextField(topic, { if (canChange()) { topic = it; preserveEdit() } }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Topic · optional") })
                         Spacer(Modifier.height(12.dp)); V09VaultLabel("CATEGORY")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             visibleCategories.forEach { value ->
-                                FilterChip(category == value, { category = value }, { Text(IdeaVaultLabels.category(value), fontSize = 10.sp) })
+                                FilterChip(category == value, { if (canChange()) { category = value; preserveEdit() } }, { Text(IdeaVaultLabels.category(value), fontSize = 10.sp) })
                             }
                         }
                         Spacer(Modifier.height(12.dp)); V09VaultLabel("STATUS")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            listOf(IdeaStatus.INBOX, IdeaStatus.WORTH_EXPLORING, IdeaStatus.RESEARCHING, IdeaStatus.READY_TO_PRODUCE, IdeaStatus.ARCHIVED).forEach { value ->
-                                FilterChip(status == value, { status = value }, { Text(IdeaVaultLabels.status(value), fontSize = 10.sp) })
+                            (if (idea.projectTaskId.isNotBlank()) listOf(idea.status) else listOf(IdeaStatus.INBOX, IdeaStatus.WORTH_EXPLORING, IdeaStatus.RESEARCHING, IdeaStatus.READY_TO_PRODUCE, IdeaStatus.ARCHIVED)).forEach { value ->
+                                FilterChip(status == value, { if (canChange() && idea.projectTaskId.isBlank()) { status = value; preserveEdit() } }, { Text(IdeaVaultLabels.status(value), fontSize = 10.sp) })
                             }
                         }
                         Spacer(Modifier.height(12.dp)); V09VaultLabel("POTENTIAL")
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             IdeaPotential.entries.forEach { value ->
-                                FilterChip(potential == value, { potential = value }, { Text(value.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 10.sp) })
+                                FilterChip(potential == value, { if (canChange()) { potential = value; preserveEdit() } }, { Text(value.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 10.sp) })
                             }
                         }
                         Spacer(Modifier.height(12.dp)); V09VaultLabel("LIKELY PLATFORM")
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            platformOptions.forEach { value -> FilterChip(platform == value, { platform = value }, { Text(value, fontSize = 10.sp) }) }
+                            platformOptions.forEach { value -> FilterChip(platform == value, { if (canChange()) { platform = value; preserveEdit() } }, { Text(value, fontSize = 10.sp) }) }
                         }
                         Spacer(Modifier.height(10.dp)); V09VaultLabel("LIKELY FORMAT")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            formats.forEach { value -> FilterChip(format == value, { format = value }, { Text(value, fontSize = 10.sp) }) }
+                            formats.forEach { value -> FilterChip(format == value, { if (canChange()) { format = value; preserveEdit() } }, { Text(value, fontSize = 10.sp) }) }
                         }
                     }
                 }
@@ -1209,42 +1276,58 @@ private fun V09IdeaEditor(
                 // V227: safe, full-width primary on narrow phones / large fonts.
                 // Preserve the exact existing data-save callback and test tags.
                 V227IdeaEditorActionFooter(
-                    saveEnabled = title.isNotBlank() || voiceRecording != null,
-                    isVoiceIdea = voiceRecording != null,
+                    saveEnabled = canChange() && (title.isNotBlank() || notes.isNotBlank()),
+                    isVoiceIdea = idea.hasOriginalRecording,
                     onCancel = ::dismissEditor,
-                onSave = {
-                    val now = System.currentTimeMillis()
-                    val finalizedRecording = voiceRecording
-                    val newVoiceIdea = idea.id.isBlank() && finalizedRecording != null
-                    val accepted = onSave(
-                        idea.copy(
-                            id = idea.id.ifBlank { UUID.randomUUID().toString() },
-                            title = title.trim().ifBlank { if (newVoiceIdea) v09DefaultVoiceIdeaTitle() else "" },
-                            topic = topic.trim(),
-                            category = category,
-                            status = status,
-                            potential = potential,
-                            platformHint = platform,
-                            formatHint = format,
-                            notes = notes.trim(),
-                            reminderAtMillis = reminderAtMillis,
-                            reminderCadence = reminderCadence,
-                            captureType = if (newVoiceIdea) IdeaCaptureType.VOICE else idea.captureType,
-                            audioLocalPath = finalizedRecording?.localPath ?: idea.audioLocalPath,
-                            audioDurationMillis = finalizedRecording?.durationMillis ?: idea.audioDurationMillis,
-                            audioMimeType = finalizedRecording?.mimeType ?: idea.audioMimeType,
-                            audioSyncState = if (newVoiceIdea) IdeaAudioSyncState.LOCAL_ONLY else idea.audioSyncState,
-                            createdAtMillis = idea.createdAtMillis.takeIf { it > 0L } ?: now,
-                            updatedAtMillis = now,
-                        )
-                    )
-                    // If rejected, retain the unsaved original recording and editor draft.
-                    if (accepted) voiceRecording = null
-                },
+                    onSave = {
+                        val submitted = currentEdit()
+                        val candidate = submitted.applyTo(idea)
+                        if (onSaveDurably == null) {
+                            onSave(candidate)
+                        } else if (canChange() && preserveEdit()) {
+                            submitting = true
+                            scope.launch {
+                                try {
+                                    if (onSaveDurably(idea, candidate, generation)) {
+                                        editStore.clear(submitted)
+                                        onDismiss()
+                                    } else editError = "Could not save yet. Your edit is kept."
+                                } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (failure: Throwable) { editError = failure.message ?: "Could not save. Your edit is kept." }
+                                finally { submitting = false }
+                            }
+                        }
+                    },
                 )
             }
         }
     }
+    if (confirmClose) AlertDialog(
+        onDismissRequest = { confirmClose = false },
+        title = { Text("Keep this edit?") },
+        text = { Text("Your unfinished writing can stay on this device.") },
+        confirmButton = { TextButton(onClick = { if (preserveEdit()) { confirmClose = false; onDismiss() } }) { Text("KEEP DRAFT & CLOSE") } },
+        dismissButton = { Column {
+            TextButton(onClick = { confirmClose = false }) { Text("KEEP EDITING") }
+            TextButton(onClick = {
+                runCatching { editStore.load(idea.id)?.let { editStore.clear(it) } }
+                    .onSuccess { confirmClose = false; onDismiss() }
+                    .onFailure { editError = it.message; confirmClose = false }
+            }) { Text("DISCARD EDIT", color = RecRed) }
+        } },
+    )
+    if (confirmDiscardHeld) AlertDialog(
+        onDismissRequest = { confirmDiscardHeld = false },
+        title = { Text("Discard the earlier edit?") },
+        text = { Text("The current saved idea and original recording will stay unchanged.") },
+        confirmButton = { TextButton(onClick = {
+            runCatching { heldDraft?.let { editStore.clear(it) } }
+                .onSuccess { heldDraft = null; confirmDiscardHeld = false; editError = null }
+                .onFailure { editError = it.message; confirmDiscardHeld = false }
+        }) { Text("DISCARD EDIT", color = RecRed) } },
+        dismissButton = { TextButton(onClick = { confirmDiscardHeld = false }) { Text("KEEP IT") } },
+    )
+
 }
 
 @OptIn(ExperimentalLayoutApi::class)
