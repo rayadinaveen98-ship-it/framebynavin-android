@@ -26,9 +26,10 @@ internal fun D31SourceLibrary(
     task: CreatorTask,
     references: List<CreatorProjectReference>,
     onChange: (List<CreatorProjectReference>) -> Unit,
+    savedOnly: Boolean = false,
 ) {
     val context = LocalContext.current
-    val editable = ResearchDeskPolicy.editable(task)
+    val editable = !savedOnly && ResearchDeskPolicy.editable(task)
     val sources = if (editable) references else task.workspace.references
     val revision = task.workspace.revision
     var query by rememberSaveable(task.id, revision) { mutableStateOf("") }
