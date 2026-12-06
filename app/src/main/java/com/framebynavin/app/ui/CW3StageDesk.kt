@@ -142,7 +142,12 @@ internal fun CW3StageDesk(
         if (editable) journal.load(task.id, revision, template.id, stage.id) ?: persisted
         else persisted
     }
-    val experience = CW3StageExperiencePolicy.forStage(stage)
+    val researchGuidance = AdaptiveResearchGuidance.forStage(task, stage)
+    val baseExperience = CW3StageExperiencePolicy.forStage(stage)
+    val experience = if (researchGuidance != null && baseExperience.heading == "Evidence desk") {
+        baseExperience.copy(heading = researchGuidance.heading, notePrompt = researchGuidance.prompt,
+            evidencePrompt = researchGuidance.prompt, suggestedTasks = researchGuidance.suggestions)
+    } else baseExperience
     val contextualModule = CW51StageModulePolicy.forStage(task, stage)
     val canonicalDestination = StageWorkspaceRoutingPolicy.destination(stage)
     val hasOutputs = task.workspace.deliverables.isNotEmpty()
@@ -376,16 +381,16 @@ internal fun CW3StageDesk(
             }
             Spacer(Modifier.height(20.dp))
 
-            Text("EVIDENCE & TIMECODES", color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(researchGuidance?.heading ?: "EVIDENCE & TIMECODES", color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(5.dp))
-            Text(experience.evidencePrompt, color = MutedText, fontSize = 12.sp)
+            Text(researchGuidance?.prompt ?: experience.evidencePrompt, color = MutedText, fontSize = 12.sp)
             evidence.forEachIndexed { index, item ->
                 Surface(modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
                     shape = RoundedCornerShape(12.dp), color = CinemaSurface,
                     border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
                     Column(Modifier.padding(12.dp)) {
                         Text(item.claim, color = ProjectorIvory, fontSize = 13.sp)
-                        if (item.timecode.isNotBlank()) Text("Timecode: ${item.timecode}", color = MutedText, fontSize = 11.sp)
+                        if (item.timecode.isNotBlank()) Text((researchGuidance?.locatorLabel?.removeSuffix(" (optional)") ?: "Timecode") + ": " + item.timecode, color = MutedText, fontSize = 11.sp)
                         if (item.notes.isNotBlank()) Text(item.notes, color = MutedText, fontSize = 11.sp)
                         if (item.referenceId.isNotBlank()) {
                             val source = task.workspace.references.firstOrNull { it.id == item.referenceId }
@@ -489,24 +494,24 @@ internal fun CW3StageDesk(
                 OutlinedTextField(
                     value = claim, onValueChange = { claim = it },
                     modifier = Modifier.fillMaxWidth().testTag("cw3-evidence-claim"),
-                    label = { Text("Scene, claim, take or observation") }, minLines = 2,
+                    label = { Text(researchGuidance?.observationLabel ?: "Scene, claim, take or observation") }, minLines = 2,
                 )
                 Spacer(Modifier.height(5.dp))
                 OutlinedTextField(
                     value = timecode, onValueChange = { timecode = it },
                     modifier = Modifier.fillMaxWidth().testTag("cw3-evidence-timecode"),
-                    label = { Text("Timecode / version (optional)") }, singleLine = true,
+                    label = { Text(researchGuidance?.locatorLabel ?: "Timecode / version (optional)") }, singleLine = true,
                 )
                 Spacer(Modifier.height(5.dp))
                 OutlinedTextField(
                     value = evidenceNotes, onValueChange = { evidenceNotes = it },
                     modifier = Modifier.fillMaxWidth().testTag("d31-evidence-notes"),
-                    label = { Text("Context, interpretation or uncertainty (optional)") }, minLines = 2,
+                    label = { Text(researchGuidance?.notesLabel ?: "Context, interpretation or uncertainty (optional)") }, minLines = 2,
                 )
                 if (task.workspace.references.isNotEmpty() || task.workspace.assets.isNotEmpty()) {
                     Spacer(Modifier.height(7.dp))
                     Text(
-                        "Attach supporting project material to this claim (optional).",
+                        "Connect supporting material or inspiration (optional).",
                         color = MutedText, fontSize = 11.sp,
                     )
                     if (task.workspace.references.isNotEmpty()) {
