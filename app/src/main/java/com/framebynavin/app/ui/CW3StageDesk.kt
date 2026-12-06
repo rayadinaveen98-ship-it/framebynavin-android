@@ -160,6 +160,7 @@ internal fun CW3StageDesk(
     var newTask by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
     var claim by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
     var timecode by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
+    var evidenceNotes by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
     var decisionText by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
     var evidenceSourceId by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
     var evidenceAssetId by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
@@ -448,6 +449,7 @@ internal fun CW3StageDesk(
                                     editingEvidenceId = item.id
                                     claim = item.claim
                                     timecode = item.timecode
+                                    evidenceNotes = item.notes
                                     evidenceSourceId = item.referenceId
                                     evidenceAssetId = item.assetId
                                     evidenceBeatId = item.scriptBeatId
@@ -458,7 +460,7 @@ internal fun CW3StageDesk(
                                     evidence = evidence.filterNot { it.id == item.id }
                                     if (editingEvidenceId == item.id) {
                                         editingEvidenceId = ""
-                                        claim = ""; timecode = ""
+                                        claim = ""; timecode = ""; evidenceNotes = ""
                                         evidenceSourceId = ""; evidenceAssetId = ""; evidenceBeatId = ""
                                     }
                                 }) {
@@ -479,7 +481,7 @@ internal fun CW3StageDesk(
                             modifier = Modifier.weight(1f))
                         TextButton(onClick = {
                             editingEvidenceId = ""
-                            claim = ""; timecode = ""
+                            claim = ""; timecode = ""; evidenceNotes = ""
                             evidenceSourceId = ""; evidenceAssetId = ""; evidenceBeatId = ""
                         }) { Text("CANCEL", color = MutedText) }
                     }
@@ -494,6 +496,12 @@ internal fun CW3StageDesk(
                     value = timecode, onValueChange = { timecode = it },
                     modifier = Modifier.fillMaxWidth().testTag("cw3-evidence-timecode"),
                     label = { Text("Timecode / version (optional)") }, singleLine = true,
+                )
+                Spacer(Modifier.height(5.dp))
+                OutlinedTextField(
+                    value = evidenceNotes, onValueChange = { evidenceNotes = it },
+                    modifier = Modifier.fillMaxWidth().testTag("d31-evidence-notes"),
+                    label = { Text("Context, interpretation or uncertainty (optional)") }, minLines = 2,
                 )
                 if (task.workspace.references.isNotEmpty() || task.workspace.assets.isNotEmpty()) {
                     Spacer(Modifier.height(7.dp))
@@ -618,7 +626,7 @@ internal fun CW3StageDesk(
                             if (old != null) {
                                 evidence = evidence.map { record ->
                                     if (record.id == old.id) record.copy(
-                                        claim = claim.trim(), timecode = timecode.trim(),
+                                        claim = claim.trim(), timecode = timecode.trim(), notes = evidenceNotes.trim(),
                                         referenceId = referenceId, assetId = assetId,
                                         scriptBeatId = scriptBeatId,
                                     ) else record
@@ -626,13 +634,13 @@ internal fun CW3StageDesk(
                             } else if (editingEvidenceId.isBlank()) {
                                 evidence = evidence + CreatorStageEvidence(
                                     id = UUID.randomUUID().toString(),
-                                    claim = claim.trim(), timecode = timecode.trim(),
+                                    claim = claim.trim(), timecode = timecode.trim(), notes = evidenceNotes.trim(),
                                     referenceId = referenceId, assetId = assetId,
                                     scriptBeatId = scriptBeatId,
                                 )
                             }
                             editingEvidenceId = ""
-                            claim = ""; timecode = ""
+                            claim = ""; timecode = ""; evidenceNotes = ""
                             evidenceSourceId = ""; evidenceAssetId = ""; evidenceBeatId = ""
                         }
                     },
