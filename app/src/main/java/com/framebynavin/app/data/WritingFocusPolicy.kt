@@ -15,8 +15,11 @@ internal object WritingFocusPolicy {
         val type = ContentArchetypeRegistry.definition(dna.archetypeId)
         val mode = dna.creatorModeId
         val written = dna.deliveryFormat.lowercase() in setOf("article", "newsletter")
-        if (written) return Guidance("Draft body", "Develop the written section in your own voice.",
-            "Illustration or layout notes", "Editorial notes")
+        if (written) return Guidance("Draft body", when (type?.intent) {
+            CreatorArchetypeIntent.REPORT -> "Separate attributed information from interpretation and uncertainty."
+            CreatorArchetypeIntent.TEACH -> "Explain one idea clearly, with a useful written example."
+            else -> "Develop the written section in your own voice."
+        }, "Illustration or layout notes", "Editorial notes")
         if (type == null || mode.isBlank()) return Guidance("Primary text (optional)",
             "Write the section, or leave it empty and use supporting direction.")
         return when {
