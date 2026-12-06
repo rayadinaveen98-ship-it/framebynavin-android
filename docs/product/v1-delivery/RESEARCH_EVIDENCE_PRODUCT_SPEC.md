@@ -46,3 +46,41 @@ A project-level research landing inside existing Plan/Sources, with read-first s
 
 ## Next acceptance checkpoint
 Validate source and stage save/revision ownership, external URL behavior, source removal and missing links, evidence notes round-trip, stable script beat links, archived read-only and navigation from dirty Plan/Stage drafts. Review actual workflow templates to choose representative film analysis, tech benchmark, education, original art/music, news and general legacy scenarios. Then prepare an integrated interactive prototype showing list/read/add/edit/remove-impact, observation, optional link, and cross-tool navigation. Prototype simulated, no APK/build until authorized. Native stage review and implementation only after founder approval. No schedule expansion.
+
+## D31 continuation — Functional architecture and navigation contract
+Source reviewed at 47252a79b477fa31d38baa8a035cdbd401c99a00: ContentWorkspaceActivity, TaskStore.saveStageWork, CreatorStageWorkPolicy, CreatorStageDraftStore, CreatorContentStabilization, CW3StageDesk, CreatorWorkflowV2. Founder agreed to continue the proposed Research Desk direction; detailed interaction design remains for approval.
+
+### Canonical ownership and write boundaries
+Sources and assets are project-level Plan records. Observations and decisions are owned by actual (project, workflow template ID, stage ID) records. Script beats remain Script Studio records. Research Desk/Creative Board are derived views and navigation; no new persisted research collection, duplicate observation or invented stage. Stage writes require current generation and expected workspace revision, validate existing stage/links and increment workspace revision without stage advance. Plan saves reattach canonical stage work, script, output histories and learning records. Stage draft recovery is restricted to exact project/template/stage/revision/restore generation; no automatic merge. Opening material via a read-only view need not create a draft. Current stage tool switch has Save & Open / Discard & Open / Keep Editing logic; Plan currently has no general cross-tool dirty navigation contract and saveProject routes only to Script or Hub. Prototype must demonstrate an explicit shared navigation decision; native extension requires review, not assume existing callbacks already cover it.
+
+### Additional source risks
+- normalizeWorkspace filters references with blank URL and distinctBy ID. New URL-only source input must be validated before commit; a labelled non-web item is not a saved source under existing semantics. Use standalone stage observation or existing material reference instead. Historical nonblank invalid URL remains a record but cannot externally open; show correction and no verification claim. Do not silently clear a linked source by blanking URL; deliberate removal with impact confirmation.
+- Previous missing-link allowance in CreatorStageWorkPolicy is stage-wide, not per evidence ID. Preserve a missing pointer only on its originating evidence when editing; review guard tightening and compatibility tests before native changes. No new link to a missing or other-project record.
+- Source removal currently preserves stage evidence and pointers, but no impact confirmation. Count saved observations and distinct linked stages from stable IDs across all retained records, including historical template records; label historical records separately, never route an orphan to current stage as though it were its original. Existing openStage falls back to current stage if ID is invalid, so Research Desk must validate exact template/stage before using it.
+- Stage draft snapshot contains added evidence but not the unfinished inline composer (claim/timecode/link input); those fields are rememberSaveable, not durable journal content until added. Navigation must not silently drop pending input. Show explicit Add/Update observation vs Save Stage Work, or consolidate interaction only with validated persistence.
+- Plan's broader archived/completed editor path remains an existing limitation; new research read path should render canonical saved records without draft autosave, and new research writes must recheck editability on commit. Do not redesign unrelated Plan tabs.
+- The evidence notes field is already in stage model and codec; expose and preserve it on create/edit without new schema. Full backup/restore and codec round-trip not executed in this review.
+
+### Actual workflow scenario mapping (not proposed universal stages)
+| Scenario | Existing stage targets | Contextual observation |
+|---|---|---|
+| Film analysis | research, scene_evidence | Scene/craft observation, timecode and argument |
+| Tech benchmark | test_plan, evidence (Benchmarks) | Conditions, measurement, interpretation |
+| Education tutorial | prerequisites, example | Prior knowledge and concrete teaching examples |
+| News update | sources, verify, known_unknown | Attribution, uncertainty and conflicting reports |
+| Original music | concept, write, arrange | Listening reference, mood, arrangement note |
+| Art process | references, create | Composition, technique, material exploration |
+| Gaming guide | test, proof | Reproduction notes and gameplay demonstration |
+| Food recipe | ingredients, method | Trial, quantities, substitutions and limitations |
+| Legacy/general | actual saved platform template stage | Neutral observation, no invented research stage |
+Research can happen anywhere: choose an existing stage explicitly when adding an observation from a project-wide view, suggest appropriate real stages but never auto-advance or create one. Evidence index spans saved current-template records; retained historical records are visible as unavailable/read-only with no false editable destination.
+
+### Proposed prototype contract
+1. B hub -> Research Desk -> sources/materials/observations. Search locally by actual saved label, URL or observation text; no network search. Source list is read-first, with Add, detail, Edit and Remove. Blank project allows quick entry without classification.
+2. Source detail shows original URL and derived saved usage (distinct stages and evidence records counted separately). User can open valid link or correct invalid one. Exact link destinations use IDs; historical/unavailable references explained. No automatic fact verification or source-type badge inferred as fact.
+3. Add observation selects an existing real stage, then enters creator-specific primary text, optional notes/timecode/version and optional saved source/asset/beat links. Use existing stage writer with revision and generation, not a separate research writer. Prototype may simulate commit but must label it. One source/asset/beat maximum under current schema.
+4. Dirty switch or unfinished composer requires explicit save/add, discard or keep editing; failure stays in editor. Back, read-only and archive flows have no implicit mutation. Source removal shows use counts, keeps evidence and historical pointers, and allows cancel. Changing source content does not certify dependent claims.
+5. Keep user-authored uncertainty in observation text/notes for V1. Structured fact-status fields, multi-source claim graphs, citation export, AI search/verification and rich media import remain outside this approved scope.
+
+### Acceptance plan (not executed)
+Test general/film/education/tech/news/art/music contexts, no dedicated research stage, empty and partial input, invalid and historical links, same source linked by multiple observations, duplicate IDs, removal with linked use and retained missing pointers, cross-project/old-template link rejection, notes and beat-link roundtrip, dirty switch save/discard/cancel/failure, interrupted save/recreation, archived read-only, backup/restore generation conflict, narrow/tablet/large text and unchanged workflow stage/progress. No native implementation until representative interactive prototype reviewed. Scope stays within D31.
