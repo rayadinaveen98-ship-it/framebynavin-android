@@ -62,7 +62,8 @@ case "${1:-}" in
     run_one drive-inventory-owner com.framebynavin.app.cloud.G3DriveInventoryReviewDeviceTest#reviewRequiresExplicitOpenAndRefusesChangedAccountDuringRead
     ;;
   extended)
-    run_one full-opening-replay-and-entry com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedLaunchRoutesAndSixChapterTourWorkOffline
+    run_one full-opening-replay com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedSetupAndSixChapterTourReplayWorkOffline
+    run_one external-route-contracts com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#widgetAndReminderIntentsReachExistingLabActivity
     ;;
   *) echo 'Expected opening, creator, g3, or extended' >&2; exit 2 ;;
 esac
