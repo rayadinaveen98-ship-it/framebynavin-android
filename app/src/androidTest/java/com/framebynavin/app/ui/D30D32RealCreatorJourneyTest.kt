@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import org.json.JSONObject
 import java.util.UUID
 
 /** Real signed-Lab Activity, not a replacement Compose screen. Synthetic projects only. */
@@ -162,10 +163,43 @@ class D30D32RealCreatorJourneyTest {
         assertEquals("A stale same-base writer must never replace the active journal",
             winner, reopened.loadScript(task.id, revision, saved.revision))
         assertTrue("The writer must see the conflict rather than a successful save", failure.isFailure)
-        assertTrue("The conflicting draft must remain recoverable", reopened.heldDrafts(task.id, "script")
-            .any { record -> record.fields.any { it.value == contender.creatorNotes } })
+        val held = reopened.heldDrafts(task.id, "script").single { record ->
+            record.fields.any { it.value == contender.creatorNotes }
+        }
+        val raw = checkNotNull(reopened.heldRawSnapshotForExport(task.id, "script", held.sourceId))
+        val json = JSONObject(raw.rawJson)
+        assertEquals(revision, json.getLong("baseWorkspaceRevision"))
+        assertEquals(saved.revision, json.getLong("baseStudioRevision"))
+        val heldStudio = json.getJSONObject("studio")
+        assertEquals(contender.creatorNotes, heldStudio.getString("creatorNotes"))
+        assertEquals(contender.beats.single().narration, heldStudio.getJSONArray("beats")
+            .getJSONObject(0).getString("narration"))
         runCatching { second.clearScript(task.id, revision, saved.revision) }
         assertEquals("The stale writer must not be able to discard another editor's work",
             winner, reopened.loadScript(task.id, revision, saved.revision))
+    }
+
+    @Test fun lateSameBaseWriterCannotResurrectAJournalAfterItWasSavedAndCleared() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(journeys.first())
+        val saved = checkNotNull(task.workspace.scriptStudio)
+        val rev = task.workspace.revision
+        val first = CreatorEditorDraftStore(context)
+        val delayed = CreatorEditorDraftStore(context)
+        first.prepareScriptJournal(task.id, rev, saved.revision)
+        delayed.prepareScriptJournal(task.id, rev, saved.revision)
+        first.saveScript(task.id, rev, saved.revision, saved.copy(creatorNotes = "Committed draft"))
+        first.clearScript(task.id, rev, saved.revision)
+        val late = saved.copy(creatorNotes = "Late draft that still matters")
+        assertTrue(runCatching { delayed.saveScript(task.id, rev, saved.revision, late) }.isFailure)
+        val reopened = CreatorEditorDraftStore(context)
+        assertNull(reopened.loadScript(task.id, rev, saved.revision))
+        assertTrue(reopened.heldDrafts(task.id, "script").any { held ->
+            held.fields.any { it.value == late.creatorNotes }
+        })
+        reopened.prepareScriptJournal(task.id, rev + 1, saved.revision + 1)
+        val fresh = saved.copy(revision = saved.revision + 1, creatorNotes = "New revision draft")
+        reopened.saveScript(task.id, rev + 1, fresh.revision, fresh)
+        assertEquals(fresh, reopened.loadScript(task.id, rev + 1, fresh.revision))
     }
 }
