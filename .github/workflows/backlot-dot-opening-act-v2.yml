@@ -1,0 +1,62 @@
+name: Backlot Opening Act V2 signed Lab QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [qa/backlot-opening-act-v2-base-20261205]
+    paths: ['.github/workflows/backlot-dot-opening-act-v2.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: backlot-dot-opening-act-v2-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  external-launch:
+    if: github.event.pull_request.head.ref == 'dot/backlot-opening-act-v2-lab-20261205' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Freeze app, backend and all reviewed test source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code c82a43740a504edc8d9e1607557fa8776c4f09f3 HEAD -- . ':!.github/workflows/backlot-dot-opening-act-v2.yml' ':!tools/qa/backlot_dot_opening_act_v2.sh'
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: '15961807216'
+          run-id: '47586256739'
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: output/g3continuity/apks/
+      - name: Verify original pair and enable emulator hardware
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output/g3continuity/apks
+          sha256sum -c SHA256SUMS
+          printf '%s  app.apk\n' 'aba117af3e64ebe750e951660009e6d2625a97d76494907f5ff54ac8430ae5fc' | sha256sum -c
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: adb shell settings put global hide_error_dialogs 1 && adb shell settings put global animator_duration_scale 0.0 && bash tools/qa/backlot_dot_opening_act_v2.sh external-shell
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Opening-Act-V2-cold-route-screen-evidence
+          path: output/g3continuity/runtime/
+          if-no-files-found: error
+          retention-days: 14

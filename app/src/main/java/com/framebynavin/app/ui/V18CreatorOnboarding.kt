@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +25,13 @@ import com.framebynavin.app.data.CreatorProfile
 import com.framebynavin.app.data.CreatorPlatformRegistry
 import com.framebynavin.app.data.ProductionStyleRegistry
 import com.framebynavin.app.ui.theme.*
+
+// Keep in-progress choices in the Activity's saved UI state, not in the
+// persisted Creator profile until the existing explicit completion succeeds.
+private val creatorSetupSelectionSaver = listSaver<Set<String>, String>(
+    save = { it.toList() },
+    restore = { it.toSet() },
+)
 
 private val creatorGoals = listOf(
     "Publish consistently",
@@ -59,12 +67,12 @@ internal fun V18CreatorOnboarding(
     var primaryMode by rememberSaveable(profile.resolvedPrimaryCreatorMode) {
         mutableStateOf(profile.resolvedPrimaryCreatorMode)
     }
-    var secondaryModes by remember(profile.secondaryCreatorModes) {
+    var secondaryModes by rememberSaveable(profile.secondaryCreatorModes, stateSaver = creatorSetupSelectionSaver) {
         mutableStateOf(profile.secondaryCreatorModes)
     }
-    var platforms by remember(profile.platforms) { mutableStateOf(profile.platforms) }
-    var styles by remember(profile.productionStyles) { mutableStateOf(profile.productionStyles) }
-    var selectedGoals by remember(profile.primaryGoal, profile.secondaryGoals) {
+    var platforms by rememberSaveable(profile.platforms, stateSaver = creatorSetupSelectionSaver) { mutableStateOf(profile.platforms) }
+    var styles by rememberSaveable(profile.productionStyles, stateSaver = creatorSetupSelectionSaver) { mutableStateOf(profile.productionStyles) }
+    var selectedGoals by rememberSaveable(profile.primaryGoal, profile.secondaryGoals, stateSaver = creatorSetupSelectionSaver) {
         mutableStateOf(profile.activeGoals.toSet())
     }
     var primaryGoal by rememberSaveable(profile.primaryGoal) { mutableStateOf(profile.primaryGoal) }

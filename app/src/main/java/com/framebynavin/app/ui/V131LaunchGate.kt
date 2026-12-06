@@ -44,7 +44,10 @@ fun V131LaunchGate(externalLaunch: CreatorWidgetLaunch?) {
     val context = LocalContext.current
     // A single native composition owns both assemblies on a fresh, local
     // first-run account-choice path. Never speculate about a signed-in identity.
-    val continuousEntry = remember {
+    // Keep the composition path stable across Activity recreation so the
+    // in-progress Creator setup can restore its saveable state. A new task still
+    // evaluates the persisted gates and external intent from scratch.
+    val continuousEntry = rememberSaveable {
         if (externalLaunch != null) false else runCatching {
             val settings = CreatorOsSettingsStore(context.applicationContext).snapshot()
             P4LivingContinuityPolicy.eligible(
