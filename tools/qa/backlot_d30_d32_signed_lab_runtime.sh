@@ -44,7 +44,8 @@ case "${1:-}" in
     ;;
   entry)
     run_one localFirstRunThroughCreatorSetupAndReminderHubStaysOutOfOnboarding 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#localFirstRunThroughCreatorSetupAndReminderHubStaysOutOfOnboarding'
-    run_one signedLaunchRoutesAndSixChapterTourWorkOffline 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedLaunchRoutesAndSixChapterTourWorkOffline'
+    run_one signedSetupAndSixChapterTourReplayWorkOffline 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedSetupAndSixChapterTourReplayWorkOffline'
+    run_one widgetAndReminderIntentsReachExistingLabActivity 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#widgetAndReminderIntentsReachExistingLabActivity'
     run_one coldStartMutableTaskListLoadsHomeWithoutSwitchingTabs 'com.framebynavin.app.ui.V222ColdStartProjectsUiTest#coldStartMutableTaskListLoadsHomeWithoutSwitchingTabs'
     run_one swipeChangesContinuationTargetWithoutPageCounter 'com.framebynavin.app.ui.P6HomeContinuityUiTest#swipeChangesContinuationTargetWithoutPageCounter'
     run_one freshHomeOffersCaptureWithoutCreatingProject 'com.framebynavin.app.ui.P6HomeContinuityUiTest#freshHomeOffersCaptureWithoutCreatingProject'
