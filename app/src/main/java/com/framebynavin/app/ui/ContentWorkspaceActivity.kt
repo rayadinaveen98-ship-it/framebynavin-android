@@ -354,6 +354,11 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             onSave = { studioRevision, workspaceRevision, draft ->
                                 saveScriptStudio(task!!.id, studioRevision, workspaceRevision, draft)
                             },
+                            onAuthorizedSave = { studioRevision, workspaceRevision, draft, authorization, publish ->
+                                saveScriptStudio(task!!.id, studioRevision, workspaceRevision, draft,
+                                    nextMode = if (publish) Alpha6WorkspaceMode.PUBLISH else Alpha6WorkspaceMode.HUB,
+                                    authorization = authorization)
+                            },
                             hasHeldDraft = editorDrafts.hasHeldDraftForEditor(task!!.id, "script"),
                             onReviewHeld = { openHeldDraftReviews(task!!.id, "script") },
                             pendingNotesRecovery = scriptRecoveredNotes,
@@ -1210,6 +1215,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         expectedWorkspaceRevision: Long,
         draft: CreatorScriptStudio,
         nextMode: Alpha6WorkspaceMode = Alpha6WorkspaceMode.HUB,
+        authorization: WritingStudioPolicy.EditAuthorization? = null,
     ) {
         if (!saveGate.tryBegin()) return
         lifecycleScope.launch(Dispatchers.IO) {
@@ -1217,10 +1223,6 @@ class ContentWorkspaceActivity : ComponentActivity() {
             val result = runCatching {
                 val expectedGeneration = loadedGeneration
                 CreatorDataGate.checkGeneration(applicationContext, expectedGeneration)
-                val savedStudio = draft.normalized(
-                    projectId = projectId,
-                    revision = expectedStudioRevision + 1L,
-                )
                 val updatedProject = store.updateTask(projectId, expectedGeneration = expectedGeneration) { current ->
                     check(current.workspace.revision == expectedWorkspaceRevision) {
                         "The project changed while Script Studio was open. Reopen it to keep the newest project state."
@@ -1235,6 +1237,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     check(actualStudioRevision == expectedStudioRevision) {
                         "This structured script changed while you were editing. Reopen Script Studio to keep the newest version."
                     }
+                    val savedStudio = WritingStudioPolicy.prepareSave(current, draft, authorization)
                     current.copy(
                         workspace = current.workspace.copy(
                             revision = current.workspace.revision + 1L,
@@ -1248,7 +1251,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 runCatching { editorDrafts.clearScript(projectId, expectedWorkspaceRevision, expectedStudioRevision) }.onFailure {
                     android.util.Log.w("BacklotWorkspace", "Script draft cleanup deferred", it)
                 }
-                savedStudio to updatedProject
+                checkNotNull(updatedProject.workspace.scriptStudio) to updatedProject
             }
             withContext(Dispatchers.Main) {
                 result.onSuccess { (saved, updated) ->
