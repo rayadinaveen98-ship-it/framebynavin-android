@@ -341,28 +341,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                             }
                         }
                         Alpha3Section.RESEARCH -> {
-                            A3Title("SOURCES", "")
-                            openError?.let { Text(it, color = RecRed, fontSize = 12.sp); Spacer(Modifier.height(8.dp)) }
-                            Button(onClick = { references = references + CreatorProjectReference(id = UUID.randomUUID().toString()) }) {
-                                Icon(Icons.Outlined.AddLink, null); Spacer(Modifier.width(5.dp)); Text("ADD SOURCE")
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            references.forEach { ref ->
-                                A3ReferenceCard(
-                                    ref = ref,
-                                    onChange = { changed ->
-                                        openError = null
-                                        references = references.map { if (it.id == changed.id) changed else it }
-                                    },
-                                    onOpen = { openError = CreatorWorkspaceExternalOpen.openSource(context, ref.url) },
-                                    onRemove = {
-                                        openError = null
-                                        references = references.filterNot { it.id == ref.id }
-                                    },
-                                )
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            if (references.isEmpty()) A3Empty("No research sources yet.")
+                            D31SourceLibrary(task, references, onChange = { references = it })
                         }
                         Alpha3Section.ASSETS -> {
                             A3Title("ASSETS", "")
@@ -460,6 +439,18 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                                 }
                                 Text("Saving does not advance the project.", color = MutedText, fontSize = 12.sp)
                             } else Text("Saved brief · changes unavailable", color = MutedText, fontSize = 13.sp)
+                        }
+                    } else if (section == Alpha3Section.RESEARCH) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            if (ResearchDeskPolicy.editable(task)) {
+                                Button(onClick = { onSave(task.id, originalRevision, draft()) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("d31-save-sources"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = RecRed)) {
+                                    Text("Save Plan changes", fontWeight = FontWeight.Bold)
+                                }
+                                Text("Saves your shared Plan draft. The workflow stage stays unchanged.",
+                                    color = MutedText, fontSize = 12.sp)
+                            } else Text("Saved sources · read only", color = MutedText, fontSize = 13.sp)
                         }
                     } else WorkspaceAdaptiveSaveActions(
                         primaryLabel = "SAVE & SCRIPT",
