@@ -3,6 +3,7 @@ package com.framebynavin.app.ui
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -177,7 +178,7 @@ class P10JRealFirstRunNavigationUiTest {
         noOnboardingLoop()
     }
 
-    @Test fun signedLaunchRoutesAndSixChapterTourWorkOffline() {
+    @Test fun signedSetupAndSixChapterTourReplayWorkOffline() {
         HardeningTestEnvironment.requireCiEmulator()
         val context = rule.activity.applicationContext
         // This CI device has Android's reduced-motion animation scale enabled.
@@ -236,7 +237,17 @@ class P10JRealFirstRunNavigationUiTest {
         rule.onNodeWithTag("p6-studio-tour-coach").assertDoesNotExist()
         assertTrue(CreatorOsSettingsStore(context).snapshot().creatorProfile.isComplete)
 
-        // Exercise the intent contract that installed widgets and reminders send.
+    }
+
+    @Test fun widgetAndReminderIntentsReachExistingLabActivity() {
+        HardeningTestEnvironment.requireCiEmulator()
+        finishLocalSetup(V144GuideIdentity.MIRA)
+        rule.onNodeWithTag("p6-tour-maybe-later").performClick()
+        awaitHomeReminderHub()
+
+        // Send the same actions through MainActivity's real onNewIntent callback.
+        // Creating another Activity would put the scenario's controlled instance
+        // in PAUSED and make ActivityScenario teardown mask the assertion result.
         openExternal(CreatorWidgetContract.ACTION_OPEN_REMINDERS)
         awaitTag("v2232-personal-space-switcher", timeoutMs = 30_000L)
         noOnboardingLoop()
@@ -253,8 +264,9 @@ class P10JRealFirstRunNavigationUiTest {
 
     private fun openExternal(action: String) {
         rule.activityRule.scenario.onActivity { activity ->
-            activity.startActivity(Intent(activity, MainActivity::class.java).setAction(action)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(
+                activity, Intent(activity, MainActivity::class.java).setAction(action),
+            )
         }
     }
 
