@@ -1,6 +1,7 @@
 package com.framebynavin.app.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,32 +27,34 @@ internal fun D31ResearchCollections(
     onSourcesChanged: (List<CreatorProjectReference>) -> Unit,
     onManageAssets: () -> Unit,
     onOpenObservation: (ResearchDeskPolicy.ObservationTarget) -> Unit = {},
+    initialCollection: String = "Sources",
+    savedOnly: Boolean = false,
 ) {
-    var collection by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf("Sources") }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    var collection by rememberSaveable(task.id, task.workspace.revision, initialCollection, savedOnly) { mutableStateOf(initialCollection) }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("Sources", "Materials", "Observations").forEach { label ->
             FilterChip(selected = collection == label, onClick = { collection = label },
                 label = { Text(label, fontSize = 12.sp) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("d31-collection-" + label.lowercase()))
+                modifier = Modifier.heightIn(min = 48.dp).testTag("d31-collection-" + label.lowercase()))
         }
     }
     Spacer(Modifier.height(12.dp))
     when (collection) {
-        "Materials" -> D31MaterialsCollection(task, onManageAssets)
-        "Observations" -> D31ObservationCollection(task, onOpenObservation)
-        else -> D31SourceLibrary(task, references, onSourcesChanged)
+        "Materials" -> D31MaterialsCollection(task, onManageAssets, savedOnly)
+        "Observations" -> D31ObservationCollection(task, onOpenObservation, savedOnly)
+        else -> D31SourceLibrary(task, references, onSourcesChanged, savedOnly = savedOnly)
     }
 }
 
 @Composable
-private fun D31MaterialsCollection(task: CreatorTask, onManageAssets: () -> Unit) {
+private fun D31MaterialsCollection(task: CreatorTask, onManageAssets: () -> Unit, savedOnly: Boolean) {
     val context = LocalContext.current
     var query by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf("") }
     var selectedId by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val assets = task.workspace.assets
     val visible = remember(assets, query) { ResearchDeskPolicy.searchMaterials(assets, query) }
-    val editable = ResearchDeskPolicy.editable(task)
+    val editable = !savedOnly && ResearchDeskPolicy.editable(task)
     Text("Materials", color = ProjectorIvory, fontSize = 23.sp, fontWeight = FontWeight.Bold)
     Text("Saved files and references from your project. File access depends on the original device and permissions.",
         color = MutedText, fontSize = 13.sp, lineHeight = 19.sp)
@@ -104,7 +107,7 @@ private fun D31MaterialsCollection(task: CreatorTask, onManageAssets: () -> Unit
 }
 
 @Composable
-private fun D31ObservationCollection(task: CreatorTask, onOpenObservation: (ResearchDeskPolicy.ObservationTarget) -> Unit) {
+private fun D31ObservationCollection(task: CreatorTask, onOpenObservation: (ResearchDeskPolicy.ObservationTarget) -> Unit, savedOnly: Boolean) {
     val context = LocalContext.current
     val template = remember(task) { CreatorWorkflowEngine.templateFor(task) }
     val all = remember(task) { ResearchDeskPolicy.observations(task) }
@@ -132,10 +135,11 @@ private fun D31ObservationCollection(task: CreatorTask, onOpenObservation: (Rese
     Text("Saved discoveries from your working stages · not independently verified.",
         color = MutedText, fontSize = 12.sp, lineHeight = 18.sp)
     Spacer(Modifier.height(8.dp))
-    Text(if (ResearchDeskPolicy.editable(task)) "Add or edit observations in their owning Stage Desk."
+    val editable = !savedOnly && ResearchDeskPolicy.editable(task)
+    Text(if (editable) "Add or edit observations in their owning Stage Desk."
         else "Saved observations · read only.", color = MutedGold, fontSize = 12.sp)
     Spacer(Modifier.height(10.dp))
-    if (ResearchDeskPolicy.editable(task)) {
+    if (editable) {
         Button(onClick = { chooseStage = true },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("d31-add-observation"),
             colors = ButtonDefaults.buttonColors(containerColor = RecRed)) { Text("Add observation") }
@@ -226,12 +230,12 @@ private fun D31ObservationCollection(task: CreatorTask, onOpenObservation: (Rese
                 }
             }, confirmButton = {
                 val target = ResearchDeskPolicy.ObservationTarget(selected.owner, item.id)
-                if (ResearchDeskPolicy.canOpenObservation(task, target)) TextButton(onClick = {
+                if (editable && ResearchDeskPolicy.canOpenObservation(task, target)) TextButton(onClick = {
                     selectedEvidence = ""; onOpenObservation(target)
                 }, modifier = Modifier.testTag("d31-edit-observation")) { Text("Edit in Stage Desk") }
                 else TextButton(onClick = { selectedEvidence = "" }) { Text("Close") }
             }, dismissButton = {
-                if (ResearchDeskPolicy.canOpenObservation(task, ResearchDeskPolicy.ObservationTarget(selected.owner, item.id)))
+                if (editable && ResearchDeskPolicy.canOpenObservation(task, ResearchDeskPolicy.ObservationTarget(selected.owner, item.id)))
                     TextButton(onClick = { selectedEvidence = "" }) { Text("Close") }
             })
     }
@@ -257,6 +261,30 @@ private fun D31CollectionCard(title: String, context: String, summary: String, e
             Text(title, color = ProjectorIvory, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(summary, color = MutedText, fontSize = 13.sp, maxLines = 3)
             if (!enabled) Text("Record identity needs review", color = MutedGold, fontSize = 12.sp)
+        }
+    }
+}
+
+
+/** Dedicated saved-record screen: no Plan or stage journal is opened here. */
+@Composable
+internal fun D31SavedResearchDesk(task: CreatorTask, initialCollection: String, onClose: () -> Unit) {
+    WorkspaceAdaptiveFrame {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.ArrowBack, "Close research", tint = ProjectorIvory) }
+            Column(Modifier.weight(1f)) {
+                Text("RESEARCH DESK · SAVED RECORD", color = MutedGold, fontSize = 12.sp)
+                Text(task.title, color = ProjectorIvory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)
+            .testTag("d31-saved-research")) {
+            Text("Saved research · read only", color = MutedGold, fontSize = 13.sp)
+            Text("Browse the saved project collection without opening or modifying an editor draft.",
+                color = MutedText, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            D31ResearchCollections(task, task.workspace.references,
+                onSourcesChanged = {}, onManageAssets = {}, initialCollection = initialCollection, savedOnly = true)
         }
     }
 }
