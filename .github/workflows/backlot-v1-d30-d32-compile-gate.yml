@@ -1,0 +1,50 @@
+name: Backlot V1 D30-D32 Lab compile gate
+on:
+  push:
+    branches:
+      - stage/backlot-v1-dec30-20261205
+    paths:
+      - .github/workflows/backlot-v1-d30-d32-compile-gate.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backlot-v1-d30-d32-compile-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compile-only:
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact staged source and Lab-only configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code dbdcc39d0fb98ee5c2b31d81684eb30c1bdacd76 HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle
+          git rev-parse HEAD
+          grep -Fq 'applicationId = if (backlotLabMode) "com.framebynavin.app.lab"' app/build.gradle.kts
+          grep -Fq 'versionCode = 337' app/build.gradle.kts
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compile Lab application Kotlin only (no APK or deployment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:compileDebugKotlin -PbacklotLab=true \
+            --no-daemon --no-parallel --max-workers=1 --console=plain \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8'
