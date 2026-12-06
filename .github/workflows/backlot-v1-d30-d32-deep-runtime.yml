@@ -36,16 +36,31 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-          cache-disabled: true
+          cache-read-only: true
       - name: Compile and assemble only the new signed instrumentation target
         shell: bash
         run: |
           set -euo pipefail
-          gradle :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true \
-            --no-daemon --no-parallel --max-workers=1 --console=plain --refresh-dependencies --stacktrace \
-            -Pkotlin.compiler.execution.strategy=daemon \
-            '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
-            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' 2>&1 | tee output/deep/test-build.log
+          for attempt in 1 2 3; do
+            refresh=()
+            if [[ "$attempt" != 1 ]]; then refresh=(--refresh-dependencies --info); fi
+            if gradle :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true \
+              --no-daemon --no-parallel --max-workers=1 --console=plain "${refresh[@]}" --stacktrace \
+              -Pkotlin.compiler.execution.strategy=daemon \
+              '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+              '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' 2>&1 | tee "output/deep/test-build-$attempt.log"; then
+              exit 0
+            fi
+            grep -Fq "could not resolve plugin artifact 'com.google.devtools.ksp:com.google.devtools.ksp.gradle.plugin:2.1.20-2.0.1'" \
+              "output/deep/test-build-$attempt.log" || exit 1
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            coordinate=com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.1.20-2.0.1/com.google.devtools.ksp.gradle.plugin-2.1.20-2.0.1.pom
+            for upstream in https://repo.maven.apache.org/maven2 https://plugins.gradle.org/m2; do
+              printf '%s ' "$upstream"
+              curl -LsS --max-time 12 -o /dev/null -w '%{http_code}\n' "$upstream/$coordinate" || true
+            done | tee -a output/deep/repositories.txt
+            sleep "$((attempt * 8))"
+          done
       - name: Verify signed instrumentation and target package
         shell: bash
         run: |
