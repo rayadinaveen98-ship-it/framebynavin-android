@@ -1,0 +1,82 @@
+name: Backlot D30-D32 offline signed Lab acceptance
+on:
+  push:
+    branches:
+      - stage/backlot-v1-dec30-20261205
+    paths:
+      - .github/workflows/backlot-v1-d30-d32-runtime.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: backlot-d30-d32-runtime-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  offline-runtime:
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [staged, entry, capture, handoffs, safety]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tested application and fixture paths match signed build exactly
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code 269e0d9c142183bf44960cbb396b25656ab87049 HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase
+          bash -n tools/qa/backlot_d30_d32_signed_lab_runtime.sh
+          mkdir -p output/d30-d32/runtime
+          printf '%s\n' 269e0d9c142183bf44960cbb396b25656ab87049 > output/d30-d32/runtime/signed-build-source-sha.txt
+          git rev-parse HEAD > output/d30-d32/runtime/runtime-harness-sha.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-D30-D32-staged-signed-Lab-pair
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 47662570246
+          path: output/d30-d32/apks/
+      - name: Confirm the same signed Lab pair before any installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/d30-d32/apks && sha256sum -c SHA256SUMS)
+          for key in app test; do
+            sha256sum "output/d30-d32/apks/$key.apk"
+          done | tee output/d30-d32/runtime/apk-sha256.txt
+          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          for key in app test; do
+            "$apksigner" verify --print-certs "output/d30-d32/apks/$key.apk" > "output/d30-d32/runtime/$key-cert.txt"
+            cert="$(sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "output/d30-d32/runtime/$key-cert.txt")"
+            test "$cert" = f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0
+          done
+          "$(dirname "$apksigner")/aapt" dump badging output/d30-d32/apks/app.apk > output/d30-d32/runtime/package.txt
+          grep -F "package: name='com.framebynavin.app.lab'" output/d30-d32/runtime/package.txt | grep -Fq "versionCode='337'"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_d30_d32_signed_lab_runtime.sh ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-D30-D32-${{ matrix.suite }}-runtime
+          path: output/d30-d32/runtime/
+          if-no-files-found: warn
+          retention-days: 14
