@@ -3,17 +3,31 @@ package com.framebynavin.app.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import com.framebynavin.app.MainActivity
 import androidx.compose.ui.unit.Density
 import com.framebynavin.app.data.*
 import com.framebynavin.app.ui.theme.FrameByNavinTheme
 import org.junit.Assert.assertTrue
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 
 /** Viewport regression: a successful click alone is not proof that an action is on-screen. */
 class V197AdaptiveWorkspaceUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+
+    private val scriptSession = ScriptEditorSession()
+    private val scriptDraftStore by lazy {
+        CreatorEditorDraftStore(InstrumentationRegistry.getInstrumentation().targetContext)
+    }
+
+    private fun setFixture(content: @Composable () -> Unit) {
+        rule.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
+    }
 
     private fun task() = CreatorTask(
         id = "v197-plan", title = "Frames of the Day · Instagram Reel + YouTube Short + X",
@@ -35,7 +49,7 @@ class V197AdaptiveWorkspaceUiTest {
 
     @Test fun planFooterActionsAreFullyVisibleNotJustClickable() {
         val project = task()
-        rule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19ContentWorkspaceAlpha3Dialog(
                     task = project, onDismiss = {},
@@ -52,22 +66,26 @@ class V197AdaptiveWorkspaceUiTest {
 
     @Test fun scriptFooterActionsAreFullyInsideViewport() {
         val project = task()
-        rule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19ScriptStudioAlpha4Dialog(
                     task = project, studio = project.workspace.scriptStudio!!,
-                    onDismiss = {}, onSave = { _, _, _ -> }, onSaveAndPublish = { _, _, _ -> },
+                    onDismiss = {},
+                    session = scriptSession,
+                    draftStore = scriptDraftStore,
+                    saveInFlight = false,
+                    onAuthorizedSave = { _, _, _, _, _ -> },
                 )
             }
         }
-        rule.onNodeWithText("SAVE & PUBLISH").assertIsDisplayed()
+        rule.onNodeWithText("SAVE & OPEN PUBLISH STUDIO").assertIsDisplayed()
         assertFullyInsideRoot("SAVE")
-        assertFullyInsideRoot("SAVE & PUBLISH")
+        assertFullyInsideRoot("SAVE & OPEN PUBLISH STUDIO")
     }
 
     @Test fun publishSaveIsFullyInsideViewport() {
         val project = task()
-        rule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19PublishStudioAlpha5Dialog(
                     task = project, onDismiss = {},
@@ -80,7 +98,7 @@ class V197AdaptiveWorkspaceUiTest {
     }
 
     @Test fun largeTextStacksButtonsWithoutClipping() {
-        rule.setContent {
+        setFixture {
             val current = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(current.density, 1.6f),
@@ -104,7 +122,7 @@ class V197AdaptiveWorkspaceUiTest {
 
     @Test fun selectedTabIsReachableBeyondInitialHorizontalViewport() {
         val project = task()
-        rule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19ContentWorkspaceAlpha3Dialog(
                     task = project, onDismiss = {},
