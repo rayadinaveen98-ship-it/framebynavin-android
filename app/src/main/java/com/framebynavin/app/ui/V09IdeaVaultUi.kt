@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Tune
@@ -77,6 +78,8 @@ internal fun V09IdeaVaultScreen(
     onCreateIdeaRequested: (() -> Unit)? = null,
     // Lab UX05G: keep a stable route to the project's canonical record.
     onOpenLinkedProject: ((String) -> Unit)? = null,
+    draftRefreshKey: Boolean = false,
+    onResumeCaptureDraft: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val creatorProfile = remember { CreatorOsSettingsStore(context.applicationContext).snapshot().creatorProfile }
@@ -87,6 +90,11 @@ internal fun V09IdeaVaultScreen(
     var captureFilter by rememberSaveable { mutableStateOf<IdeaCaptureType?>(null) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var showDeleted by rememberSaveable { mutableStateOf(false) }
+    var exploring by rememberSaveable { mutableStateOf(false) }
+    var vaultMenu by remember { mutableStateOf(false) }
+    val resumeDraft = remember(draftRefreshKey) { QuickCaptureDraftStore(context).load()?.takeIf { it.hasContent } }
+    val ideaSnapshot = ideas.toList()
+    val deletedSnapshot = deletedIdeas.toList()
     var deletePending by remember { mutableStateOf<CreatorIdea?>(null) }
     var conversionFailed by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CreatorIdea?>(null) }
@@ -109,20 +117,13 @@ internal fun V09IdeaVaultScreen(
     val opportunityReport = YouTubeAnalyticsStore.latest24HourReport
     // Idea lists are replaced after saves. Key the match/sort snapshots to the
     // actual lists rather than capturing a first-render list in remember(Unit).
-    val opportunityAlerts = remember(opportunityReport, ideas) {
-        YouTubeOpportunityEngine.build(opportunityReport, ideas)
+    val opportunityAlerts = remember(opportunityReport, ideaSnapshot) {
+        YouTubeOpportunityEngine.build(opportunityReport, ideaSnapshot)
     }
     val opportunityIdeaIds = remember(opportunityAlerts) {
         opportunityAlerts.mapNotNull { it.ideaId }.toSet()
     }
-    val opportunityMatch = remember(opportunityAlerts) {
-        opportunityAlerts.firstOrNull { it.ideaId != null }
-    }
-    val vaultSummary = remember(ideas) { P8IdeaVaultSummary.from(ideas) }
-    val readyCount = vaultSummary.ready
-    val voiceCount = remember(ideas) {
-        ideas.count { it.captureType == IdeaCaptureType.VOICE }
-    }
+    val voiceCount = ideaSnapshot.count { it.captureType == IdeaCaptureType.VOICE }
     val activeFilterCount by remember {
         derivedStateOf {
             listOfNotNull(
@@ -133,12 +134,16 @@ internal fun V09IdeaVaultScreen(
         }
     }
 
-    val filtered by remember(ideas, deletedIdeas, opportunityIdeaIds) {
+    val filtered by remember(ideaSnapshot, deletedSnapshot, opportunityIdeaIds) {
         derivedStateOf {
-            (if (showDeleted) deletedIdeas else ideas).filter { idea ->
+            (if (showDeleted) deletedSnapshot else ideaSnapshot).filter { idea ->
                 val textMatch = query.isBlank() || listOf(idea.title, idea.topic, idea.notes, idea.transcript)
                     .any { it.contains(query, ignoreCase = true) }
-                val statusMatch = statusFilter == null || idea.status == statusFilter
+                val statusMatch = when {
+                    exploring -> idea.status == IdeaStatus.WORTH_EXPLORING || idea.status == IdeaStatus.RESEARCHING
+                    statusFilter != null -> idea.status == statusFilter
+                    else -> idea.status != IdeaStatus.ARCHIVED
+                }
                 val categoryMatch = categoryFilter == null || idea.category == categoryFilter
                 val captureMatch = captureFilter == null || idea.captureType == captureFilter
                 textMatch && (showDeleted || (statusMatch && categoryMatch && captureMatch))
@@ -160,47 +165,37 @@ internal fun V09IdeaVaultScreen(
             ) {
                 if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Outlined.ArrowBack, "Back", tint = ProjectorIvory) }
                 Column(Modifier.weight(1f)) {
-                    Text("Ideas", color = ProjectorIvory, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(if (showDeleted) "Recently Deleted" else if (statusFilter == IdeaStatus.ARCHIVED) "Archived ideas" else "Ideas", color = ProjectorIvory, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 }
-                TextButton(onClick = {
-                    showDeleted = !showDeleted
-                    if (showDeleted) {
-                        statusFilter = null
-                        categoryFilter = null
-                        captureFilter = null
+                Box {
+                    IconButton(onClick = { vaultMenu = true }) { Icon(Icons.Outlined.MoreVert, "Vault options", tint = ProjectorIvory) }
+                    DropdownMenu(expanded = vaultMenu, onDismissRequest = { vaultMenu = false }) {
+                        DropdownMenuItem(text = { Text("All ideas") }, onClick = {
+                            showDeleted = false; exploring = false; statusFilter = null; query = ""; categoryFilter = null; captureFilter = null; vaultMenu = false
+                        })
+                        DropdownMenuItem(text = { Text("Archived ideas") }, onClick = {
+                            showDeleted = false; exploring = false; statusFilter = IdeaStatus.ARCHIVED; query = ""; categoryFilter = null; captureFilter = null; vaultMenu = false
+                        })
+                        DropdownMenuItem(text = { Text("Recently Deleted") }, onClick = {
+                            showDeleted = true; exploring = false; statusFilter = null; query = ""; categoryFilter = null; captureFilter = null; vaultMenu = false
+                        })
                     }
-                }) {
-                    Text(if (showDeleted) "ALL IDEAS" else "DELETED (${deletedIdeas.size})",
-                        color = MutedGold, fontSize = 10.sp)
                 }
                 IconButton(onClick = { onCreateIdeaRequested?.invoke() ?: run { creating = true } }) {
                     Icon(Icons.Outlined.Add, "New idea", tint = ProjectorIvory)
                 }
             }
 
-            if (!showDeleted) opportunityMatch?.let { match ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MutedGold.copy(alpha = .055f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MutedGold.copy(alpha = .24f)),
-                ) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("⚡", fontSize = 14.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("RELATED TO YOUR CHANNEL", color = MutedGold, fontSize = 7.2.sp, fontWeight = FontWeight.Black, letterSpacing = .7.sp)
-                            Text(match.ideaTitle ?: match.title, color = ProjectorIvory, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+            if (!showDeleted && resumeDraft != null && onResumeCaptureDraft != null) {
+                Surface(onClick = onResumeCaptureDraft,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).testTag("p6-vault-resume-draft"),
+                    color = CinemaSurface, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, CinemaLine)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("UNFINISHED DRAFT", color = MutedGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(resumeDraft.title.ifBlank { "Continue your idea" }, color = ProjectorIvory, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("Resume writing", color = RecRed, fontSize = 12.sp)
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-            }
-
-            if (!showDeleted && ideas.isNotEmpty() && query.isBlank() &&
-                statusFilter == null && categoryFilter == null && captureFilter == null) {
-                P8IdeaVaultOverview(vaultSummary)
-                Spacer(Modifier.height(10.dp))
             }
             OutlinedTextField(
                 value = query,
@@ -209,6 +204,7 @@ internal fun V09IdeaVaultScreen(
                     .testTag("p8-vault-search"),
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                trailingIcon = { if (query.isNotBlank()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } },
                 placeholder = { Text("Search your ideas…") },
             )
 
@@ -217,11 +213,11 @@ internal fun V09IdeaVaultScreen(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                FilterChip(selected = !showDeleted && statusFilter == null, onClick = { showDeleted = false; statusFilter = null }, label = { Text("All", fontSize = 10.sp) })
-                FilterChip(selected = !showDeleted && statusFilter == IdeaStatus.INBOX, onClick = { showDeleted = false; statusFilter = IdeaStatus.INBOX }, label = { Text("Inbox", fontSize = 10.sp) })
-                FilterChip(selected = !showDeleted && statusFilter == IdeaStatus.READY_TO_PRODUCE, onClick = { showDeleted = false; statusFilter = IdeaStatus.READY_TO_PRODUCE }, label = { Text("Ready", fontSize = 10.sp) })
-                FilterChip(selected = !showDeleted && statusFilter == IdeaStatus.CONVERTED, onClick = { showDeleted = false; statusFilter = IdeaStatus.CONVERTED }, label = { Text("Converted", fontSize = 10.sp) })
-                FilterChip(selected = showDeleted, onClick = { showDeleted = true; statusFilter = null; categoryFilter = null; captureFilter = null }, label = { Text("Recently Deleted (${deletedIdeas.size})", fontSize = 10.sp) })
+                FilterChip(selected = !showDeleted && !exploring && statusFilter == null, onClick = { showDeleted = false; exploring = false; statusFilter = null }, label = { Text("All", fontSize = 10.sp) })
+                FilterChip(selected = !showDeleted && statusFilter == IdeaStatus.INBOX, onClick = { showDeleted = false; exploring = false; statusFilter = IdeaStatus.INBOX }, label = { Text("Inbox", fontSize = 10.sp) })
+                FilterChip(selected = !showDeleted && statusFilter == IdeaStatus.READY_TO_PRODUCE, onClick = { showDeleted = false; exploring = false; statusFilter = IdeaStatus.READY_TO_PRODUCE }, label = { Text("Ready", fontSize = 10.sp) })
+                FilterChip(selected = !showDeleted && statusFilter == IdeaStatus.CONVERTED, onClick = { showDeleted = false; exploring = false; statusFilter = IdeaStatus.CONVERTED }, label = { Text("Converted", fontSize = 10.sp) })
+                if (!showDeleted) FilterChip(selected = exploring, onClick = { exploring = true; statusFilter = null }, label = { Text("Exploring", fontSize = 12.sp) })
                 if (!showDeleted) FilterChip(
                     selected = activeFilterCount > 0,
                     onClick = { showFilters = true },
@@ -230,12 +226,6 @@ internal fun V09IdeaVaultScreen(
             }
 
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${filtered.size} ideas", color = MutedText, fontSize = 12.sp)
-                Spacer(Modifier.weight(1f))
-                if (!showDeleted && readyCount > 0) Text("$readyCount ready", color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-
             if (filtered.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -244,13 +234,14 @@ internal fun V09IdeaVaultScreen(
                     P8IdeaVaultEmptyState(
                         mode = P8IdeaVaultEmptyPolicy.mode(
                             showingDeleted = showDeleted,
-                            allIdeasEmpty = ideas.isEmpty(),
+                            allIdeasEmpty = ideaSnapshot.none { it.status != IdeaStatus.ARCHIVED } && statusFilter != IdeaStatus.ARCHIVED,
                             deletedIdeasEmpty = deletedIdeas.isEmpty(),
                         ),
                         onNewIdea = {
                             onCreateIdeaRequested?.invoke() ?: run { creating = true }
                         },
                         onClearFilters = {
+                            exploring = false
                             query = ""
                             statusFilter = null
                             categoryFilter = null
@@ -258,6 +249,7 @@ internal fun V09IdeaVaultScreen(
                         },
                         onShowIdeas = {
                             showDeleted = false
+                            exploring = false
                             query = ""
                             statusFilter = null
                             categoryFilter = null
@@ -298,7 +290,7 @@ internal fun V09IdeaVaultScreen(
             categoryFilter = categoryFilter,
             captureFilter = captureFilter,
             voiceCount = voiceCount,
-            onStatus = { statusFilter = it },
+            onStatus = { exploring = false; statusFilter = it },
             onCategory = { categoryFilter = it },
             onCapture = { captureFilter = it },
             onDismiss = { showFilters = false },
@@ -399,6 +391,7 @@ private fun V09IdeaCard(
     onArchive: () -> Unit,
     onOpenLinkedProject: (() -> Unit)? = null,
 ) {
+    var actionsOpen by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit),
         shape = RoundedCornerShape(17.dp),
@@ -453,6 +446,10 @@ private fun V09IdeaCard(
                     contentDescription = "Idea: " + idea.title
                 },
             )
+            if (idea.notes.isNotBlank() || idea.transcript.isNotBlank()) {
+                Text(idea.notes.ifBlank { idea.transcript }, color = MutedText, fontSize = 13.sp,
+                    lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             if (idea.topic.isNotBlank()) {
                 Text(idea.topic, color = MutedGold, fontSize = 11.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -485,23 +482,18 @@ private fun V09IdeaCard(
                             fontWeight = FontWeight.SemiBold)
                     }
                 }
-                if (idea.status != IdeaStatus.CONVERTED &&
-                    idea.status != IdeaStatus.ARCHIVED) {
-                    TextButton(
-                        onClick = onConvert,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.RocketLaunch, null, tint = RecRed,
-                            modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("MAKE A PROJECT", color = RecRed, fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold)
+                Box {
+                    IconButton(onClick = { actionsOpen = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.MoreVert, "Idea actions for " + idea.title, tint = MutedText)
                     }
-                }
-                if (idea.status != IdeaStatus.ARCHIVED) {
-                    IconButton(onClick = onArchive, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.Archive, "Archive " + idea.title,
-                            tint = MutedText, modifier = Modifier.size(20.dp))
+                    DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
+                        DropdownMenuItem(text = { Text("Edit idea") }, onClick = { actionsOpen = false; onEdit() })
+                        if (idea.status != IdeaStatus.CONVERTED && idea.status != IdeaStatus.ARCHIVED && idea.projectTaskId.isBlank()) {
+                            DropdownMenuItem(text = { Text("Make a project") }, onClick = { actionsOpen = false; onConvert() })
+                        }
+                        if (idea.status != IdeaStatus.ARCHIVED) {
+                            DropdownMenuItem(text = { Text("Archive") }, onClick = { actionsOpen = false; onArchive() })
+                        }
                     }
                 }
             }

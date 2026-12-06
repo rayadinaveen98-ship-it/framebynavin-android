@@ -46,3 +46,7 @@ Founder reports latest delivered APK good and as expected, except companion sele
 
 ## D21 — Creator Home Continuity source stage
 Founder approved refined prototype after rejecting original A/B. Staged real native pager interactions, compact Home hierarchy, real Quick Capture/Projects destinations, progress entry in Insights, and saveable Home navigation state. No runtime claims; targeted test source only, consolidated QA pending. Preserve G3 hold, reminders, Personal OS, accepted Opening Act and companion polish deferral. Next: Ideas Vault experience review under existing Phase 2/3 scope. No full build or promotion authorized.
+
+
+## D22 — Ideas Vault browsing stage
+Creative Notebook design approved. Native Vault browsing, navigation continuity and existing Quick Capture recovery entry staged. Remaining approved capture, reading/editing, voice and conversion work remains in Ideas Vault; no new roadmap phases. Source-only, not tested.

@@ -175,6 +175,7 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
     var composerCleanupKey by remember { mutableStateOf<String?>(null) }
     val composerStateHolder = rememberSaveableStateHolder()
     val homeContinuityStateHolder = rememberSaveableStateHolder()
+    val ideaContinuityStateHolder = rememberSaveableStateHolder()
     var publicationTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingWorkflowApproval by remember { mutableStateOf<CW5PendingStageApproval?>(null) }
     var pendingCommittedStageJourney by remember {
@@ -775,7 +776,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                     },
                     )
                 }
-                PTab.IDEAS -> V09IdeaVaultScreen(
+                PTab.IDEAS -> ideaContinuityStateHolder.SaveableStateProvider("creator-ideas-continuity") {
+                    V09IdeaVaultScreen(
                     ideas = vm.ideas,
                     deletedIdeas = vm.deletedIdeas,
                     onClose = null,
@@ -816,7 +818,10 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                     externalIdeaMode = externalLaunch?.ideaMode.orEmpty(),
                     externalLaunchNonce = externalLaunch?.nonce ?: 0L,
                     bottomNavigationClearance = bottomNavClearanceDp.dp,
-                )
+                    draftRefreshKey = showNewIdeaEditor || showQuickCapture,
+                    onResumeCaptureDraft = { showQuickCapture = true },
+                    )
+                }
                 PTab.CREATE -> V131StudioScreen(
                     onQuickCreate = { openComposer(quick = true) },
                     onStart = vm::startTask,
