@@ -25,3 +25,6 @@ No known P0 proven from current smoke evidence; this does NOT certify absence. G
 - B06: Opening Act optional tour delivered; founder reports accepted APK, signed emulator first-run/tour/replay evidence in OPENING_ACT_V2_QA_CHECKPOINT.md. Full native/physical coverage still open.
 - B17 (P3, provisional): Companion selection screen and companion visual quality — founder complaint; defer explicitly to Phase 4 final polish, not a blocker for Creator core. Preserve existing identity/behavior and obtain approval before revising artwork.
 - B16: Original staging ancestry reconciled with exact app and final QA runner; verify no concurrent edits before each new change.
+
+## Dec 6 · D30–D32 compiler recovery
+- App Debug Kotlin heap blocker recovered on standard CI with a separate 8 GiB Kotlin daemon, 2 GiB for Gradle and clean dependency resolution. The previous fetch failure did not recur; its cause is not proven. This does not close B15 or certify signed/runtime/physical data-safety. See [native QA ledger](D30_D32_NATIVE_QA_LEDGER.md).
