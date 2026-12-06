@@ -117,7 +117,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 // The editors are Activity-owned screens now. Keep the same unsaved-draft
                 // confirmation on system Back that the previous Dialog window provided.
                 BackHandler(enabled = !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
-                    if (mode == Alpha6WorkspaceMode.BLUEPRINT || mode == Alpha6WorkspaceMode.BOARD) {
+                    if (mode == Alpha6WorkspaceMode.PROJECT && planOpenBrief &&
+                        task?.let(AdaptiveCreativeBrief::readOnly) == true) {
+                        mode = Alpha6WorkspaceMode.HUB
+                    } else if (mode == Alpha6WorkspaceMode.BLUEPRINT || mode == Alpha6WorkspaceMode.BOARD) {
                         mode = Alpha6WorkspaceMode.HUB
                     } else if (mode == Alpha6WorkspaceMode.LEARN && learningSaveInFlight) {
                         android.widget.Toast.makeText(
@@ -276,11 +279,16 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             ),
                             onDismiss = { mode = Alpha6WorkspaceMode.HUB },
                         )
+                        mode == Alpha6WorkspaceMode.PROJECT && planOpenBrief && AdaptiveCreativeBrief.readOnly(task!!) ->
+                            D30SavedCreativeBrief(task!!, onClose = { mode = Alpha6WorkspaceMode.HUB })
                         mode == Alpha6WorkspaceMode.PROJECT -> V19ContentWorkspaceAlpha3Dialog(
                             task = task!!,
                             onDismiss = { confirmEditorClose = true },
                             onSave = { id, revision, workspace ->
                                 saveProject(id, revision, workspace, Alpha6WorkspaceMode.PROJECT)
+                            },
+                            onSaveBrief = { id, revision, workspace ->
+                                saveProject(id, revision, workspace, Alpha6WorkspaceMode.PROJECT, requireEditableBrief = true)
                             },
                             hasHeldDraft = editorDrafts.hasHeldDraftForEditor(task!!.id, "project"),
                             onReviewHeld = { openHeldDraftReviews(task!!.id, "project") },
@@ -966,6 +974,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         draft: CreatorContentWorkspace,
         editorMode: Alpha6WorkspaceMode,
         nextMode: Alpha6WorkspaceMode = Alpha6WorkspaceMode.HUB,
+        requireEditableBrief: Boolean = false,
     ) {
         if (!saveGate.tryBegin()) return
         lifecycleScope.launch(Dispatchers.IO) {
@@ -976,6 +985,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 val updated = store.updateTask(projectId, expectedGeneration = expectedGeneration) { current ->
                     check(current.workspace.revision == expectedRevision) {
                         "This workspace changed while you were editing. Reopen it to keep the newest version."
+                    }
+                    check(!requireEditableBrief || !AdaptiveCreativeBrief.readOnly(current)) {
+                        "This project is now read only. Reopen its saved creative brief."
                     }
                     // Existing Plan/Publish editors are not stage-work writers. Reattach
                     // the authoritative stage records rather than accepting an old local draft.
