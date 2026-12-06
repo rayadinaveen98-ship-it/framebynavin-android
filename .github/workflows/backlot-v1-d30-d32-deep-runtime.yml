@@ -1,0 +1,133 @@
+name: Backlot D30-D32 native journeys and conflict probe
+on:
+  push:
+    branches: [stage/backlot-v1-dec30-20261205]
+    paths: ['.github/workflows/backlot-v1-d30-d32-deep-runtime.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: backlot-d30-d32-deep-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  instrumentation:
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original production inputs and single new test
+        shell: bash
+        run: |
+          set -euo pipefail
+          pinned=2fbeabc32183e1aac6a05461a7851dd248f4463b
+          git diff --exit-code "$pinned" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase ':!app/src/androidTest'
+          test "$(git diff --name-only "$pinned" HEAD -- app/src/androidTest)" = app/src/androidTest/java/com/framebynavin/app/ui/D30D32RealCreatorJourneyTest.kt
+          bash -n tools/qa/backlot_d30_d32_signed_lab_runtime.sh
+          mkdir -p output/deep
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: Compile and assemble only the new signed instrumentation target
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true \
+            --no-daemon --no-parallel --max-workers=1 --console=plain --refresh-dependencies --stacktrace \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' 2>&1 | tee output/deep/test-build.log
+      - name: Verify signed instrumentation and target package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find app/build/outputs/apk/androidTest/personalStable -type f -name '*.apk')
+          test "${#files[@]}" = 1
+          mkdir -p output/deep/apk
+          cp "${files[0]}" output/deep/apk/test.apk
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          signer="$(find "$sdk/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          "$signer" verify --print-certs output/deep/apk/test.apk | tee output/deep/test-cert.txt
+          grep -Fq 'certificate SHA-256 digest: f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0' output/deep/test-cert.txt
+          "$(dirname "$signer")/aapt" dump badging output/deep/apk/test.apk > output/deep/test-badging.txt
+          grep -F "targetPackage='com.framebynavin.app.lab'" output/deep/test-badging.txt
+          (cd output/deep/apk && sha256sum test.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Backlot-D30-D32-deeper-verified-instrumentation
+          path: output/deep/apk/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-D30-D32-deeper-build-evidence
+          path: |
+            output/deep/*.log
+            output/deep/*.txt
+          if-no-files-found: warn
+          retention-days: 14
+  offline:
+    needs: instrumentation
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [native-creators, same-base-conflict]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-D30-D32-staged-signed-Lab-pair
+          github-token: ${{ github.token }}
+          run-id: 47669453430
+          path: output/original/
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-D30-D32-deeper-verified-instrumentation
+          path: output/instrumentation/
+      - name: Reuse the exact previously verified application, unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' '9be2ae8c0f07ff8f74e055e624cbcfe648e3566f2c07ca37db5620e5ea1d3085  app.apk' | (cd output/original && sha256sum -c -)
+          (cd output/instrumentation && sha256sum -c SHA256SUMS)
+          mkdir -p output/d30-d32/{apks,runtime}
+          cp output/original/app.apk output/d30-d32/apks/
+          cp output/instrumentation/test.apk output/d30-d32/apks/
+          (cd output/d30-d32/apks && sha256sum app.apk test.apk > SHA256SUMS)
+          cp output/d30-d32/apks/SHA256SUMS output/d30-d32/runtime/
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_d30_d32_signed_lab_runtime.sh ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-D30-D32-${{ matrix.suite }}-runtime
+          path: output/d30-d32/runtime/
+          if-no-files-found: warn
+          retention-days: 14
