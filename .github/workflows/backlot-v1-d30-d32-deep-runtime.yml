@@ -1,4 +1,4 @@
-name: Backlot D30-D32 native journeys and conflict probe
+name: Backlot D30-D32 real Script Studio save and recovery checks
 on:
   push:
     branches: [stage/backlot-v1-dec30-20261205]
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pinned=2fbeabc32183e1aac6a05461a7851dd248f4463b
+          pinned=5c8b5dfb28dec1540295a50ac4e2fc43e3ceb3ac
           git diff --exit-code "$pinned" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase ':!app/src/androidTest'
           test "$(git diff --name-only "$pinned" HEAD -- app/src/androidTest)" = app/src/androidTest/java/com/framebynavin/app/ui/D30D32RealCreatorJourneyTest.kt
           bash -n tools/qa/backlot_d30_d32_signed_lab_runtime.sh
@@ -100,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [native-creators, same-base-conflict]
+        suite: [native-recovery]
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -112,7 +112,7 @@ jobs:
         with:
           name: Backlot-D30-D32-staged-signed-Lab-pair
           github-token: ${{ github.token }}
-          run-id: 47669453430
+          run-id: 47686895212
           path: output/original/
       - uses: actions/download-artifact@v4
         with:
@@ -122,7 +122,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' '9be2ae8c0f07ff8f74e055e624cbcfe648e3566f2c07ca37db5620e5ea1d3085  app.apk' | (cd output/original && sha256sum -c -)
+          printf '%s\n' '89fcd04c6c6ee78dbd3779e7c3316ce74449e3bcaa08c41a5991752ffa2d00f7  app.apk' | (cd output/original && sha256sum -c -)
           (cd output/instrumentation && sha256sum -c SHA256SUMS)
           mkdir -p output/d30-d32/{apks,runtime}
           cp output/original/app.apk output/d30-d32/apks/
