@@ -1,15 +1,29 @@
 package com.framebynavin.app.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import com.framebynavin.app.MainActivity
 import com.framebynavin.app.data.*
 import com.framebynavin.app.ui.theme.FrameByNavinTheme
 import org.junit.Assert.assertEquals
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 
 class V196ScriptPublishHandoffUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+
+    private val scriptSession = ScriptEditorSession()
+    private val scriptDraftStore by lazy {
+        CreatorEditorDraftStore(InstrumentationRegistry.getInstrumentation().targetContext)
+    }
+
+    private fun setFixture(content: @Composable () -> Unit) {
+        rule.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
+    }
 
     private fun task(output: CreatorDeliverable = CreatorDeliverable(
         id = "out", platform = "YouTube", format = "Long video", title = "Existing output title",
@@ -30,14 +44,17 @@ class V196ScriptPublishHandoffUiTest {
         val project = task()
         var requestedRevision = -1L
         var title = ""
-        rule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19ScriptStudioAlpha4Dialog(
                     task = project,
                     studio = project.workspace.scriptStudio!!,
                     onDismiss = {},
-                    onSave = { _, _, _ -> },
-                    onSaveAndPublish = { studioRevision, workspaceRevision, draft ->
+                    session = scriptSession,
+                    draftStore = scriptDraftStore,
+                    saveInFlight = false,
+                    onAuthorizedSave = { studioRevision, workspaceRevision, draft, _, publish ->
+                        check(publish) { "Script must request the explicit Publish Studio handoff" }
                         assertEquals(2L, studioRevision)
                         requestedRevision = workspaceRevision
                         title = draft.selectedTitle()
@@ -45,7 +62,7 @@ class V196ScriptPublishHandoffUiTest {
                 )
             }
         }
-        rule.onNodeWithText("SAVE & PUBLISH").performClick()
+        rule.onNodeWithText("SAVE & OPEN PUBLISH STUDIO").performClick()
         rule.runOnIdle {
             assertEquals(8L, requestedRevision)
             assertEquals("Selected analysis title", title)
@@ -55,7 +72,7 @@ class V196ScriptPublishHandoffUiTest {
     @Test fun publishRequiresExplicitTargetTitleConfirmationAndKeepsDraftSaveSeparate() {
         val project = task()
         var savedWorkspace: CreatorContentWorkspace? = null
-        rule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19PublishStudioAlpha5Dialog(
                     task = project,
@@ -85,7 +102,7 @@ class V196ScriptPublishHandoffUiTest {
             publishedAtMillis = 2000L,
             publicationHistory = listOf(CreatorPublicationEvent(atMillis = 2000L)),
         )
-        rule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19PublishStudioAlpha5Dialog(task = task(published), onDismiss = {}, onSave = { _, _, _ -> })
             }
