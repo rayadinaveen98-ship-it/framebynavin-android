@@ -36,6 +36,18 @@ internal object ResearchDeskPolicy {
         return Usage(stages, count)
     }
 
+    data class ObservationTarget(val owner: StageKey, val evidenceId: String = "")
+
+    fun canOpenObservation(task: CreatorTask, target: ObservationTarget): Boolean {
+        if (!editable(task) || !stageAvailable(task, target.owner)) return false
+        val matching = task.workspace.stageWork.filter {
+            it.workflowTemplateId == target.owner.templateId && it.stageId == target.owner.stageId
+        }
+        if (matching.size > 1) return false
+        if (target.evidenceId.isBlank()) return true
+        return findObservation(task, target.owner, target.evidenceId)?.stageAvailable == true
+    }
+
     fun assetUsage(workspace: CreatorContentWorkspace, assetId: String): Usage {
         if (assetId.isBlank()) return Usage(emptySet(), 0)
         val stages = linkedSetOf<StageKey>()
