@@ -71,6 +71,8 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     startOnBrief: Boolean = false,
     startSectionName: String = "",
     onSaveBrief: (String, Long, CreatorContentWorkspace) -> Unit = onSave,
+    researchSwitchInFlight: Boolean = false,
+    onResearchSwitch: (ResearchDeskPolicy.ObservationTarget, Long, CreatorContentWorkspace, Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     val context = LocalContext.current
     val originalRevision = task.workspace.revision
@@ -134,6 +136,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
         // re-applying a historical field over more recent unsaved work.
         onFieldRecoveryHandled(selection.nonce)
     }
+    var researchTarget by remember(task.id, originalRevision) { mutableStateOf<ResearchDeskPolicy.ObservationTarget?>(null) }
     var appliedTemplate by remember { mutableStateOf("") }
     var pendingRemovalId by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
     var assetError by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
@@ -163,6 +166,30 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
         stageTransitions = task.workspace.stageTransitions,
         outputLearnings = task.workspace.outputLearnings,
     )
+
+    researchTarget?.let { target ->
+        val dirty = draft() != task.workspace
+        AlertDialog(
+            onDismissRequest = { if (!researchSwitchInFlight) researchTarget = null },
+            title = { Text("Open observation workspace?") },
+            text = { Text(if (dirty)
+                "Your shared Plan has unsaved changes. Save & Open keeps them; Discard & Open discards this Plan draft. No workflow stage will advance."
+                else "Open the selected working stage. No workflow stage will advance.") },
+            confirmButton = {
+                TextButton(enabled = !researchSwitchInFlight, onClick = {
+                    onResearchSwitch(target, originalRevision, draft(), false)
+                }) { Text(if (dirty) "Discard & Open" else "Open") }
+            },
+            dismissButton = {
+                Column {
+                    if (dirty) TextButton(enabled = !researchSwitchInFlight, onClick = {
+                        onResearchSwitch(target, originalRevision, draft(), true)
+                    }) { Text(if (researchSwitchInFlight) "Saving…" else "Save & Open") }
+                    TextButton(enabled = !researchSwitchInFlight, onClick = { researchTarget = null }) { Text("Keep editing") }
+                }
+            },
+        )
+    }
 
     var draftWarningShown by remember(task.id, originalRevision) { mutableStateOf(false) }
     LaunchedEffect(
@@ -346,6 +373,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                                 references = references,
                                 onSourcesChanged = { references = it },
                                 onManageAssets = { section = Alpha3Section.ASSETS; openError = null },
+                                onOpenObservation = { target -> researchTarget = target },
                             )
                         }
                         Alpha3Section.ASSETS -> {
