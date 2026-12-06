@@ -17,3 +17,7 @@ Source declarations and the delivery history corroborate **77 staged methods: 70
 | D32 Script | WritingStudioPolicyTest (14), WritingFocusPolicyTest (6), WritingReviewPolicyTest (5), WritingContextPolicyTest (6), ScriptEditorSessionTest (4) | D32ScriptJournalTest (4) |
 
 Running full V171/V185 classes will also include earlier methods. Report staged scope separately from additional regressions; do not double-count. Additional affected Android coverage in V184QuickCaptureDraftTest, P6HomeContinuityUiTest, P10JRealFirstRunNavigationUiTest and existing integrated workspace/recovery fixtures is outside the 77. Review actual sources and exact runtime method selectors; list missing new full journey/creator-mode coverage explicitly.
+
+## Stage A: artifact-resolution diagnostic
+- Run 47656237761 confirmed 15 GiB host memory and passed source/Lab/memory checks. Gradle stopped before Kotlin in 21 seconds: could not resolve KSP plugin marker 2.1.20-2.0.1 in configured repositories, despite previous completed KSP processing on exact app/build source. Build action reported a restored cache. Do not treat the cache as a proven cause yet, or the run as a new memory verdict.
+- Workflow-only retry `421038fa10de48fed754d2a9364a7e60bd854485` bypasses restored Gradle caches, refreshes unchanged dependency coordinates, probes the exact official marker endpoints, and requests Gradle resolution diagnostics. Retains the dedicated compiler strategy, source guard, same standard runner and compile-only scope; no plugin version/repository/app/backend change.
