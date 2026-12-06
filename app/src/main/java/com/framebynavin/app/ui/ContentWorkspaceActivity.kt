@@ -274,6 +274,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             },
                             requestedObservationId = selectedObservationId,
                             researchOrigin = selectedResearchTemplate.isNotBlank(),
+                            researchNavigationPending = selectedResearchTemplate.isNotBlank() && (confirmEditorClose || stageSwitchSaveInFlight),
                             onReturnResearch = { revision, edited ->
                                 pendingStageToolDraft = revision to edited
                                 pendingStageToolMode = Alpha6WorkspaceMode.PROJECT
