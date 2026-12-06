@@ -1379,6 +1379,19 @@ internal fun V09ConvertIdeaDialog(
     }
     val formats = v09Formats(platform)
     LaunchedEffect(platform) { if (format !in formats) format = formats.first() }
+    var chooseIdentity by rememberSaveable(idea.id) { mutableStateOf(false) }
+    var creatorMode by rememberSaveable(idea.id) { mutableStateOf("") }
+    var archetype by rememberSaveable(idea.id) { mutableStateOf("") }
+    var allTypes by rememberSaveable(idea.id) { mutableStateOf(false) }
+    var chosenStyles by rememberSaveable(idea.id) { mutableStateOf(arrayListOf<String>()) }
+    val modeChoices = CreatorModeRegistry.definitions
+    val suggested = if (creatorMode.isBlank()) emptyList() else ContentArchetypeRegistry.suggestedForMode(creatorMode)
+    val typeChoices = if (allTypes) ContentArchetypeRegistry.definitions else suggested
+    val identityReady = !chooseIdentity || (creatorMode.isNotBlank() && archetype.isNotBlank() && format in formats)
+    val dna = if (chooseIdentity && onConvertDurably != null) CreatorContentDna(
+        creatorModeId = creatorMode, archetypeId = archetype,
+        productionStyles = chosenStyles.toSet(), platform = platform, deliveryFormat = format,
+    ) else CreatorContentDna()
 
     val initial = remember {
         Calendar.getInstance().apply {
@@ -1425,6 +1438,64 @@ internal fun V09ConvertIdeaDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     formats.forEach { value -> FilterChip(format == value, { format = value }, { Text(value, fontSize = 12.sp) }, enabled = !saving) }
                 }
+                if (onConvertDurably != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Creative identity", color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Start freely, or choose guidance for this particular project.", color = MutedText, fontSize = 13.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(!chooseIdentity, { chooseIdentity = false }, { Text("General project") },
+                            enabled = !saving, modifier = Modifier.heightIn(min = 48.dp).testTag("conversion-general"))
+                        FilterChip(chooseIdentity, { chooseIdentity = true }, { Text("Choose identity") },
+                            enabled = !saving, modifier = Modifier.heightIn(min = 48.dp).testTag("conversion-identity"))
+                    }
+                    if (chooseIdentity) {
+                        Text("Creator mode", color = MutedGold, fontSize = 13.sp)
+                        if (creatorProfile.resolvedPrimaryCreatorMode.isNotBlank()) Text(
+                            "Profile suggestion: " + creatorProfile.resolvedPrimaryCreatorMode,
+                            color = MutedText, fontSize = 12.sp,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            modeChoices.forEach { mode ->
+                                FilterChip(creatorMode == mode.id, {
+                                    if (creatorMode != mode.id) { creatorMode = mode.id; archetype = ""; allTypes = false }
+                                }, { Text(mode.label) }, enabled = !saving,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("conversion-mode-" + mode.id))
+                            }
+                        }
+                        if (creatorMode.isNotBlank()) {
+                            Text("What are you making?", color = MutedGold, fontSize = 13.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                typeChoices.forEach { type ->
+                                    FilterChip(archetype == type.id, { archetype = type.id },
+                                        { Text(ContentArchetypeRegistry.labelForMode(type.id, creatorMode)) },
+                                        enabled = !saving, modifier = Modifier.heightIn(min = 48.dp).testTag("conversion-type-" + type.id))
+                                }
+                            }
+                            TextButton(onClick = { allTypes = !allTypes }, enabled = !saving) {
+                                Text(if (allTypes) "Show suggested types" else "Show all content types")
+                            }
+                            if (archetype.isNotBlank()) Text(
+                                "Selected: " + ContentArchetypeRegistry.labelForMode(archetype, creatorMode),
+                                color = MutedText, fontSize = 13.sp,
+                            )
+                            Text("Production style · optional", color = MutedGold, fontSize = 13.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ProductionStyleRegistry.orderedForMode(creatorMode).forEach { style ->
+                                    val selected = style in chosenStyles
+                                    FilterChip(selected, {
+                                        chosenStyles = ArrayList(if (selected) chosenStyles - style
+                                            else (chosenStyles + style).take(CreatorProfile.MAX_PRODUCTION_STYLES))
+                                    }, { Text(style) }, enabled = !saving && (selected || chosenStyles.size < CreatorProfile.MAX_PRODUCTION_STYLES),
+                                        modifier = Modifier.heightIn(min = 48.dp))
+                                }
+                            }
+                        }
+                        if (!identityReady) Text("Choose a creator mode and content type, or use General project.",
+                            color = MutedText, fontSize = 13.sp)
+                        else Text("Guidance adapts to this project. Specialized workflows are used where supported.",
+                            color = MutedText, fontSize = 13.sp)
+                    }
+                }
                 Spacer(Modifier.height(12.dp)); V09VaultLabel("PUBLISH DEADLINE · OPTIONAL")
                 if (allowUnscheduled) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(!scheduled, { scheduled = false; plan = ProjectAttentionPlan.OFF }, { Text("Not scheduled") }, enabled = !saving, modifier = Modifier.testTag("conversion-unscheduled"))
@@ -1462,13 +1533,13 @@ internal fun V09ConvertIdeaDialog(
             }
         },
         confirmButton = {
-            Button(enabled = !saving, modifier = Modifier.testTag("conversion-create"), onClick = {
+            Button(enabled = !saving && identityReady, modifier = Modifier.testTag("conversion-create"), onClick = {
                 if (!saving) {
                     saving = true; error = null
                     scope.launch {
                         try {
                             val id = if (onConvertDurably != null) onConvertDurably(
-                                IdeaProjectConversionRequest(idea.id, platform, format, if (scheduled) due else 0L, if (scheduled) plan else ProjectAttentionPlan.OFF, generation))
+                                IdeaProjectConversionRequest(idea.id, platform, format, if (scheduled) due else 0L, if (scheduled) plan else ProjectAttentionPlan.OFF, generation, contentDna = dna))
                             else onConvert(platform, format, due)
                             if (id != null) onConverted()
                             else error = "Could not finish creating the project. Your idea was kept. Try again."
