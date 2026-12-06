@@ -96,4 +96,24 @@ class V171ProjectEditSafetyTest {
             original, original.copy(reminderAtMillis = 950L), formatChanged = false,
         ))
     }
+
+    @Test fun existingUnscheduledProjectRetainsZeroWithoutChangingNewProjectDefaults() {
+        val policy = V171ProjectEditSafety
+        assertEquals(0L, policy.initialDeadline(0L, 20_000L))
+        assertEquals(20_000L, policy.initialDeadline(null, 20_000L))
+        assertTrue(policy.deadlineReady(0L, 10_000L, 0L))
+        assertFalse(policy.deadlineReady(0L, 10_000L, null))
+        assertFalse(policy.deadlineReady(0L, 10_000L, 20_000L))
+    }
+
+    @Test fun unscheduledOffGuardAppliesOnlyToExistingReminderOffProjects() {
+        val existing = task().copy(dueAtMillis = 0L, attentionPlan = ProjectAttentionPlan.OFF,
+            reminderMode = ReminderMode.NONE, reminderEnabled = false, reminderAtMillis = 0L)
+        val policy = V171ProjectEditSafety
+        assertTrue(policy.unscheduledOff(existing, 0L))
+        assertFalse(policy.unscheduledOff(existing, 20_000L))
+        assertFalse(policy.unscheduledOff(null, 0L))
+        assertFalse(policy.unscheduledOff(existing.copy(attentionPlan = ProjectAttentionPlan.CUSTOM), 0L))
+    }
+
 }
