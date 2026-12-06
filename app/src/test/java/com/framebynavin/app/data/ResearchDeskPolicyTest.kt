@@ -103,4 +103,53 @@ class ResearchDeskPolicyTest {
         }
     }
 
+
+    @Test fun materialUsageIncludesDirectStageLinksAndHistoricalObservations() {
+        val ws = CreatorContentWorkspace(stageWork = listOf(
+            CreatorStageWork("t", "research", linkedAssetIds = listOf("a"),
+                evidence = listOf(evidence("one", asset = "a"))),
+            CreatorStageWork("old", "research", evidence = listOf(evidence("two", asset = "a"))),
+            CreatorStageWork("t", "script", linkedAssetIds = listOf("a")),
+        ))
+        val usage = ResearchDeskPolicy.assetUsage(ws, "a")
+        assertEquals(2, usage.observationCount)
+        assertEquals(3, usage.stages.size)
+        assertTrue(ResearchDeskPolicy.assetUsage(ws, "").stages.isEmpty())
+    }
+
+    @Test fun observationLookupRequiresExactOwnerAndUniqueRecord() {
+        val base = researchTask()
+        val owner = ResearchDeskPolicy.StageKey("historical", "research")
+        val first = CreatorStageWork(owner.templateId, owner.stageId, evidence = listOf(evidence("same")))
+        val second = CreatorStageWork("different", "research", evidence = listOf(evidence("same")))
+        val task = base.copy(workspace = base.workspace.copy(stageWork = listOf(first, second)))
+        assertEquals(owner, ResearchDeskPolicy.findObservation(task, owner, "same")?.owner)
+        assertFalse(ResearchDeskPolicy.findObservation(task, owner, "same")!!.stageAvailable)
+        assertNull(ResearchDeskPolicy.findObservation(task, owner.copy(stageId = "missing"), "same"))
+        assertNull(ResearchDeskPolicy.findObservation(task.copy(workspace = task.workspace.copy(stageWork = listOf(first, first))), owner, "same"))
+        assertNull(ResearchDeskPolicy.findObservation(task.copy(workspace = task.workspace.copy(stageWork =
+            listOf(first.copy(evidence = first.evidence + first.evidence)))), owner, "same"))
+    }
+
+    @Test fun searchObservationsIncludesContextAndHistoricalRecords() {
+        val base = researchTask()
+        val item = evidence("e").copy(claim = "Frame choice", notes = "Lighting context", timecode = "01:12")
+        val work = CreatorStageWork("historical", "research", evidence = listOf(item))
+        val task = base.copy(workspace = base.workspace.copy(stageWork = listOf(work)))
+        listOf("frame", "LIGHTING", "01:12", "research").forEach {
+            assertEquals(item, ResearchDeskPolicy.searchObservations(task, it).single().evidence)
+        }
+        assertTrue(ResearchDeskPolicy.searchObservations(task, "no match").isEmpty())
+    }
+
+    @Test fun materialSearchMatchesKindNotesAndLocationWithoutMutation() {
+        val asset = CreatorProjectAsset(id = "a", label = "Reference", location = "content://documents/a",
+            kind = CreatorAssetKind.DOCUMENT, notes = "Lighting")
+        val assets = listOf(asset)
+        listOf("reference", "document", "lighting", "documents/a").forEach {
+            assertEquals(assets, ResearchDeskPolicy.searchMaterials(assets, it))
+        }
+        assertTrue(ResearchDeskPolicy.searchMaterials(assets, "no match").isEmpty())
+    }
+
 }
