@@ -161,3 +161,6 @@ Founder approved the D33 integrated interactive prototype. No Preparation Desk n
 
 ## Dec 6 · D30–D32 native QA baseline
 Lab Debug Kotlin passed at unchanged starting app/build source in [47656448743](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47656448743). The signed Lab test and packaging gates started in [47659243115](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47659243115); 70 targeted JVM and 7 Android methods are staged, not yet verified. Next: signed runtime and data-safety acceptance; no D33 native work, stable promotion or hosted G3 changes. See [native QA ledger](D30_D32_NATIVE_QA_LEDGER.md).
+
+## Dec 6 · D30–D32 unit acceptance
+Signed Lab app compiled and all 70 staged JVM tests plus 39 regressions passed in [47659427887](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47659427887). Android compile exposed five stale fixtures; fixes are test-only. [47662570246](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47662570246) resumes at Android compile, then package/sign. Seven staged instrumented methods and integrated offline runtime checks are pending.
