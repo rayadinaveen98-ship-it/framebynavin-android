@@ -111,12 +111,13 @@ internal fun D32WritingReviewWorkspace(
                 val usage = WritingStudioPolicy.usage(task.workspace, beat.id)
                 if (unique && usage.observations > 0)
                     Text("${usage.observations} linked saved observations", color = MutedGold, fontSize = 12.sp)
-                if (beat.visualNotes.isNotBlank() || beat.bRollNotes.isNotBlank() || beat.onScreenText.isNotBlank()) {
+                if (beat.narration.isNotBlank() || beat.visualNotes.isNotBlank() || beat.bRollNotes.isNotBlank() || beat.onScreenText.isNotBlank()) {
                     TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(if (expanded) "Hide creative direction" else "View creative direction")
+                        Text(if (expanded) "Hide section details" else "View section details")
                         Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
                     }
                     if (expanded) {
+                        D32ReviewText(guidance.primaryLabel, beat.narration)
                         D32ReviewText(guidance.visualLabel, beat.visualNotes)
                         D32ReviewText(guidance.cueLabel, beat.bRollNotes)
                         D32ReviewText("On-screen text", beat.onScreenText)
@@ -135,7 +136,7 @@ internal fun D32WritingReviewWorkspace(
         D32ReviewCard { D32ReviewText("Creator notes", studio.creatorNotes) }
     }
     Spacer(Modifier.height(10.dp))
-    Text("Reviewing does not save the script, change its status or advance the project.",
+    Text("Reviewing does not commit the script, change its status or advance the project. Local draft recovery remains active.",
         color = MutedText, fontSize = 12.sp)
 }
 
