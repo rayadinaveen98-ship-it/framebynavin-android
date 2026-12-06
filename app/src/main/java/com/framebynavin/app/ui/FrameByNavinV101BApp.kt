@@ -1309,19 +1309,17 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             onDismiss = { showQuickCapture = false },
             onSave = { false },
             onSaveDurably = { idea, generation ->
-                val savedId = vm.captureQuickIdea(idea, generation)
-                if (savedId == null) {
-                    false // Quick Capture retains all text and any original audio.
-                } else {
-                    showQuickCapture = false
-                    routeJourney(V18CreatorJourney.afterCapture())
-                    Toast.makeText(context, "Saved to Idea Vault", Toast.LENGTH_SHORT).show()
-                    if (guidedTourStepName == CreatorGuidedTourStep.IDEAS.name) {
-                        externalStudioId = null
-                        tab = PTab.CREATE
-                        guidedTourStepName = CreatorGuidedTourStep.PROJECT.name
-                    }
-                    true
+                vm.captureQuickIdea(idea, generation) != null
+            },
+            // Route only after the capture surface clears its accepted journal.
+            onSaved = {
+                showQuickCapture = false
+                routeJourney(V18CreatorJourney.afterCapture())
+                Toast.makeText(context, "Saved to Idea Vault", Toast.LENGTH_SHORT).show()
+                if (guidedTourStepName == CreatorGuidedTourStep.IDEAS.name) {
+                    externalStudioId = null
+                    tab = PTab.CREATE
+                    guidedTourStepName = CreatorGuidedTourStep.PROJECT.name
                 }
             },
         )
