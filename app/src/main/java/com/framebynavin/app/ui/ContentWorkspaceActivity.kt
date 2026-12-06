@@ -1017,6 +1017,12 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             // drafts must never erase them while saving unrelated fields.
                             outputLearnings = current.workspace.outputLearnings,
                         )
+                    // Plan owns sources. Validate changed links before commit, and keep
+                    // historical invalid/blank records exactly when they were not edited.
+                    normalized = normalized.copy(references = when (editorMode) {
+                        Alpha6WorkspaceMode.PROJECT -> ResearchDeskPolicy.prepareSources(current, draft.references)
+                        else -> current.workspace.references
+                    })
                     normalized = when (editorMode) {
                         Alpha6WorkspaceMode.PROJECT -> CreatorContentStabilization.prepareProjectEditorSave(
                             current = current.workspace,
