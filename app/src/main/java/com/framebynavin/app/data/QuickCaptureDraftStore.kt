@@ -12,8 +12,40 @@ data class QuickCaptureDraft(
     val title: String = "",
     val notes: String = "",
     val recording: VoiceIdeaRecording? = null,
+    val organization: QuickCaptureOrganization? = null,
 ) {
     val hasContent: Boolean get() = title.isNotBlank() || notes.isNotBlank() || recording != null
+}
+
+/** Optional metadata from the full New Idea editor. */
+data class QuickCaptureOrganization(
+    val topic: String,
+    val category: IdeaCategory,
+    val status: IdeaStatus,
+    val potential: IdeaPotential,
+    val platform: String,
+    val format: String,
+    val reminderAtMillis: Long,
+    val reminderCadence: IdeaReminderCadence,
+) {
+    fun applyTo(idea: CreatorIdea): CreatorIdea = idea.copy(
+        topic = topic.trim(), category = category, status = status, potential = potential,
+        platformHint = platform, formatHint = format, reminderAtMillis = reminderAtMillis,
+        reminderCadence = reminderCadence,
+    )
+    internal fun json(): JSONObject = JSONObject()
+        .put("topic", topic).put("category", category.name).put("status", status.name)
+        .put("potential", potential.name).put("platform", platform).put("format", format)
+        .put("reminderAt", reminderAtMillis).put("cadence", reminderCadence.name)
+
+    companion object {
+        internal fun read(value: JSONObject): QuickCaptureOrganization = QuickCaptureOrganization(
+            value.getString("topic"), IdeaCategory.valueOf(value.getString("category")),
+            IdeaStatus.valueOf(value.getString("status")), IdeaPotential.valueOf(value.getString("potential")),
+            value.getString("platform"), value.getString("format"), value.getLong("reminderAt"),
+            IdeaReminderCadence.valueOf(value.getString("cadence")),
+        )
+    }
 }
 
 /** Device-local scratch work, deliberately excluded from portable/cloud creator backups.
@@ -35,7 +67,8 @@ class QuickCaptureDraftStore(context: Context) {
             val recording = if (path.isBlank()) null else ownedRecording(path)?.let {
                 VoiceIdeaRecording(it.absolutePath, root.optLong("audioDuration"), root.optString("audioMime", VoiceIdeaRecording.MIME_TYPE))
             }
-            QuickCaptureDraft(root.getString("id"), generation, root.optString("title"), root.optString("notes"), recording)
+            QuickCaptureDraft(root.getString("id"), generation, root.optString("title"), root.optString("notes"), recording,
+                root.optJSONObject("organization")?.let { QuickCaptureOrganization.read(it) })
         }.getOrNull()
     }
 
@@ -46,8 +79,11 @@ class QuickCaptureDraftStore(context: Context) {
             .put("audioPath", draft.recording?.localPath.orEmpty())
             .put("audioDuration", draft.recording?.durationMillis ?: 0L)
             .put("audioMime", draft.recording?.mimeType ?: VoiceIdeaRecording.MIME_TYPE)
+        draft.organization?.let { root.put("organization", it.json()) }
         // Small synchronous journal: closing immediately after typing must not lose a debounced edit.
-        check(prefs.edit().putString("draft", root.toString()).commit()) { "Could not keep this draft. Keep the editor open and retry." }
+        CreatorDataGate.withGeneration(context, draft.generation) {
+            check(prefs.edit().putString("draft", root.toString()).commit()) { "Could not keep this draft. Keep the editor open and retry." }
+        }
     }
 
     fun clear(draft: QuickCaptureDraft) = synchronized(lock) {

@@ -32,6 +32,21 @@ class V184QuickCaptureDraftTest {
         } finally { audio.delete() }
     }
 
+    @Test fun fullEditorMetadataSurvivesSharedDraftRecreation() {
+        val org = QuickCaptureOrganization("Scene", IdeaCategory.CINEMATIC_ANALYSIS,
+            IdeaStatus.RESEARCHING, IdeaPotential.HIGH, "YouTube", "Long-form", 12345L, IdeaReminderCadence.DAILY)
+        val draft = QuickCaptureDraft(generation = CreatorDataGate.generation(context),
+            title = "A scene", notes = "Lighting notes", organization = org)
+        QuickCaptureDraftStore(context).save(draft)
+        val recovered = QuickCaptureDraftStore(context).load()!!
+        assertEquals(draft, recovered)
+        val idea = recovered.organization!!.applyTo(CreatorIdea(id = recovered.id, title = recovered.title, notes = recovered.notes))
+        assertEquals("Lighting notes", idea.notes)
+        assertEquals(IdeaStatus.RESEARCHING, idea.status)
+        assertEquals(IdeaReminderCadence.DAILY, idea.reminderCadence)
+        assertEquals(12345L, idea.reminderAtMillis)
+    }
+
     @Test fun staleDraftIsNotRecoveredOrRewrittenAfterGenerationChange() {
         val store = QuickCaptureDraftStore(context)
         val draft = QuickCaptureDraft(generation = CreatorDataGate.generation(context), title = "old draft")

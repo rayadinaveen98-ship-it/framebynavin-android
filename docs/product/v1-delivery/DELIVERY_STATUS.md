@@ -50,3 +50,7 @@ Founder approved refined prototype after rejecting original A/B. Staged real nat
 
 ## D22 — Ideas Vault browsing stage
 Creative Notebook design approved. Native Vault browsing, navigation continuity and existing Quick Capture recovery entry staged. Remaining approved capture, reading/editing, voice and conversion work remains in Ideas Vault; no new roadmap phases. Source-only, not tested.
+
+
+## D23 — Capture foundation staged
+Full New Idea durable journal reuse and Quick Capture interoperability source staged. Test source extended; no build or test run. Remaining Ideas Vault work: reader/edit protection, voice experience and conversion refinements. Do not promote or call complete before consolidated QA.

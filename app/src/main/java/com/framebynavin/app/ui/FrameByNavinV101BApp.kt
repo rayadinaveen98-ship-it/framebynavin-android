@@ -819,7 +819,7 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                     externalLaunchNonce = externalLaunch?.nonce ?: 0L,
                     bottomNavigationClearance = bottomNavClearanceDp.dp,
                     draftRefreshKey = showNewIdeaEditor || showQuickCapture,
-                    onResumeCaptureDraft = { showQuickCapture = true },
+                    onResumeCaptureDraft = { showNewIdeaEditor = true },
                     )
                 }
                 PTab.CREATE -> V131StudioScreen(
@@ -1297,6 +1297,7 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                 accepted
             },
             existingIdeas = vm.ideas,
+            onSaveDurably = { candidate, generation -> vm.captureQuickIdea(candidate, generation) != null },
         )
     }
 

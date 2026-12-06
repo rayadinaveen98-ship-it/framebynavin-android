@@ -53,6 +53,8 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -523,53 +525,95 @@ internal fun V09NewIdeaCleanEditor(
     onDismiss: () -> Unit,
     onSave: (CreatorIdea) -> Boolean,
     existingIdeas: List<CreatorIdea>,
+    onSaveDurably: (suspend (CreatorIdea, Long) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     val creatorProfile = remember { CreatorOsSettingsStore(context.applicationContext).snapshot().creatorProfile }
     val visibleCategories = remember(creatorProfile) { IdeaVaultLabels.categoriesFor(creatorProfile) }
     val defaultPlatform = remember(creatorProfile) { CreatorPlatformRegistry.primaryPlatform(creatorProfile) }
 
-    var title by rememberSaveable { mutableStateOf("") }
+    val draftStore = remember { QuickCaptureDraftStore(context) }
+    val recovered = remember { if (onSaveDurably != null) draftStore.load() else null }
+    val draftId = rememberSaveable { recovered?.id ?: UUID.randomUUID().toString() }
+    val draftGeneration = rememberSaveable { recovered?.generation ?: CreatorDataGate.generation(context) }
+    val scope = rememberCoroutineScope()
+    var checkingRecovery by remember { mutableStateOf(recovered != null) }
+    var submitting by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
+    var journalError by remember { mutableStateOf<String?>(null) }
+    val organization = recovered?.organization
+    var title by rememberSaveable { mutableStateOf(recovered?.title.orEmpty()) }
     var writingPrompt by rememberSaveable {
         mutableStateOf(FC13IdeaWritingPrompt.IDEA)
     }
-    var topic by rememberSaveable { mutableStateOf("") }
-    var category by rememberSaveable { mutableStateOf(visibleCategories.firstOrNull() ?: IdeaCategory.CINEMATIC_ANALYSIS) }
-    var status by rememberSaveable { mutableStateOf(IdeaStatus.INBOX) }
-    var potential by rememberSaveable { mutableStateOf(IdeaPotential.MEDIUM) }
-    var platform by rememberSaveable { mutableStateOf(defaultPlatform) }
-    var format by rememberSaveable { mutableStateOf(CreatorPlatformRegistry.defaultFormat(defaultPlatform)) }
-    var notes by rememberSaveable { mutableStateOf("") }
-    var reminderAtMillis by rememberSaveable { mutableLongStateOf(0L) }
-    var reminderCadence by rememberSaveable { mutableStateOf(IdeaReminderCadence.ONCE) }
-    var voiceRecording by remember { mutableStateOf<VoiceIdeaRecording?>(null) }
+    var topic by rememberSaveable { mutableStateOf(organization?.topic.orEmpty()) }
+    var category by rememberSaveable { mutableStateOf(organization?.category ?: visibleCategories.firstOrNull() ?: IdeaCategory.CINEMATIC_ANALYSIS) }
+    var status by rememberSaveable { mutableStateOf(organization?.status ?: IdeaStatus.INBOX) }
+    var potential by rememberSaveable { mutableStateOf(organization?.potential ?: IdeaPotential.MEDIUM) }
+    var platform by rememberSaveable { mutableStateOf(organization?.platform ?: defaultPlatform) }
+    var format by rememberSaveable { mutableStateOf(organization?.format ?: CreatorPlatformRegistry.defaultFormat(defaultPlatform)) }
+    var notes by rememberSaveable { mutableStateOf(recovered?.notes.orEmpty()) }
+    var reminderAtMillis by rememberSaveable { mutableLongStateOf(organization?.reminderAtMillis ?: 0L) }
+    var reminderCadence by rememberSaveable { mutableStateOf(organization?.reminderCadence ?: IdeaReminderCadence.ONCE) }
+    var voiceRecording by remember { mutableStateOf(recovered?.recording) }
     var voiceMode by rememberSaveable { mutableStateOf(P8BVoiceMode.OFF) }
     var recordingActive by remember { mutableStateOf(false) }
     var captureNotice by remember { mutableStateOf<String?>(null) }
-    var showNotes by rememberSaveable { mutableStateOf(false) }
+    var showNotes by rememberSaveable { mutableStateOf(recovered?.notes?.isNotBlank() == true) }
     var showReminder by rememberSaveable { mutableStateOf(false) }
     var showOrganize by rememberSaveable { mutableStateOf(false) }
 
-    val platformOptions = remember(creatorProfile) {
-        CreatorPlatformRegistry.orderedSelected(creatorProfile)
+    fun currentDraft() = QuickCaptureDraft(draftId, draftGeneration, title, notes, voiceRecording,
+        QuickCaptureOrganization(topic, category, status, potential, platform, format, reminderAtMillis, reminderCadence))
+    fun preserveDraft(): Boolean {
+        if (onSaveDurably == null) return true
+        return runCatching { draftStore.save(currentDraft()) }
+            .onSuccess { journalError = null }.onFailure { journalError = it.message }.isSuccess
+    }
+    LaunchedEffect(Unit) {
+        if (recovered != null) {
+            try {
+                val committed = withContext(Dispatchers.IO) {
+                    CreatorDataGate.readyTransaction(context) {
+                        IdeaVaultStore(context).load().any { it.id == draftId }
+                    }
+                }
+                if (committed) {
+                    draftStore.clear(currentDraft())
+                    onDismiss()
+                    return@LaunchedEffect
+                }
+                checkingRecovery = false
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Throwable) {
+                journalError = "Could not verify this draft. Close and reopen before saving."
+            }
+        }
+    }
+    val platformOptions = remember(creatorProfile, organization) {
+        CreatorPlatformRegistry.orderedSelected(creatorProfile, include = organization?.platform)
     }
     val formats = v09Formats(platform)
     LaunchedEffect(platform) {
-        if (format !in formats) format = formats.firstOrNull().orEmpty()
+        if (format !in formats) {
+            format = formats.firstOrNull().orEmpty()
+            if (!checkingRecovery && currentDraft().hasContent) preserveDraft()
+        }
     }
-
-    fun discardRecording() {
-        voiceRecording?.localPath?.takeIf { it.isNotBlank() }?.let { path -> runCatching { File(path).delete() } }
-        voiceRecording = null
-    }
-
     fun dismiss() {
+        if (submitting) return
         if (recordingActive) {
             captureNotice = "Stop and keep your recording before closing."
             return
         }
-        discardRecording()
-        onDismiss()
+        if (checkingRecovery) { onDismiss(); return }
+        if (onSaveDurably != null && currentDraft().hasContent) confirmClose = true
+        else {
+            if (onSaveDurably == null) {
+                voiceRecording?.localPath?.takeIf { it.isNotBlank() }?.let { path -> runCatching { File(path).delete() } }
+            }
+            onDismiss()
+        }
     }
 
     // V220.4: NO Dialog window. Root draws this AFTER the floating bottom
@@ -604,6 +648,8 @@ internal fun V09NewIdeaCleanEditor(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp),
                 ) {
+                    if (recovered != null) Text("Your unfinished idea was recovered.", color = MutedGold, fontSize = 12.sp)
+                    journalError?.let { Text(it, color = RecRed, fontSize = 13.sp) }
                     Text(
                         "START WITH",
                         color = MutedText, fontSize = 11.sp,
@@ -640,15 +686,16 @@ internal fun V09NewIdeaCleanEditor(
                     )
                     OutlinedTextField(
                         value = title,
-                        onValueChange = { title = it },
+                        onValueChange = { if (!submitting && !checkingRecovery) { title = it; preserveDraft() } },
+                        enabled = !submitting && !checkingRecovery,
                         modifier = Modifier.fillMaxWidth()
                             .testTag("v2203-new-idea-title"),
                         placeholder = {
                             Text(writingPrompt.placeholder,
                                 fontSize = 14.sp, lineHeight = 20.sp)
                         },
-                        minLines = 4,
-                        maxLines = 7,
+                        minLines = 3,
+                        maxLines = 10,
                         shape = RoundedCornerShape(17.dp),
                     )
                     IdeaVaultGuidance.similarTitles(title, existingIdeas)
@@ -671,7 +718,7 @@ internal fun V09NewIdeaCleanEditor(
                         modifier = Modifier.padding(start = 3.dp, bottom = 6.dp))
                     P8BVoiceModeSwitch(
                         mode = voiceMode,
-                        recordingActive = recordingActive,
+                        recordingActive = recordingActive || submitting || checkingRecovery,
                         hasSavedRecording = voiceRecording != null,
                         onModeChange = { voiceMode = it; captureNotice = null },
                         dictateTag = "p8b-new-idea-dictate",
@@ -686,7 +733,8 @@ internal fun V09NewIdeaCleanEditor(
                             Spacer(Modifier.height(10.dp))
                             VoiceIdeaRecorderInput(
                                 recording = voiceRecording,
-                                onRecordingChanged = { voiceRecording = it },
+                                onRecordingChanged = { if (!submitting && !checkingRecovery) { voiceRecording = it; preserveDraft() } },
+                                enabled = !submitting && !checkingRecovery,
                                 onActiveChanged = { recordingActive = it },
                             )
                         }
@@ -697,9 +745,10 @@ internal fun V09NewIdeaCleanEditor(
                             V117VoiceIdeaInput(
                                 onTranscript = { transcript ->
                                     val clean = transcript.trim()
-                                    if (clean.isNotBlank()) {
+                                    if (clean.isNotBlank() && !submitting && !checkingRecovery) {
                                         title = if (title.isBlank()) clean
                                             else title.trimEnd() + " " + clean
+                                        preserveDraft()
                                     }
                                 },
                             )
@@ -738,7 +787,7 @@ internal fun V09NewIdeaCleanEditor(
                             Spacer(Modifier.height(8.dp))
                             OutlinedTextField(
                                 notes,
-                                { notes = it },
+                                { if (!submitting && !checkingRecovery) { notes = it; preserveDraft() } },
                                 Modifier.fillMaxWidth().heightIn(min = 105.dp),
                                 label = { Text("Notes") },
                                 placeholder = { Text("Add any notes you want to keep…") },
@@ -772,8 +821,11 @@ internal fun V09NewIdeaCleanEditor(
                                 cadence = reminderCadence,
                                 enabled = status != IdeaStatus.CONVERTED && status != IdeaStatus.ARCHIVED,
                                 onChange = { at, cadence ->
-                                    reminderAtMillis = at
-                                    reminderCadence = cadence
+                                    if (!submitting && !checkingRecovery) {
+                                        reminderAtMillis = at
+                                        reminderCadence = cadence
+                                        preserveDraft()
+                                    }
                                 },
                             )
                         }
@@ -800,37 +852,37 @@ internal fun V09NewIdeaCleanEditor(
 
                     AnimatedVisibility(showOrganize) {
                         Column(Modifier.padding(top = 8.dp, bottom = 8.dp)) {
-                            OutlinedTextField(topic, { topic = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Topic · optional") })
+                            OutlinedTextField(topic, { if (!submitting && !checkingRecovery) { topic = it; preserveDraft() } }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Topic · optional") })
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("CATEGORY")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 visibleCategories.forEach { value ->
-                                    FilterChip(category == value, { category = value }, { Text(IdeaVaultLabels.category(value), fontSize = 9.sp) })
+                                    FilterChip(category == value, { if (!submitting && !checkingRecovery) { category = value; preserveDraft() } }, { Text(IdeaVaultLabels.category(value), fontSize = 9.sp) })
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("STATUS")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 listOf(IdeaStatus.INBOX, IdeaStatus.WORTH_EXPLORING, IdeaStatus.RESEARCHING, IdeaStatus.READY_TO_PRODUCE, IdeaStatus.ARCHIVED).forEach { value ->
-                                    FilterChip(status == value, { status = value }, { Text(IdeaVaultLabels.status(value), fontSize = 9.sp) })
+                                    FilterChip(status == value, { if (!submitting && !checkingRecovery) { status = value; preserveDraft() } }, { Text(IdeaVaultLabels.status(value), fontSize = 9.sp) })
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("POTENTIAL")
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 IdeaPotential.entries.forEach { value ->
-                                    FilterChip(potential == value, { potential = value }, { Text(value.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 9.sp) })
+                                    FilterChip(potential == value, { if (!submitting && !checkingRecovery) { potential = value; preserveDraft() } }, { Text(value.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 9.sp) })
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("LIKELY PLATFORM")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                platformOptions.forEach { value -> FilterChip(platform == value, { platform = value }, { Text(value, fontSize = 9.sp) }) }
+                                platformOptions.forEach { value -> FilterChip(platform == value, { if (!submitting && !checkingRecovery) { platform = value; preserveDraft() } }, { Text(value, fontSize = 9.sp) }) }
                             }
                             Spacer(Modifier.height(10.dp))
                             V09VaultLabel("LIKELY FORMAT")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                formats.forEach { value -> FilterChip(format == value, { format = value }, { Text(value, fontSize = 9.sp) }) }
+                                formats.forEach { value -> FilterChip(format == value, { if (!submitting && !checkingRecovery) { format = value; preserveDraft() } }, { Text(value, fontSize = 9.sp) }) }
                             }
                         }
                     }
@@ -851,10 +903,10 @@ internal fun V09NewIdeaCleanEditor(
                             val now = System.currentTimeMillis()
                             val finalizedRecording = voiceRecording
                             val newVoiceIdea = finalizedRecording != null
-                            val accepted = onSave(
+                            val candidate = IdeaReminderPolicy.normalize(
                                 CreatorIdea(
-                                    id = UUID.randomUUID().toString(),
-                                    title = title.trim().ifBlank { if (newVoiceIdea) v09DefaultVoiceIdeaTitle() else "" },
+                                    id = draftId,
+                                    title = title.trim().ifBlank { notes.trim().lineSequence().firstOrNull { it.isNotBlank() }?.take(120) ?: if (newVoiceIdea) v09DefaultVoiceIdeaTitle() else "" },
                                     topic = topic.trim(),
                                     category = category,
                                     status = status,
@@ -873,10 +925,26 @@ internal fun V09NewIdeaCleanEditor(
                                     updatedAtMillis = now,
                                 )
                             )
-                            if (accepted) voiceRecording = null
+                            if (onSaveDurably == null) {
+                                if (onSave(candidate)) voiceRecording = null
+                            } else if (!submitting && !checkingRecovery && preserveDraft()) {
+                                val submittedDraft = currentDraft()
+                                submitting = true
+                                scope.launch {
+                                    try {
+                                        if (onSaveDurably(candidate, draftGeneration)) {
+                                            draftStore.clear(submittedDraft)
+                                            voiceRecording = null
+                                            onDismiss()
+                                        } else journalError = "Could not save yet. Your draft is kept. Try again."
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (failure: Throwable) { journalError = failure.message ?: "Could not save. Your draft is kept." }
+                                    finally { submitting = false }
+                                }
+                            }
                         },
-                        enabled = (title.isNotBlank() || voiceRecording != null) &&
-                            !recordingActive,
+                        enabled = (title.isNotBlank() || notes.isNotBlank() || voiceRecording != null) &&
+                            !recordingActive && !submitting && !checkingRecovery,
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                             .heightIn(min = 52.dp)
@@ -885,7 +953,7 @@ internal fun V09NewIdeaCleanEditor(
                         shape = RoundedCornerShape(15.dp),
                     ) {
                         Text(
-                            if (voiceRecording != null) "SAVE VOICE IDEA" else "SAVE IDEA",
+                            if (submitting) "SAVING…" else if (voiceRecording != null) "SAVE VOICE IDEA" else "SAVE IDEA",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
                             maxLines = 2,
@@ -894,6 +962,41 @@ internal fun V09NewIdeaCleanEditor(
                     }
                 }
     }
+    if (confirmClose) {
+        AlertDialog(
+            onDismissRequest = { if (!submitting) confirmClose = false },
+            title = { Text("Keep this thought?") },
+            text = { Text("Your unfinished idea and completed recording can stay on this device.") },
+            confirmButton = {
+                TextButton(onClick = { if (preserveDraft()) { confirmClose = false; onDismiss() } },
+                    enabled = !submitting, modifier = Modifier.testTag("p6-new-idea-keep-draft")) { Text("KEEP DRAFT & CLOSE") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { confirmClose = false }, enabled = !submitting) { Text("KEEP EDITING") }
+                    TextButton(onClick = {
+                        val discarded = currentDraft()
+                        submitting = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    CreatorDataGate.readyTransaction(context) {
+                                        val paths = IdeaVaultStore(context).load().map { it.audioLocalPath }.toSet()
+                                        draftStore.discard(discarded, paths)
+                                    }
+                                }
+                                confirmClose = false
+                                onDismiss()
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (failure: Throwable) { journalError = failure.message; confirmClose = false }
+                            finally { submitting = false }
+                        }
+                    }, enabled = !submitting) { Text("DISCARD") }
+                }
+            },
+        )
+    }
+
 }
 
 @Composable

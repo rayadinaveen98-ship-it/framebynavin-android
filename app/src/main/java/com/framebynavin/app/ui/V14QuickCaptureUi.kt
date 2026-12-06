@@ -38,6 +38,7 @@ import com.framebynavin.app.data.QuickCaptureDraft
 import com.framebynavin.app.data.QuickCaptureDraftStore
 import com.framebynavin.app.data.CreatorDataGate
 import com.framebynavin.app.data.IdeaVaultStore
+import com.framebynavin.app.data.IdeaReminderPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -81,7 +82,7 @@ internal fun V14QuickCaptureDialog(
     val suggestion = remember(title, notes, creatorProfile) {
         CreatorQuickCaptureEngine.suggest("$title $notes", creatorProfile)
     }
-    fun currentDraft() = QuickCaptureDraft(draftId, draftGeneration, title, notes, voiceRecording)
+    fun currentDraft() = QuickCaptureDraft(draftId, draftGeneration, title, notes, voiceRecording, recovered?.organization)
     fun preserveDraft(): Boolean = runCatching { draftStore.save(currentDraft()) }
         .onSuccess { draftError = null }.onFailure { draftError = it.message }.isSuccess
 
@@ -279,7 +280,8 @@ internal fun V14QuickCaptureDialog(
                             submitting = true
                             val finalized = voiceRecording
                             val finalTitle = title.trim().ifBlank {
-                                if (finalized != null) v14DefaultVoiceIdeaTitle() else ""
+                                notes.trim().lineSequence().firstOrNull { it.isNotBlank() }?.take(120)
+                                    ?: if (finalized != null) v14DefaultVoiceIdeaTitle() else ""
                             }
                             val baseIdea = CreatorQuickCaptureEngine.toIdea(
                                 title = finalTitle, notes = notes, profile = creatorProfile,
@@ -295,7 +297,7 @@ internal fun V14QuickCaptureDialog(
                             } ?: baseIdea
 
                             if (!preserveDraft()) { submitting = false; return@Button }
-                            val candidate = idea.copy(id = draftId)
+                            val candidate = IdeaReminderPolicy.normalize((recovered?.organization?.applyTo(idea) ?: idea).copy(id = draftId))
                             scope.launch {
                                 try {
                                     CreatorDataGate.checkGeneration(context, draftGeneration)
@@ -311,7 +313,7 @@ internal fun V14QuickCaptureDialog(
                                 finally { submitting = false }
                             }
                         },
-                        enabled = (title.isNotBlank() || voiceRecording != null) && !submitting && !recorderActive && !checkingRecovery,
+                        enabled = (title.isNotBlank() || notes.isNotBlank() || voiceRecording != null) && !submitting && !recorderActive && !checkingRecovery,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                             .heightIn(min = 54.dp).testTag("quick-capture-save"),
                         colors = ButtonDefaults.buttonColors(containerColor = RecRed),

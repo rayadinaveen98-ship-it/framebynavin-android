@@ -797,6 +797,7 @@ class CreatorViewModel(application: Application) : AndroidViewModel(application)
         CreatorDataGate.checkGeneration(getApplication(), generation)
         if (pendingWrites == 0) refreshCanonicalState()
         if (saved.title.length >= 3) recordReward(CreatorRewardEngine.ideaDailyCapture(saved.id, saved.createdAtMillis))
+        if (IdeaReminderPolicy.isActionable(saved)) ideaReminderScheduler.reconcile()
         CreatorCloudSyncWorker.enqueueSoon(getApplication())
         return saved.id
     }
