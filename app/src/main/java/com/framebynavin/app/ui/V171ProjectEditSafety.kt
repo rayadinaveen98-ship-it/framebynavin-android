@@ -9,11 +9,17 @@ import com.framebynavin.app.data.ProjectAttentionPlan
  */
 internal object V171ProjectEditSafety {
     fun initialDeadline(existingMillis: Long?, fallbackMillis: Long): Long =
-        existingMillis?.takeIf { it > 0L } ?: fallbackMillis
+        existingMillis?.takeIf { it >= 0L } ?: fallbackMillis
 
     fun deadlineReady(selectedMillis: Long, nowMillis: Long, existingMillis: Long?): Boolean =
         selectedMillis > nowMillis ||
-            (selectedMillis > 0L && existingMillis != null && selectedMillis == existingMillis)
+            (selectedMillis >= 0L && existingMillis != null && selectedMillis == existingMillis)
+
+    // Existing unscheduled, reminder-off projects may be edited without scheduling.
+    // Legacy records with a different plan keep their established handling.
+    fun unscheduledOff(current: CreatorTask?, selectedMillis: Long): Boolean =
+        current != null && current.dueAtMillis == 0L &&
+            current.attentionPlan == ProjectAttentionPlan.OFF && selectedMillis == 0L
 
     fun customReminderReady(
         plan: ProjectAttentionPlan,
