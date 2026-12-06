@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           classes=(AdaptiveCreativeBriefTest ProjectWorkflowEditPolicyTest V171ProjectEditSafetyTest AdaptiveResearchGuidanceTest ResearchDeskPolicyTest WritingStudioPolicyTest WritingFocusPolicyTest WritingReviewPolicyTest WritingContextPolicyTest ScriptEditorSessionTest P3SignatureTimelineTest P4ContinuityTimelineTest P4SignInMotionTest P4StudioIdentityPolicyTest P5LivingStudioPolicyTest P6CreatorEntryPolicyTest P6OpeningMotionTest P6StudioTourInvitationPolicyTest P4AccountEntryPolicyTest V151LaunchPolicyTest V151LaunchGateTest)
           for name in "${classes[@]}"; do
-            mapfile -t matches < <(find app/src/test -type f -name "$name.kt")
+            mapfile -t matches < <(grep -rEl --include='*.kt' "^[[:space:]]*(public[[:space:]]+|internal[[:space:]]+)?class[[:space:]]+$name([[:space:]:({]|$)" app/src/test)
             test "${#matches[@]}" = 1 || { echo "Expected one source file for $name"; exit 1; }
             pkg="$(sed -nE 's/^package ([[:alnum:]_.]+)[[:space:]]*$/\1/p' "${matches[0]}" | head -n 1)"
             test -n "$pkg"
@@ -106,6 +106,10 @@ jobs:
               assert count > 0 and not any(int(node.get(k, 0)) for k in ("failures", "errors", "skipped")), name
               cls = name.rsplit(".", 1)[-1]
               if cls in expected: assert count == expected[cls], (name, count, expected[cls])
+              if cls == "V171ProjectEditSafetyTest":
+                  methods = {case.attrib["name"] for case in node.findall("testcase")}
+                  assert {"overdueDeadlineIsPreservedInsteadOfReplacedByFallback",
+                          "elapsedCustomReminderMayBeKeptOnlyWhenOriginalScheduleIsUnchanged"} <= methods, methods
               print(f"{name}: {count} passed")
               total += count
           print(f"TOTAL: {total} passed across {len(selectors)} suites; staged scope includes two additional V171 methods")
