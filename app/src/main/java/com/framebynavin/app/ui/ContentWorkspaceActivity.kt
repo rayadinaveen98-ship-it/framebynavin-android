@@ -57,6 +57,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
         /** One-shot Home navigation hint. Validated again against loaded task/stage. */
         const val EXTRA_HOME_CONTINUE_STAGE_ID = "home_continue_stage_id"
         private const val STATE_EDITOR_MODE = "content_project_editor_mode"
+        private const val STATE_PLAN_BRIEF = "d30_plan_brief"
+        private const val STATE_PLAN_SECTION = "d30_plan_section"
         private const val STATE_STAGE_ID = "cw3_selected_stage_id"
         private const val STATE_OUTPUT_ID = "cw4_selected_output_id"
         private const val STATE_LEARNING_OUTPUT_ID = "ux051e_selected_learning_output_id"
@@ -97,6 +99,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var recoveredPublishDescription by mutableStateOf<V211PublishDescriptionRecovery?>(null)
     private var publishDescriptionRecoveryNonce = 0L
     private var restoreModeAfterLoad: Alpha6WorkspaceMode? = null
+    private var restorePlanBrief = false
+    private var restorePlanSection = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +115,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
         restoreModeAfterLoad = savedInstanceState?.getString(STATE_EDITOR_MODE)?.let { saved ->
             runCatching { Alpha6WorkspaceMode.valueOf(saved) }.getOrNull()
         }?.takeUnless { it == Alpha6WorkspaceMode.HUB }
+        restorePlanBrief = savedInstanceState?.getBoolean(STATE_PLAN_BRIEF) == true
+        restorePlanSection = savedInstanceState?.getString(STATE_PLAN_SECTION).orEmpty()
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID).orEmpty()
         setContent {
             FrameByNavinTheme {
@@ -624,6 +630,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_EDITOR_MODE, mode.name)
+        outState.putBoolean(STATE_PLAN_BRIEF, planOpenBrief)
+        outState.putString(STATE_PLAN_SECTION, planOpenSection)
         outState.putString(STATE_STAGE_ID, selectedStageId)
         outState.putString(STATE_OUTPUT_ID, selectedOutputCraftId)
         outState.putString(STATE_LEARNING_OUTPUT_ID, selectedLearningOutputId)
@@ -707,7 +715,15 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         Alpha6WorkspaceMode.BLUEPRINT -> mode = Alpha6WorkspaceMode.BLUEPRINT
                         Alpha6WorkspaceMode.BOARD -> mode = Alpha6WorkspaceMode.BOARD
                         Alpha6WorkspaceMode.LEARN -> mode = Alpha6WorkspaceMode.LEARN
-                        Alpha6WorkspaceMode.PROJECT -> mode = Alpha6WorkspaceMode.PROJECT
+                        Alpha6WorkspaceMode.PROJECT -> {
+                            if (restore == Alpha6WorkspaceMode.PROJECT) {
+                                planOpenBrief = restorePlanBrief
+                                planOpenSection = restorePlanSection.takeIf {
+                                    it in setOf("OVERVIEW", "BRIEF", "RESEARCH", "ASSETS", "PRODUCTION", "DELIVERABLES", "LEARN")
+                                }.orEmpty()
+                            }
+                            mode = Alpha6WorkspaceMode.PROJECT
+                        }
                         Alpha6WorkspaceMode.PUBLISH -> mode = Alpha6WorkspaceMode.PUBLISH
                         Alpha6WorkspaceMode.SCRIPT -> openScriptStudio(loaded)
                         Alpha6WorkspaceMode.HUB -> mode = Alpha6WorkspaceMode.HUB
