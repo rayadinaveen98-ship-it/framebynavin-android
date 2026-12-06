@@ -60,6 +60,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         private const val STATE_PLAN_BRIEF = "d30_plan_brief"
         private const val STATE_PLAN_SECTION = "d30_plan_section"
         private const val STATE_STAGE_ID = "cw3_selected_stage_id"
+        private const val STATE_OBSERVATION_ID = "d31_selected_observation_id"
         private const val STATE_OUTPUT_ID = "cw4_selected_output_id"
         private const val STATE_LEARNING_OUTPUT_ID = "ux051e_selected_learning_output_id"
     }
@@ -75,6 +76,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var scriptStudio by mutableStateOf<CreatorScriptStudio?>(null)
     private var mode by mutableStateOf(Alpha6WorkspaceMode.HUB)
     private var selectedStageId by mutableStateOf("")
+    private var selectedObservationId by mutableStateOf("")
+    private var researchSwitchInFlight by mutableStateOf(false)
     private var selectedOutputCraftId by mutableStateOf("")
     private var selectedLearningOutputId by mutableStateOf("")
     private var learningSaveInFlight by mutableStateOf(false)
@@ -109,6 +112,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         editorDrafts = CreatorEditorDraftStore(applicationContext)
         window.setBackgroundDrawable(ColorDrawable(BacklotBackground.toArgb()))
         selectedStageId = savedInstanceState?.getString(STATE_STAGE_ID).orEmpty()
+        selectedObservationId = savedInstanceState?.getString(STATE_OBSERVATION_ID).orEmpty()
         selectedOutputCraftId = savedInstanceState?.getString(STATE_OUTPUT_ID).orEmpty()
         selectedLearningOutputId =
             savedInstanceState?.getString(STATE_LEARNING_OUTPUT_ID).orEmpty()
@@ -258,6 +262,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 pendingStageToolDraft = null
                                 confirmEditorClose = true
                             },
+                            requestedObservationId = selectedObservationId,
                             onSave = { revision, edited ->
                                 saveStageWork(task!!.id, revision, edited)
                             },
@@ -292,6 +297,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             onDismiss = { confirmEditorClose = true },
                             onSave = { id, revision, workspace ->
                                 saveProject(id, revision, workspace, Alpha6WorkspaceMode.PROJECT)
+                            },
+                            researchSwitchInFlight = researchSwitchInFlight,
+                            onResearchSwitch = { target, revision, workspace, save ->
+                                switchToObservation(target, revision, workspace, save)
                             },
                             onSaveBrief = { id, revision, workspace ->
                                 saveProject(id, revision, workspace, Alpha6WorkspaceMode.PROJECT, requireEditableBrief = true)
@@ -633,6 +642,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         outState.putBoolean(STATE_PLAN_BRIEF, planOpenBrief)
         outState.putString(STATE_PLAN_SECTION, planOpenSection)
         outState.putString(STATE_STAGE_ID, selectedStageId)
+        outState.putString(STATE_OBSERVATION_ID, selectedObservationId)
         outState.putString(STATE_OUTPUT_ID, selectedOutputCraftId)
         outState.putString(STATE_LEARNING_OUTPUT_ID, selectedLearningOutputId)
         super.onSaveInstanceState(outState)
@@ -991,8 +1001,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
         editorMode: Alpha6WorkspaceMode,
         nextMode: Alpha6WorkspaceMode = Alpha6WorkspaceMode.HUB,
         requireEditableBrief: Boolean = false,
+        researchTarget: ResearchDeskPolicy.ObservationTarget? = null,
     ) {
         if (!saveGate.tryBegin()) return
+        if (researchTarget != null) researchSwitchInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
             val result = runCatching {
@@ -1001,6 +1013,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 val updated = store.updateTask(projectId, expectedGeneration = expectedGeneration) { current ->
                     check(current.workspace.revision == expectedRevision) {
                         "This workspace changed while you were editing. Reopen it to keep the newest version."
+                    }
+                    check(researchTarget == null || ResearchDeskPolicy.canOpenObservation(current, researchTarget)) {
+                        "The selected research stage or observation is no longer available."
                     }
                     check(!requireEditableBrief || !AdaptiveCreativeBrief.readOnly(current)) {
                         "This project is now read only. Reopen its saved creative brief."
@@ -1066,16 +1081,56 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     task = saved
                     confirmEditorClose = false
                     // Navigation follows successful durable persistence, never a pending editor draft.
-                    if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
+                    if (researchTarget != null) openResearchObservation(saved, researchTarget)
+                    else if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
                     else mode = Alpha6WorkspaceMode.HUB
                 }.onFailure {
-                    error = it.message ?: "Could not save the workspace. Your previous project data was retained."
+                    if (researchTarget != null) android.widget.Toast.makeText(applicationContext,
+                        it.message ?: "Could not save Plan. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
+                    else error = it.message ?: "Could not save the workspace. Your previous project data was retained."
                 }
             }
             } finally {
+                researchSwitchInFlight = false
                 saveGate.end()
             }
         }
+    }
+
+    private fun switchToObservation(target: ResearchDeskPolicy.ObservationTarget, revision: Long,
+        draft: CreatorContentWorkspace, save: Boolean) {
+        val current = task ?: return
+        if (researchSwitchInFlight || mode != Alpha6WorkspaceMode.PROJECT) return
+        if (CreatorDataGate.generation(applicationContext) != loadedGeneration ||
+            current.workspace.revision != revision || !ResearchDeskPolicy.canOpenObservation(current, target)) {
+            android.widget.Toast.makeText(applicationContext, "Research destination changed. Reopen the latest project.",
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        if (save) {
+            saveProject(current.id, revision, draft, Alpha6WorkspaceMode.PROJECT, researchTarget = target)
+        } else {
+            if (!saveGate.tryBegin()) return
+            try {
+                if (draft != current.workspace) editorDrafts.clearProject(current.id)
+                openResearchObservation(current, target)
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(applicationContext, "Could not discard Plan draft. Keep editing and retry.",
+                    android.widget.Toast.LENGTH_LONG).show()
+            } finally { saveGate.end() }
+        }
+    }
+
+    private fun openResearchObservation(current: CreatorTask, target: ResearchDeskPolicy.ObservationTarget) {
+        if (!ResearchDeskPolicy.canOpenObservation(current, target)) {
+            mode = Alpha6WorkspaceMode.HUB
+            android.widget.Toast.makeText(applicationContext, "The selected observation is unavailable.",
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        selectedStageId = target.owner.stageId
+        selectedObservationId = target.evidenceId
+        mode = Alpha6WorkspaceMode.STAGE
     }
 
     private fun saveScriptStudio(
@@ -1144,6 +1199,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         val current = task ?: return
         val exists = CreatorWorkflowEngine.templateFor(current).stages.any { it.id == stageId }
         selectedStageId = if (exists) stageId else CreatorWorkflowEngine.currentStage(current).id
+        selectedObservationId = ""
         mode = Alpha6WorkspaceMode.STAGE
     }
 
