@@ -179,4 +179,24 @@ class ResearchDeskPolicyTest {
         assertFalse(ResearchDeskPolicy.canOpenObservation(base.copy(workspace = base.workspace.copy(stageWork = listOf(work, work))), target))
     }
 
+
+    @Test fun closedResearchEntrySelectsSavedCollectionWithoutRedirectingOtherPlanTools() {
+        val base = researchTask()
+        listOf(base.copy(status = TaskStatus.DONE), base.copy(status = TaskStatus.SKIPPED),
+            base.copy(archivedAtMillis = 1L)).forEach { task ->
+            assertEquals("Sources", ResearchDeskPolicy.savedCollection(task, "RESEARCH"))
+            assertEquals("Materials", ResearchDeskPolicy.savedCollection(task, "ASSETS"))
+            assertNull(ResearchDeskPolicy.savedCollection(task, "BRIEF"))
+            assertNull(ResearchDeskPolicy.savedCollection(task, "DELIVERABLES"))
+            assertNull(ResearchDeskPolicy.savedCollection(task, ""))
+        }
+    }
+
+    @Test fun activeResearchEntryRetainsExistingPlanEditor() {
+        val base = researchTask()
+        assertTrue(ResearchDeskPolicy.editable(base))
+        assertNull(ResearchDeskPolicy.savedCollection(base, "RESEARCH"))
+        assertNull(ResearchDeskPolicy.savedCollection(base, "ASSETS"))
+    }
+
 }
