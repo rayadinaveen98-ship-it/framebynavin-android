@@ -135,3 +135,6 @@ ScriptEditorSession introduced as an editor-local mutex with successful-close fe
 
 ## Dec 6 · D30–D32 signed Lab QA gates
 Keep the existing pinned dependencies and standard runner; use 2 GiB Gradle and a dedicated 8 GiB Kotlin daemon for compile and preserve exact-source guards. Continue on the signed isolated Lab variant only, from unit results to Android test compilation and a verified APK pair, then offline integrated and data-safety acceptance. D33 remains prototype-only for this mission, with no protected branch, hosted G3, schema or paid capacity changes. See [native QA ledger](D30_D32_NATIVE_QA_LEDGER.md).
+
+## Dec 7 · D30–D32 verified Lab acceptance boundary
+Keep the scoped script journal guard and recover conflicts into existing Earlier drafts. A generation lock, raw revision claim and opaque local mutation marker prevent same-base overwrite and write/clear resurrection within app-local storage; canonical TaskStore still owns saves, stage state and publication. No hosted or multi-process guarantee. Isolated Lab candidate only; protected stable, main, D33 native, backend and store rollout remain out of scope.
