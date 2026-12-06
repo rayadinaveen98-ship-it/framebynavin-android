@@ -29,6 +29,31 @@ run_one() {
   adb exec-out screencap -p > "output/g3continuity/runtime/$name-post-test.png" || true
 }
 
+
+cold_launch() {
+  local action="$1" name="$2" expected="$3"
+  local xml="output/g3continuity/runtime/route-$name.xml"
+  adb shell am force-stop "$pkg"
+  timeout 50s adb shell am start -W -a "$action" -n "$pkg/com.framebynavin.app.MainActivity" \
+      | tee "output/g3continuity/runtime/route-$name-launch.txt"
+  grep -Fq 'Status: ok' "output/g3continuity/runtime/route-$name-launch.txt"
+  for attempt in {1..15}; do
+    if timeout 12s adb shell uiautomator dump /sdcard/backlot-opening-qa.xml >/dev/null 2>&1 &&
+       adb exec-out cat /sdcard/backlot-opening-qa.xml > "$xml" &&
+       grep -Fiq "$expected" "$xml"; then
+      if grep -Eiq 'What do you create most|Continue without an account|Choose your companion' "$xml"; then
+        echo "Unexpected onboarding on $name" >&2; return 1
+      fi
+      adb exec-out screencap -p > "output/g3continuity/runtime/route-$name.png"
+      echo "PASS: $name" | tee -a output/g3continuity/runtime/result.txt
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Missing $expected on route $name" >&2
+  return 1
+}
+
 case "${1:-}" in
   opening)
     run_one first-run com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#localFirstRunThroughCreatorSetupAndReminderHubStaysOutOfOnboarding
@@ -65,7 +90,19 @@ case "${1:-}" in
     run_one full-opening-replay com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedSetupAndSixChapterTourReplayWorkOffline
     run_one external-route-contracts com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#widgetAndReminderIntentsReachExistingLabActivity
     ;;
-  *) echo 'Expected opening, creator, g3, or extended' >&2; exit 2 ;;
+  external-shell)
+    # The real setup/replay test leaves a completed isolated Lab profile; subsequent
+    # cold launches do not clear its data, and none run on a physical device.
+    run_one full-opening-replay com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedSetupAndSixChapterTourReplayWorkOffline
+    test "$failed" = 0
+    personal="$(git grep -h -E 'const val ACTION_OPEN_PERSONAL[[:space:]]*=' -- app/src/main \
+      | sed -nE 's/.*=[[:space:]]*"([^"]+)".*/\1/p')"
+    [[ "$personal" =~ ^com\.framebynavin\.app\.[A-Za-z0-9_.]+$ ]]
+    cold_launch android.intent.action.MAIN returning-cold-process 'REMINDER HUB'
+    cold_launch com.framebynavin.app.widget.OPEN_REMINDERS widget-action-cold 'My day'
+    cold_launch "$personal" reminder-action-cold 'My day'
+    ;;
+  *) echo 'Expected opening, creator, g3, extended, or external-shell' >&2; exit 2 ;;
 esac
 
 exit "$failed"
