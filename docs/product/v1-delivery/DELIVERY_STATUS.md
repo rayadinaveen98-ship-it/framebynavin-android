@@ -164,3 +164,6 @@ Lab Debug Kotlin passed at unchanged starting app/build source in [47656448743](
 
 ## Dec 6 · D30–D32 unit acceptance
 Signed Lab app compiled and all 70 staged JVM tests plus 39 regressions passed in [47659427887](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47659427887). Android compile exposed five stale fixtures; fixes are test-only. [47662570246](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47662570246) resumes at Android compile, then package/sign. Seven staged instrumented methods and integrated offline runtime checks are pending.
+
+## Dec 6 · Signed isolated Lab evidence
+[47669453430](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47669453430) built and verified the signed Lab pair, and all 77 staged tests passed (70 JVM, 7 Android). Also verified 39 JVM and 28 Android regression passes. One entry test errored in ActivityScenario cleanup; a [real Android route probe](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47677713342) reuses the verified APK rather than rebuilding. [Deeper native/journal probes](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47677977972) pending, and the APK is not final handoff yet.
