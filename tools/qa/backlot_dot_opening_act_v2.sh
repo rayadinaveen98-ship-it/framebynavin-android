@@ -36,7 +36,7 @@ cold_launch() {
   adb shell am force-stop "$pkg"
   timeout 50s adb shell am start -W -a "$action" -n "$pkg/com.framebynavin.app.MainActivity" \
       | tee "output/g3continuity/runtime/route-$name-launch.txt"
-  grep -Fq 'Status: ok' "output/g3continuity/runtime/route-$name-launch.txt"
+  grep -Fq 'Status: ok' "output/g3continuity/runtime/route-$name-launch.txt" || return 1
   for attempt in {1..15}; do
     if timeout 12s adb shell uiautomator dump /sdcard/backlot-opening-qa.xml >/dev/null 2>&1 &&
        adb exec-out cat /sdcard/backlot-opening-qa.xml > "$xml" &&
@@ -98,9 +98,13 @@ case "${1:-}" in
     personal="$(git grep -h -E 'const val ACTION_OPEN_PERSONAL[[:space:]]*=' -- app/src/main \
       | sed -nE 's/.*=[[:space:]]*"([^"]+)".*/\1/p')"
     [[ "$personal" =~ ^com\.framebynavin\.app\.[A-Za-z0-9_.]+$ ]]
-    cold_launch android.intent.action.MAIN returning-cold-process 'REMINDER HUB'
-    cold_launch com.framebynavin.app.widget.OPEN_REMINDERS widget-action-cold 'My day'
-    cold_launch "$personal" reminder-action-cold 'My day'
+    # Quickstep's device-level ANR obscured the target app in the previous run.
+    # Suppress system error dialogs for the emulator only and retain logcat/ANRs.
+    adb shell settings put global hide_error_dialogs 1
+    adb shell settings put secure anr_show_background 0
+    cold_launch android.intent.action.MAIN returning-cold-process 'REMINDER HUB' || failed=1
+    cold_launch com.framebynavin.app.widget.OPEN_REMINDERS widget-action-cold 'My day' || failed=1
+    cold_launch "$personal" reminder-action-cold 'My day' || failed=1
     ;;
   *) echo 'Expected opening, creator, g3, extended, or external-shell' >&2; exit 2 ;;
 esac
