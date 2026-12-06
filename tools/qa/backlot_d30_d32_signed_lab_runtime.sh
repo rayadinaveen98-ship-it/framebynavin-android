@@ -192,6 +192,10 @@ case "${1:-}" in
     run_one independentSameBaseScriptEditorsCannotOverwriteOrEraseEachOther 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#independentSameBaseScriptEditorsCannotOverwriteOrEraseEachOther'
     run_one lateSameBaseWriterCannotResurrectAJournalAfterItWasSavedAndCleared 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#lateSameBaseWriterCannotResurrectAJournalAfterItWasSavedAndCleared'
     ;;
+  native-recovery)
+    run_one scriptEditsRecoverAfterRealActivityRecreationThenSaveExactlyOnce 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#scriptEditsRecoverAfterRealActivityRecreationThenSaveExactlyOnce'
+    run_one staleNativeScriptSaveKeepsSubmittedDraftAndDoesNotOverwriteNewerProject 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#staleNativeScriptSaveKeepsSubmittedDraftAndDoesNotOverwriteNewerProject'
+    ;;
   *) echo 'Expected staged, entry, capture, handoffs, safety, or external-shell' >&2; exit 2 ;;
 esac
 
