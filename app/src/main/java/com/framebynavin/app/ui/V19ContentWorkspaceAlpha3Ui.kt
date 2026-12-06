@@ -341,7 +341,12 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                             }
                         }
                         Alpha3Section.RESEARCH -> {
-                            D31SourceLibrary(task, references, onChange = { references = it })
+                            D31ResearchCollections(
+                                task = task,
+                                references = references,
+                                onSourcesChanged = { references = it },
+                                onManageAssets = { section = Alpha3Section.ASSETS; openError = null },
+                            )
                         }
                         Alpha3Section.ASSETS -> {
                             A3Title("ASSETS", "")
