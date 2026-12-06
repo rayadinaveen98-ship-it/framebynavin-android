@@ -35,6 +35,9 @@ import com.framebynavin.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -72,6 +75,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     startSectionName: String = "",
     onSaveBrief: (String, Long, CreatorContentWorkspace) -> Unit = onSave,
     researchSwitchInFlight: Boolean = false,
+    initialResearchCollection: String = "Sources",
     onResearchSwitch: (ResearchDeskPolicy.ObservationTarget, Long, CreatorContentWorkspace, Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     val context = LocalContext.current
@@ -137,6 +141,9 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
         onFieldRecoveryHandled(selection.nonce)
     }
     var researchTarget by remember(task.id, originalRevision) { mutableStateOf<ResearchDeskPolicy.ObservationTarget?>(null) }
+    val journalLock = remember(task.id, originalRevision) { Mutex() }
+    val researchScope = rememberCoroutineScope()
+    var dispatchingResearch by remember(task.id, originalRevision) { mutableStateOf(false) }
     var appliedTemplate by remember { mutableStateOf("") }
     var pendingRemovalId by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
     var assetError by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
@@ -167,25 +174,39 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
         outputLearnings = task.workspace.outputLearnings,
     )
 
+    fun dispatchResearch(target: ResearchDeskPolicy.ObservationTarget, save: Boolean) {
+        if (dispatchingResearch || researchSwitchInFlight) return
+        dispatchingResearch = true
+        val snapshot = draft()
+        researchScope.launch {
+            try {
+                // Wait for any in-flight local journal write before the activity
+                // clears the draft or commits the canonical Plan.
+                journalLock.withLock { onResearchSwitch(target, originalRevision, snapshot, save) }
+            } finally { dispatchingResearch = false }
+        }
+    }
+
     researchTarget?.let { target ->
+        val busy = dispatchingResearch || researchSwitchInFlight
         val dirty = draft() != task.workspace
         AlertDialog(
-            onDismissRequest = { if (!researchSwitchInFlight) researchTarget = null },
+            onDismissRequest = { if (!busy) researchTarget = null },
             title = { Text("Open observation workspace?") },
             text = { Text(if (dirty)
                 "Your shared Plan has unsaved changes. Save & Open keeps them; Discard & Open discards this Plan draft. No workflow stage will advance."
                 else "Open the selected working stage. No workflow stage will advance.") },
             confirmButton = {
-                TextButton(enabled = !researchSwitchInFlight, onClick = {
-                    onResearchSwitch(target, originalRevision, draft(), false)
+                TextButton(enabled = !busy, onClick = {
+                    dispatchResearch(target, false)
                 }) { Text(if (dirty) "Discard & Open" else "Open") }
             },
             dismissButton = {
                 Column {
-                    if (dirty) TextButton(enabled = !researchSwitchInFlight, onClick = {
-                        onResearchSwitch(target, originalRevision, draft(), true)
-                    }) { Text(if (researchSwitchInFlight) "Saving…" else "Save & Open") }
-                    TextButton(enabled = !researchSwitchInFlight, onClick = { researchTarget = null }) { Text("Keep editing") }
+                    if (dirty) TextButton(enabled = !busy, onClick = {
+                        dispatchResearch(target, true)
+                    }) { Text(if (busy) "Saving…" else "Save & Open") }
+                    TextButton(enabled = !busy, onClick = { researchTarget = null }) { Text("Keep editing") }
                 }
             },
         )
@@ -195,14 +216,19 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     LaunchedEffect(
         audience, viewerProblem, promise, angle, objective, successCriteria,
         constraints, references, checklist, assets, deliverables, learnings,
+        dispatchingResearch, researchSwitchInFlight,
     ) {
+        if (dispatchingResearch || researchSwitchInFlight) return@LaunchedEffect
         delay(350)
         val snapshot = draft()
-        val saveError = withContext(Dispatchers.IO) {
-            runCatching {
-            if (snapshot == task.workspace) draftStore.clearProject(task.id)
-            else draftStore.saveProject(task.id, originalRevision, snapshot)
-            }.exceptionOrNull()
+        val saveError = journalLock.withLock {
+            if (dispatchingResearch || researchSwitchInFlight) return@withLock null
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    if (snapshot == task.workspace) draftStore.clearProject(task.id)
+                    else draftStore.saveProject(task.id, originalRevision, snapshot)
+                }.exceptionOrNull()
+            }
         }
         if (saveError != null && !draftWarningShown) {
             draftWarningShown = true
@@ -374,6 +400,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                                 onSourcesChanged = { references = it },
                                 onManageAssets = { section = Alpha3Section.ASSETS; openError = null },
                                 onOpenObservation = { target -> researchTarget = target },
+                                initialCollection = initialResearchCollection,
                             )
                         }
                         Alpha3Section.ASSETS -> {
