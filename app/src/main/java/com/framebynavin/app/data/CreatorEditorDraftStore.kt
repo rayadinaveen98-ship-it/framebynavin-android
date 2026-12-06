@@ -85,6 +85,51 @@ class CreatorEditorDraftStore(context: Context) {
 
     fun clearScript(projectId: String) = remove(scriptKey(projectId))
 
+    /** Move an incompatible script journal to the existing held recovery
+     * collection before opening an editable script. Never auto-apply it.
+     * A newer same-generation journal belongs to a different editor snapshot.
+     */
+    fun prepareScriptJournal(projectId: String, workspaceRevision: Long, studioRevision: Long) {
+        val key = scriptKey(projectId)
+        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            val raw = prefs.getString(key, null) ?: return@withGeneration
+            val record = runCatching { JSONObject(raw) }.getOrNull()
+            if (record != null && matchesScriptBase(record, projectId, workspaceRevision, studioRevision))
+                return@withGeneration
+            if (record != null && matchesGeneration(record) &&
+                record.optString("projectId") == projectId) {
+                check(!newerScriptBase(record, workspaceRevision, studioRevision)) {
+                    "A newer script draft exists. Reopen the latest project."
+                }
+            }
+            check(prefs.edit().putString("held:$key:${System.nanoTime()}", raw).remove(key).commit()) {
+                "Could not preserve an earlier script draft."
+            }
+        }
+    }
+
+    /** Only an exact base may be cleared by save/discard or a clean editor. */
+    fun clearScript(projectId: String, workspaceRevision: Long, studioRevision: Long) {
+        val key = scriptKey(projectId)
+        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            val raw = prefs.getString(key, null) ?: return@withGeneration
+            val record = runCatching { JSONObject(raw) }.getOrNull() ?: return@withGeneration
+            if (!matchesScriptBase(record, projectId, workspaceRevision, studioRevision)) return@withGeneration
+            check(prefs.edit().remove(key).commit()) { "Could not clear script draft." }
+        }
+    }
+
+    private fun matchesScriptBase(record: JSONObject, projectId: String, workspaceRevision: Long,
+        studioRevision: Long): Boolean = matchesGeneration(record) &&
+        record.optInt("version", -1) == VERSION && record.optString("projectId") == projectId &&
+        record.optLong("baseWorkspaceRevision", -1L) == workspaceRevision &&
+        record.optLong("baseStudioRevision", -1L) == studioRevision
+
+    private fun newerScriptBase(record: JSONObject, workspaceRevision: Long, studioRevision: Long): Boolean =
+        record.optLong("baseWorkspaceRevision", -1L) > workspaceRevision ||
+            record.optLong("baseStudioRevision", -1L) > studioRevision
+
+
     fun clearAllForProject(projectId: String) {
         // Never erase a draft written by a newer editor after restore.
         listOf(projectKey(projectId), scriptKey(projectId), publishKey(projectId)).forEach(::remove)
@@ -406,7 +451,18 @@ class CreatorEditorDraftStore(context: Context) {
             val existing = prefs.getString(key, null)
             val previous = existing?.let { runCatching { JSONObject(it) }.getOrNull() }
             val editor = prefs.edit()
-            if (existing != null && (previous == null || !matchesGeneration(previous))) {
+            val scriptWrite = key.startsWith("script:")
+            val scriptBaseChanged = scriptWrite && previous != null && !matchesScriptBase(
+                previous, root.optString("projectId"), root.optLong("baseWorkspaceRevision", -1L),
+                root.optLong("baseStudioRevision", -1L))
+            if (scriptBaseChanged && previous != null && matchesGeneration(previous) &&
+                previous.optString("projectId") == root.optString("projectId")) {
+                check(!newerScriptBase(previous, root.optLong("baseWorkspaceRevision", -1L),
+                    root.optLong("baseStudioRevision", -1L))) {
+                    "A newer script draft exists. Reopen the latest project."
+                }
+            }
+            if (existing != null && (previous == null || !matchesGeneration(previous) || scriptBaseChanged)) {
                 // Keep the original content for explicit recovery. Never silently
                 // overwrite a legacy/older-generation journal with a new draft.
                 editor.putString("held:$key:${System.nanoTime()}", existing)
