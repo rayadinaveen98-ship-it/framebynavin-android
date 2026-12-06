@@ -220,6 +220,11 @@ internal fun V19ScriptStudioAlpha4Dialog(
 
     var view by rememberSaveable(task.id, originalWorkspaceRevision, originalStudioRevision) { mutableStateOf("Structure") }
     var selectedBeatId by rememberSaveable(task.id, originalWorkspaceRevision, originalStudioRevision) { mutableStateOf("") }
+    var showWritingTools by rememberSaveable(task.id, originalWorkspaceRevision, originalStudioRevision) { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(view, selectedBeatId) {
+        if (view == "Write") scrollState.scrollTo(0)
+    }
     var unlockId by remember { mutableStateOf<String?>(null) }
     var removeId by remember { mutableStateOf<String?>(null) }
     var pendingSave by remember { mutableStateOf<Pair<CreatorScriptStudio, Boolean>?>(null) }
@@ -302,9 +307,9 @@ internal fun V19ScriptStudioAlpha4Dialog(
                 }
 
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp).padding(bottom = 30.dp),
+                    Modifier.weight(1f).verticalScroll(scrollState).padding(horizontal = 18.dp, vertical = 8.dp).padding(bottom = 30.dp),
                 ) {
-                    Alpha4ScriptSummary(current)
+                    if (view == "Structure") Alpha4ScriptSummary(current)
                     if (planBrief.isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))
                         Surface(
@@ -357,6 +362,17 @@ internal fun V19ScriptStudioAlpha4Dialog(
                             onChange = { changeBeat(it) }, onUnlock = { unlockId = it },
                             onRemove = { removeId = it }, onWrite = { selectedBeatId = it; view = "Write" })
                     } else {
+                    D32FocusedWritingWorkspace(task, beats, requestedBeatId = selectedBeatId,
+                        onSelect = { selectedBeatId = it }, onAdd = { addSection() },
+                        onChange = { changeBeat(it) }, onUnlock = { unlockId = it })
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedButton(onClick = { showWritingTools = !showWritingTools },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(if (showWritingTools) "Hide project writing tools" else "Openings, titles & project notes")
+                        Icon(if (showWritingTools) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                    }
+                    if (showWritingTools) {
+                    Spacer(Modifier.height(12.dp))
                     Alpha4Title("STATUS", "")
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CreatorScriptStatus.entries.forEach { item ->
@@ -408,31 +424,6 @@ internal fun V19ScriptStudioAlpha4Dialog(
                     if (titles.isEmpty()) Alpha4Empty("No title ideas yet.")
 
                     Spacer(Modifier.height(22.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Alpha4Title("BEATS", "", Modifier.weight(1f))
-                        TextButton(onClick = {
-                            beats = beats + CreatorScriptBeat(id = UUID.randomUUID().toString(), label = "Beat ${beats.size + 1}")
-                        }) {
-                            Icon(Icons.Outlined.AddCircleOutline, null); Spacer(Modifier.width(4.dp)); Text("ADD BEAT")
-                        }
-                    }
-                    beats.forEachIndexed { index, beat ->
-                        Alpha4BeatCard(
-                            beat = beat,
-                            canUp = index > 0,
-                            canDown = index < beats.lastIndex,
-                            onUp = { moveBeat(index, -1) },
-                            onDown = { moveBeat(index, 1) },
-                            onChange = { changed -> changeBeat(changed) },
-                            onRemove = { removeId = beat.id },
-                            onUnlock = { unlockId = beat.id },
-                            initiallyExpanded = selectedBeatId == beat.id,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    if (beats.isEmpty()) Alpha4Empty("No structured beats yet. Your old script is imported automatically the first time Script Studio opens.")
-
-                    Spacer(Modifier.height(22.dp))
                     Alpha4Title("NOTES", "")
                     OutlinedTextField(
                         value = creatorNotes,
@@ -459,7 +450,8 @@ internal fun V19ScriptStudioAlpha4Dialog(
                             }
                         }
                     }
-                    } // Existing writing tools remain available until the focused editor replaces this view.
+                    } // Optional project-level writing tools.
+                    } // Focused Write view.
                 }
 
                 Surface(color = CinemaSurfaceRaised, tonalElevation = 8.dp) {
