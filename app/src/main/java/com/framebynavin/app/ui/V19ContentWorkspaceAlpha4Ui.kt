@@ -160,7 +160,6 @@ internal fun V19ScriptStudioAlpha4Dialog(
         }
         onNotesRecoveryHandled(selection.nonce)
     }
-    var showPreview by remember { mutableStateOf(false) }
     var showPlanBrief by rememberSaveable(task.id) { mutableStateOf(false) }
     val planBrief = remember(task.id, originalWorkspaceRevision) {
         CreatorPlanScriptBridge.fields(task.workspace)
@@ -223,7 +222,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
     var showWritingTools by rememberSaveable(task.id, originalWorkspaceRevision, originalStudioRevision) { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     LaunchedEffect(view, selectedBeatId) {
-        if (view == "Write") scrollState.scrollTo(0)
+        scrollState.scrollTo(0)
     }
     var unlockId by remember { mutableStateOf<String?>(null) }
     var removeId by remember { mutableStateOf<String?>(null) }
@@ -309,7 +308,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
                 Column(
                     Modifier.weight(1f).verticalScroll(scrollState).padding(horizontal = 18.dp, vertical = 8.dp).padding(bottom = 30.dp),
                 ) {
-                    if (view == "Structure") Alpha4ScriptSummary(current)
+                    if (view == "Structure") Alpha4ScriptSummary(task, current)
                     if (planBrief.isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))
                         Surface(
@@ -346,7 +345,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
                     Spacer(Modifier.height(18.dp))
 
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Structure", "Write").forEach { tab ->
+                        listOf("Structure", "Write", "Review").forEach { tab ->
                             FilterChip(selected = view == tab, onClick = { view = tab }, label = { Text(tab) },
                                 modifier = Modifier.heightIn(min = 48.dp))
                         }
@@ -361,6 +360,11 @@ internal fun V19ScriptStudioAlpha4Dialog(
                             }, onMove = { index, delta -> moveBeat(index, delta) },
                             onChange = { changeBeat(it) }, onUnlock = { unlockId = it },
                             onRemove = { removeId = it }, onWrite = { selectedBeatId = it; view = "Write" })
+                    } else if (view == "Review") {
+                        D32WritingReviewWorkspace(task, current, unsaved = current != studio,
+                            onOpenSection = { id -> selectedBeatId = id; view = "Write" },
+                            onOpenWritingTools = { showWritingTools = true; view = "Write" },
+                            onOpenStructure = { view = "Structure" })
                     } else {
                     D32FocusedWritingWorkspace(task, beats, requestedBeatId = selectedBeatId,
                         onSelect = { selectedBeatId = it }, onAdd = { addSection() },
@@ -379,7 +383,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
                             FilterChip(
                                 selected = status == item,
                                 onClick = { status = item },
-                                label = { Text(item.name.replace('_', ' '), fontSize = 12.sp) },
+                                label = { Text(WritingReviewPolicy.statusLabel(task, item), fontSize = 12.sp) },
                                 modifier = Modifier.heightIn(min = 44.dp),
                             )
                         }
@@ -402,7 +406,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
                         )
                         Spacer(Modifier.height(7.dp))
                     }
-                    if (hooks.isEmpty()) Alpha4Empty("No opening hook yet. Add one to start.")
+                    if (hooks.isEmpty()) Alpha4Empty("Opening alternatives are optional.")
 
                     Spacer(Modifier.height(22.dp))
                     Alpha4Title("TITLES", "")
@@ -435,20 +439,10 @@ internal fun V19ScriptStudioAlpha4Dialog(
                     )
 
                     Spacer(Modifier.height(18.dp))
-                    OutlinedButton(onClick = { showPreview = !showPreview }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(if (showPreview) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null)
+                    OutlinedButton(onClick = { view = "Review" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Icon(Icons.Outlined.Visibility, null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (showPreview) "HIDE COMPILED PREVIEW" else "PREVIEW COMPILED NARRATION")
-                    }
-                    if (showPreview) {
-                        Spacer(Modifier.height(8.dp))
-                        Surface(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp), CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
-                            Column(Modifier.padding(14.dp)) {
-                                Text(current.selectedHook().ifBlank { "No selected hook" }, color = MutedGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.height(8.dp))
-                                Text(current.compiledNarration().ifBlank { "No narration yet." }, color = ProjectorIvory, fontSize = 10.sp)
-                            }
-                        }
+                        Text("Open Review")
                     }
                     } // Optional project-level writing tools.
                     } // Focused Write view.
@@ -465,31 +459,22 @@ internal fun V19ScriptStudioAlpha4Dialog(
 }
 
 @Composable
-private fun Alpha4ScriptSummary(studio: CreatorScriptStudio) {
-    val progress = studio.progressPercent()
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(20.dp), CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
+private fun Alpha4ScriptSummary(task: CreatorTask, studio: CreatorScriptStudio) {
+    val readiness = WritingReviewPolicy.readiness(studio)
+    val title = WritingStudioPolicy.title(studio)
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(20.dp), CinemaSurface,
+        border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
         Column(Modifier.padding(15.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Alpha4Metric("WORDS", studio.wordCount().toString())
-                Alpha4Metric("BEATS", studio.beats.size.toString())
-                Alpha4Metric("READY", studio.readyBeatCount().toString())
-                Alpha4Metric("PROGRESS", "$progress%")
-            }
-            Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-            val selectedTitle = studio.selectedTitle()
-            if (selectedTitle.isNotBlank()) {
-                Spacer(Modifier.height(9.dp)); Text("Selected title: $selectedTitle", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow)
+            Text(WritingReviewPolicy.statusLabel(task, studio.status), color = MutedGold, fontSize = 12.sp)
+            Text("${readiness.total} sections · ${readiness.markedReadyOrLocked} marked ready or locked",
+                color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Creator-declared readiness", color = MutedText, fontSize = 12.sp)
+            if (title.text.isNotBlank()) {
+                Spacer(Modifier.height(9.dp))
+                Text((if (title.explicitlySelected) "Selected title: " else "Default title preview: ") + title.text,
+                    color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow)
             }
         }
-    }
-}
-
-@Composable
-private fun Alpha4Metric(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = ProjectorIvory, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 
