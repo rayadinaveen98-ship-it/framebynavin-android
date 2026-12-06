@@ -149,4 +149,51 @@ class V185IdeaProjectConversionTest {
         assertFalse(prefs.contains("pending"))
     }
 
+
+    @Test fun explicitIntentSurvivesInterruptedConversionAndRetry() = runBlocking {
+        val dna = CreatorContentDna(
+            creatorModeId = "education", archetypeId = "tutorial",
+            productionStyles = setOf("Screen Recording"),
+            platform = "YouTube", deliveryFormat = "Short",
+        )
+        for (phase in listOf("prepared", "project", "link", "reward")) {
+            reset()
+            seed()
+            val req = request().copy(dueAtMillis = 0L, contentDna = dna)
+            assertTrue(runCatching {
+                IdeaProjectConversion(context) { if (it == phase) error("interrupted") }.convert(req)
+            }.isFailure)
+            CreatorDataGate.readyTransaction(context) { }
+            val task = TaskStore(context).load().single()
+            assertEquals(dna, task.contentDna)
+            assertNotNull(CreatorWorkflowV2.templateFor(task))
+            assertEquals(task.id, IdeaProjectConversion(context).convert(req.copy(contentDna = CreatorContentDna())))
+            assertEquals(dna, TaskStore(context).load().single().contentDna)
+            assertEquals(task.id, IdeaVaultStore(context).load().single().projectTaskId)
+            assertEquals(1, CreatorRewardStore(context).load().size)
+            assertFalse(task.reminderEnabled)
+        }
+    }
+
+    @Test fun omittedIntentPreservesLegacyWorkflow() = runBlocking {
+        seed()
+        IdeaProjectConversion(context).convert(request().copy(dueAtMillis = 0L))
+        val task = TaskStore(context).load().single()
+        assertTrue(task.contentDna.isEmpty)
+        assertNull(CreatorWorkflowV2.templateFor(task))
+        assertEquals(CreatorWorkflowEngine.templateFor("YouTube", "Short"), CreatorWorkflowEngine.templateFor(task))
+    }
+
+    @Test fun mismatchedExplicitIdentityCannotCreateProject() = runBlocking {
+        seed()
+        val dna = CreatorContentDna(creatorModeId = "education", archetypeId = "tutorial",
+            platform = "Podcast", deliveryFormat = "Episode")
+        assertTrue(runCatching {
+            IdeaProjectConversion(context).convert(request().copy(contentDna = dna))
+        }.isFailure)
+        assertTrue(TaskStore(context).load().isEmpty())
+        assertTrue(IdeaVaultStore(context).load().single().projectTaskId.isBlank())
+        assertFalse(prefs.contains("pending"))
+    }
+
 }
