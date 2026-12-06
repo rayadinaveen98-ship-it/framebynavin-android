@@ -1,0 +1,183 @@
+name: Backlot V1 D30-D32 signed Lab unit and build gates
+on:
+  push:
+    branches:
+      - stage/backlot-v1-dec30-20261205
+    paths:
+      - .github/workflows/backlot-v1-d30-d32-signed-gate.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backlot-v1-d30-d32-signed-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit-and-signed-pair:
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact staged source and Lab-only configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code b91a35997a984b7866fec810b02d659bfa9b3ec7 HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase
+          git rev-parse HEAD
+          grep -Fq 'applicationId = if (backlotLabMode) "com.framebynavin.app.lab"' app/build.gradle.kts
+          grep -Fq 'versionCode = 337' app/build.gradle.kts
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: Measure available standard-runner memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/d30-d32/build
+          git rev-parse HEAD | tee output/d30-d32/build/source-sha.txt
+          {
+            free -h
+            nproc
+            for file in /sys/fs/cgroup/{memory.max,memory.high,memory.events}; do
+              if [ -r "$file" ]; then printf '%s: ' "$file"; cat "$file"; fi
+            done
+          } | tee output/d30-d32/build/runner-memory.txt
+          kib="$(awk '/^MemTotal:/{print $2}' /proc/meminfo)"
+          (( kib >= 13*1024*1024 ))
+          cap="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)"
+          if [[ "$cap" =~ ^[0-9]+$ ]]; then (( cap >= 13*1024*1024*1024 )); fi
+      - name: Compile signed Lab and run targeted JVM regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          classes=(AdaptiveCreativeBriefTest ProjectWorkflowEditPolicyTest V171ProjectEditSafetyTest AdaptiveResearchGuidanceTest ResearchDeskPolicyTest WritingStudioPolicyTest WritingFocusPolicyTest WritingReviewPolicyTest WritingContextPolicyTest ScriptEditorSessionTest P3SignatureTimelineTest P4ContinuityTimelineTest P4SignInMotionTest P4StudioIdentityPolicyTest P5LivingStudioPolicyTest P6CreatorEntryPolicyTest P6OpeningMotionTest P6StudioTourInvitationPolicyTest P4AccountEntryPolicyTest V151LaunchPolicyTest V151LaunchGateTest)
+          for name in "${classes[@]}"; do
+            mapfile -t matches < <(find app/src/test -type f -name "$name.kt")
+            test "${#matches[@]}" = 1 || { echo "Expected one source file for $name"; exit 1; }
+            pkg="$(sed -nE 's/^package ([[:alnum:]_.]+)[[:space:]]*$/\1/p' "${matches[0]}" | head -n 1)"
+            test -n "$pkg"
+            printf '%s.%s\n' "$pkg" "$name"
+          done | tee output/d30-d32/build/unit-selectors.txt
+          mapfile -t selectors < output/d30-d32/build/unit-selectors.txt
+          test "${#selectors[@]}" = "${#classes[@]}"
+          filters=()
+          for selector in "${selectors[@]}"; do filters+=(--tests "$selector"); done
+          gradle :app:compilePersonalStableKotlin :app:compilePersonalStableUnitTestKotlin :app:testPersonalStableUnitTest \
+            -PbacklotLab=true -PbacklotSignedOwnerTest=true \
+            --no-daemon --no-parallel --max-workers=1 --console=plain --refresh-dependencies --stacktrace \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            "${filters[@]}" 2>&1 | tee output/d30-d32/build/unit.log
+      - name: Preserve and audit JVM test XML
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/d30-d32/build/junit
+          if [[ -d app/build/test-results/testPersonalStableUnitTest ]]; then
+            cp app/build/test-results/testPersonalStableUnitTest/TEST-*.xml output/d30-d32/build/junit/
+          fi
+          python3 - <<'PY' | tee output/d30-d32/build/jvm-results.txt
+          import pathlib, xml.etree.ElementTree as ET
+          base = pathlib.Path("output/d30-d32/build")
+          expected = dict(AdaptiveCreativeBriefTest=5, ProjectWorkflowEditPolicyTest=6,
+                          AdaptiveResearchGuidanceTest=5, ResearchDeskPolicyTest=17,
+                          WritingStudioPolicyTest=14, WritingFocusPolicyTest=6,
+                          WritingReviewPolicyTest=5, WritingContextPolicyTest=6, ScriptEditorSessionTest=4)
+          selectors = (base / "unit-selectors.txt").read_text().splitlines()
+          assert len(selectors) == 21 and len(set(selectors)) == 21, selectors
+          total = 0
+          for name in selectors:
+              node = ET.parse(base / "junit" / ("TEST-" + name + ".xml")).getroot()
+              count = len(node.findall("testcase"))
+              assert count > 0 and not any(int(node.get(k, 0)) for k in ("failures", "errors", "skipped")), name
+              cls = name.rsplit(".", 1)[-1]
+              if cls in expected: assert count == expected[cls], (name, count, expected[cls])
+              print(f"{name}: {count} passed")
+              total += count
+          print(f"TOTAL: {total} passed across {len(selectors)} suites; staged scope includes two additional V171 methods")
+          PY
+      - name: Compile signed Lab Android test Kotlin
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:compilePersonalStableAndroidTestKotlin -PbacklotLab=true -PbacklotSignedOwnerTest=true \
+            --no-daemon --no-parallel --max-workers=1 --console=plain --stacktrace \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            2>&1 | tee output/d30-d32/build/android-test-compile.log
+      - name: Release compiler memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --stop
+          mapfile -t pids < <(jps -l | awk '$2 == "org.jetbrains.kotlin.daemon.KotlinCompileDaemon" {print $1}')
+          for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+          for i in {1..20}; do
+            if ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'; then break; fi
+            sleep 1
+          done
+          ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'
+          free -h
+      - name: Package disposable Lab APK pair with vital lint
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assemblePersonalStable :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/d30-d32/build/package.log
+      - name: Checkpoint exact APK pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apps < <(find app/build/outputs/apk/personalStable -type f -name '*.apk')
+          mapfile -t tests < <(find app/build/outputs/apk/androidTest/personalStable -type f -name '*.apk')
+          test "${#apps[@]}" = 1
+          test "${#tests[@]}" = 1
+          cp "${apps[0]}" output/d30-d32/apks/app.apk
+          cp "${tests[0]}" output/d30-d32/apks/test.apk
+          (cd output/d30-d32/apks && sha256sum app.apk test.apk > SHA256SUMS)
+          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          "$apksigner" verify --print-certs output/d30-d32/apks/app.apk > output/d30-d32/build/app-cert.txt
+          "$apksigner" verify --print-certs output/d30-d32/apks/test.apk > output/d30-d32/build/test-cert.txt
+          extract_digest() { sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "$1" | sort -u; }
+          app_cert="$(extract_digest output/d30-d32/build/app-cert.txt)"
+          test_cert="$(extract_digest output/d30-d32/build/test-cert.txt)"
+          [[ "$app_cert" == "f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0" && "$app_cert" == "$test_cert" ]]
+          aapt="$(dirname "$apksigner")/aapt"
+          "$aapt" dump badging output/d30-d32/apks/app.apk > output/d30-d32/build/app-badging.txt
+          grep -Fq "package: name='com.framebynavin.app.lab'" output/d30-d32/build/app-badging.txt
+          grep -Fq "versionCode='337'" output/d30-d32/build/app-badging.txt
+          cp output/d30-d32/apks/SHA256SUMS output/d30-d32/build/SHA256SUMS
+          grep -F "package: name='com.framebynavin.app.lab'" output/d30-d32/build/app-badging.txt
+          cat output/d30-d32/build/source-sha.txt output/d30-d32/build/SHA256SUMS
+          printf 'Verified app and test certificate SHA-256: %s\n' "$app_cert"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Backlot-D30-D32-staged-signed-Lab-pair
+          path: output/d30-d32/apks/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-D30-D32-signed-build-evidence
+          path: output/d30-d32/build/
+          if-no-files-found: warn
+          retention-days: 14
