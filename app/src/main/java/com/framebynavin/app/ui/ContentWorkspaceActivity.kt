@@ -1024,6 +1024,18 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     check(researchTarget == null || ResearchDeskPolicy.canOpenObservation(current, researchTarget)) {
                         "The selected research stage or observation is no longer available."
                     }
+                    if (researchTarget != null) {
+                        val template = CreatorWorkflowEngine.templateFor(current)
+                        val journal = CreatorStageDraftStore(applicationContext)
+                        val hasRecoverableStageDraft = template.stages.any { stage ->
+                            val held = journal.load(current.id, expectedRevision, template.id, stage.id)
+                            held != null && held != (CreatorStageWorkPolicy.find(current.workspace, template.id, stage.id)
+                                ?: CreatorStageWork(template.id, stage.id))
+                        }
+                        check(!hasRecoverableStageDraft) {
+                            "A saved stage draft needs attention first. Keep editing, or discard Plan changes and open the stage to recover its draft."
+                        }
+                    }
                     check(!requireEditableBrief || !AdaptiveCreativeBrief.readOnly(current)) {
                         "This project is now read only. Reopen its saved creative brief."
                     }
