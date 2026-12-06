@@ -40,6 +40,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+          cache-disabled: true
       - name: Measure available standard-runner memory
         shell: bash
         run: |
@@ -57,12 +58,21 @@ jobs:
           (( kib >= 13*1024*1024 ))
           cap="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)"
           if [[ "$cap" =~ ^[0-9]+$ ]]; then (( cap >= 13*1024*1024*1024 )); fi
+      - name: Probe exact KSP coordinates on configured upstream repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          coord=com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.1.20-2.0.1/com.google.devtools.ksp.gradle.plugin-2.1.20-2.0.1.pom
+          for upstream in https://repo.maven.apache.org/maven2 https://plugins.gradle.org/m2 https://dl.google.com/dl/android/maven2; do
+            printf '%s ' "$upstream"
+            curl -LsS --max-time 12 -o /dev/null -w '%{http_code}\n' "$upstream/$coord" || true
+          done | tee output/d30-d32-compile/repository-probe.txt
       - name: Compile Lab application Kotlin only (no APK or deployment)
         shell: bash
         run: |
           set -euo pipefail
           gradle :app:compileDebugKotlin -PbacklotLab=true \
-            --no-daemon --no-parallel --max-workers=1 --console=plain \
+            --no-daemon --no-parallel --max-workers=1 --console=plain --refresh-dependencies --info --stacktrace \
             -Pkotlin.compiler.execution.strategy=daemon \
             '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
             '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
