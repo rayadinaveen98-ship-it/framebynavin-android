@@ -172,6 +172,13 @@ case "${1:-}" in
     cold_launch android.intent.action.MAIN home-before-warm-reminder 'REMINDER HUB' || failed=1
     warm_launch "$personal" reminder-action-warm || failed=1
     ;;
+  native-creators)
+    run_one eightActualCreatorVariantsOpenBriefResearchAndSharedScript 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#eightActualCreatorVariantsOpenBriefResearchAndSharedScript'
+    run_one realClosedWorkspaceShowsSavedBriefResearchAndScriptWithoutEditing 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#realClosedWorkspaceShowsSavedBriefResearchAndScriptWithoutEditing'
+    ;;
+  same-base-conflict)
+    run_one independentSameBaseScriptEditorsCannotOverwriteOrEraseEachOther 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#independentSameBaseScriptEditorsCannotOverwriteOrEraseEachOther'
+    ;;
   *) echo 'Expected staged, entry, capture, handoffs, safety, or external-shell' >&2; exit 2 ;;
 esac
 
