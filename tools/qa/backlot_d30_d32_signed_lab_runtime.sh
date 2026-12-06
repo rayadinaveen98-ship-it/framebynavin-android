@@ -41,7 +41,7 @@ cold_launch() {
   grep -Fq 'Status: ok' "output/d30-d32/runtime/route-$name-launch.txt" || return 1
   for attempt in {1..15}; do
     if timeout 12s adb shell uiautomator dump /sdcard/backlot-d30-d32-qa.xml >> "output/d30-d32/runtime/route-$name-uiautomator.txt" 2>&1 &&
-       adb exec-out cat /sdcard/backlot-opening-qa.xml > "$xml" &&
+       adb exec-out cat /sdcard/backlot-d30-d32-qa.xml > "$xml" &&
        grep -Fiq "$expected" "$xml"; then
       if grep -Eiq 'What do you create most|Continue without an account|Choose your companion' "$xml"; then
         echo "Unexpected onboarding on $name" >&2; return 1
