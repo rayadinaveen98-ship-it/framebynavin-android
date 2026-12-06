@@ -325,7 +325,9 @@ internal fun PProjectComposer(
         if (attentionPlan == ProjectAttentionPlan.OFF || attentionPlan == ProjectAttentionPlan.CUSTOM) null
         else ProjectPulseEngine.applyAttentionPlan(previewTask, attentionPlan, now).let { ProjectPulseEngine.snapshot(it, now) }
     }
-    val deadlineReady = V171ProjectEditSafety.deadlineReady(dueAt, now, task?.dueAtMillis)
+    val keepUnscheduled = V171ProjectEditSafety.unscheduledOff(task, dueAt)
+    val deadlineReady = V171ProjectEditSafety.deadlineReady(dueAt, now, task?.dueAtMillis) &&
+        (!keepUnscheduled || attentionPlan == ProjectAttentionPlan.OFF)
     val customReady = V171ProjectEditSafety.customReminderReady(
         plan = attentionPlan,
         selectedMillis = customReminderAt,
@@ -579,7 +581,7 @@ internal fun PProjectComposer(
                     }
                     Spacer(Modifier.height(20.dp))
                     PComposerLabel("PUBLISH BY")
-                    PDateTimeButton(pFormatDateTime(dueAt)) {
+                    PDateTimeButton(if (dueAt == 0L) "Not scheduled · Set deadline" else pFormatDateTime(dueAt)) {
                         pickDateTime(dueAt) { picked ->
                             dueAt = picked
                             if (customReminderAt >= dueAt) customReminderAt = (dueAt - 30 * 60_000L).coerceAtLeast(now + 60_000L)
@@ -589,7 +591,10 @@ internal fun PProjectComposer(
                     Spacer(Modifier.height(24.dp))
                     Text("PROJECT REMINDERS", color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Black)
                     Spacer(Modifier.height(10.dp))
-                    V156ReminderPlanPicker(
+                    if (keepUnscheduled) {
+                        Text("No automatic reminders. Set a deadline to choose a reminder plan.",
+                            color = MutedText, fontSize = V173ProjectUiMetrics.bodyText)
+                    } else V156ReminderPlanPicker(
                         selected = attentionPlan,
                         onSelected = { attentionPlan = it },
                     )
