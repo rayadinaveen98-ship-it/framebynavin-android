@@ -32,6 +32,78 @@ run_one() {
   adb exec-out screencap -p > "output/d30-d32/runtime/$name-post-test.png" || true
 }
 
+cold_launch() {
+  local action="$1" name="$2" expected="$3"
+  local xml="output/d30-d32/runtime/route-$name.xml"
+  adb shell am force-stop "$pkg"
+  timeout 50s adb shell am start -W -a "$action" -n "$pkg/com.framebynavin.app.MainActivity" \
+      | tee "output/d30-d32/runtime/route-$name-launch.txt"
+  grep -Fq 'Status: ok' "output/d30-d32/runtime/route-$name-launch.txt" || return 1
+  for attempt in {1..15}; do
+    if timeout 12s adb shell uiautomator dump /sdcard/backlot-d30-d32-qa.xml >/dev/null 2>&1 &&
+       adb exec-out cat /sdcard/backlot-opening-qa.xml > "$xml" &&
+       grep -Fiq "$expected" "$xml"; then
+      if grep -Eiq 'What do you create most|Continue without an account|Choose your companion' "$xml"; then
+        echo "Unexpected onboarding on $name" >&2; return 1
+      fi
+      adb exec-out screencap -p > "output/d30-d32/runtime/route-$name.png"
+      echo "PASS: $name" | tee -a output/d30-d32/runtime/result.txt
+      return 0
+    fi
+    if [[ -s "$xml" ]] && grep -Fq 'Quickstep isn' "$xml"; then
+      # Read coordinates only for the observed Android-system Quickstep dialog.
+      point="$(python3 - "$xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.get("package") == "android" and node.get("resource-id") == "android:id/aerr_close":
+        x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get("bounds","")))
+        print((x1+x2)//2,(y1+y2)//2)
+        break
+PY
+)"
+      if [[ -n "$point" ]]; then
+        read -r x y <<< "$point"
+        adb shell input tap "$x" "$y"
+        adb shell am start -W -a "$action" -n "$pkg/com.framebynavin.app.MainActivity" \
+            >> "output/d30-d32/runtime/route-$name-launch.txt"
+      fi
+    fi
+    sleep 1
+  done
+  adb exec-out screencap -p > "output/d30-d32/runtime/route-$name-failure.png" || true
+  echo "Missing $expected on route $name" >&2
+  return 1
+}
+
+
+warm_launch() {
+  local action="$1" name="$2" before after xml log
+  xml="output/d30-d32/runtime/route-$name.xml"
+  log="output/d30-d32/runtime/route-$name-launch.txt"
+  before="$(adb shell pidof "$pkg" | tr -d '\r')"
+  [[ "$before" =~ ^[0-9]+$ ]] || return 1
+  timeout 50s adb shell am start -W -f 0x20000000 -a "$action" \
+    -n "$pkg/com.framebynavin.app.MainActivity" 2>&1 | tee "$log" || return 1
+  grep -Eiq 'intent has been delivered to (currently running|the currently running) top[- ]most instance' "$log" || return 1
+  for attempt in {1..15}; do
+    after="$(adb shell pidof "$pkg" | tr -d '\r')"
+    [[ "$after" == "$before" ]] || return 1
+    if timeout 12s adb shell uiautomator dump /sdcard/backlot-d30-d32-warm.xml >/dev/null 2>&1 &&
+       adb exec-out cat /sdcard/backlot-d30-d32-warm.xml > "$xml" &&
+       grep -Fiq 'My day' "$xml"; then
+      if grep -Eiq 'What do you create most|Continue without an account|Choose your companion' "$xml"; then
+        echo "Unexpected onboarding on $name" >&2; return 1
+      fi
+      adb exec-out screencap -p > "output/d30-d32/runtime/route-$name.png"
+      echo "PASS: $name (same app process $before, reused top Activity)" | tee -a output/d30-d32/runtime/result.txt
+      return 0
+    fi
+    sleep 1
+  done
+  adb exec-out screencap -p > "output/d30-d32/runtime/route-$name-failure.png" || true
+  return 1
+}
+
 case "${1:-}" in
   staged)
     run_one explicitIntentSurvivesInterruptedConversionAndRetry 'com.framebynavin.app.data.V185IdeaProjectConversionTest#explicitIntentSurvivesInterruptedConversionAndRetry'
@@ -79,7 +151,28 @@ case "${1:-}" in
     run_one historicalPublishDescriptionSelectionUsesStableOutputIdNotListPosition 'com.framebynavin.app.ui.V211HeldDraftReviewUiTest#historicalPublishDescriptionSelectionUsesStableOutputIdNotListPosition'
     run_one completeDraftTextExportPreservesAllLongUnicodeFieldsWithoutRestoringState 'com.framebynavin.app.ui.V211HeldDraftReviewUiTest#completeDraftTextExportPreservesAllLongUnicodeFieldsWithoutRestoringState'
     ;;
-  *) echo 'Expected staged, entry, capture, handoffs, or safety' >&2; exit 2 ;;
+  external-shell)
+    # The real setup/replay test leaves a completed isolated Lab profile; subsequent
+    # cold launches do not clear its data, and none run on a physical device.
+    run_one full-opening-replay com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedSetupAndSixChapterTourReplayWorkOffline
+    test "$failed" = 0
+    personal="$(git grep -h -E 'const val ACTION_OPEN_PERSONAL[[:space:]]*=' -- app/src/main \
+      | sed -nE 's/.*=[[:space:]]*"([^"]+)".*/\1/p')"
+    [[ "$personal" =~ ^com\.framebynavin\.app\.[A-Za-z0-9_.]+$ ]]
+    # Quickstep's device-level ANR obscured the target app in the previous run.
+    # Suppress system error dialogs for the emulator only and retain logcat/ANRs.
+    adb shell settings put global hide_error_dialogs 1
+    adb shell settings put secure anr_show_background 0
+    adb shell am force-stop com.android.launcher3
+    cold_launch android.intent.action.MAIN returning-cold-process 'REMINDER HUB' || failed=1
+    cold_launch com.framebynavin.app.widget.OPEN_REMINDERS widget-action-cold 'My day' || failed=1
+    cold_launch "$personal" reminder-action-cold 'My day' || failed=1
+    cold_launch android.intent.action.MAIN home-before-warm-widget 'REMINDER HUB' || failed=1
+    warm_launch com.framebynavin.app.widget.OPEN_REMINDERS widget-action-warm || failed=1
+    cold_launch android.intent.action.MAIN home-before-warm-reminder 'REMINDER HUB' || failed=1
+    warm_launch "$personal" reminder-action-warm || failed=1
+    ;;
+  *) echo 'Expected staged, entry, capture, handoffs, safety, or external-shell' >&2; exit 2 ;;
 esac
 
 exit "$failed"
