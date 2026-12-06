@@ -58,7 +58,7 @@ jobs:
             if [[ "$attempt" == 2 ]]; then exit 1; fi
             grep -Eq 'No cached version|available for offline mode|could not resolve plugin artifact' "output/deep/test-build-$attempt.log" || exit 1
           done
-      - name: Verify signed instrumentation and target package
+      - name: Preserve signed instrumentation by fingerprint
         shell: bash
         run: |
           set -euo pipefail
@@ -70,8 +70,6 @@ jobs:
           signer="$(find "$sdk/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
           "$signer" verify --print-certs output/deep/apk/test.apk | tee output/deep/test-cert.txt
           grep -Fq 'certificate SHA-256 digest: f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0' output/deep/test-cert.txt
-          "$(dirname "$signer")/aapt" dump badging output/deep/apk/test.apk > output/deep/test-badging.txt
-          grep -F "targetPackage='com.framebynavin.app.lab'" output/deep/test-badging.txt
           (cd output/deep/apk && sha256sum test.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
@@ -79,6 +77,14 @@ jobs:
           path: output/deep/apk/
           if-no-files-found: error
           retention-days: 14
+      - name: Verify exact instrumentation manifest target
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          aapt="$(find "$sdk/build-tools" -maxdepth 2 -name aapt | sort -V | tail -n 1)"
+          "$aapt" dump xmltree output/deep/apk/test.apk AndroidManifest.xml | tee output/deep/test-manifest.txt
+          grep -E 'android:targetPackage[^=]*="com\.framebynavin\.app\.lab"' output/deep/test-manifest.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
