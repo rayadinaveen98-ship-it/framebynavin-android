@@ -20,6 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +73,8 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
 ) {
     val context = LocalContext.current
     val originalRevision = task.workspace.revision
+    val briefReadOnly = AdaptiveCreativeBrief.readOnly(task)
+    val guidance = remember(task.contentDna) { AdaptiveCreativeBrief.forTask(task) }
     val draftStore = remember { CreatorEditorDraftStore(context.applicationContext) }
     val recovered = remember(task.id, originalRevision) {
         draftStore.loadProject(task.id, originalRevision)
@@ -87,7 +93,10 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     var objective by remember(task.id, originalRevision) { mutableStateOf(initial.objective) }
     var successCriteria by remember(task.id, originalRevision) { mutableStateOf(initial.successCriteria) }
     var constraints by remember(task.id, originalRevision) { mutableStateOf(initial.constraints) }
-    var showAdvancedBrief by remember(task.id, originalRevision) {
+    var showDirection by rememberSaveable(task.id, originalRevision) {
+        mutableStateOf(initial.viewerProblem.isNotBlank() || initial.angle.isNotBlank())
+    }
+    var showAdvancedBrief by rememberSaveable(task.id, originalRevision) {
         mutableStateOf(
             initial.objective.isNotBlank() ||
                 initial.successCriteria.isNotBlank() ||
@@ -112,9 +121,9 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
         }
         when (selection.label) {
             "Audience" -> audience = selection.text
-            "Viewer problem" -> viewerProblem = selection.text
+            "Viewer problem" -> { viewerProblem = selection.text; showDirection = true }
             "Promise" -> promise = selection.text
-            "Angle" -> angle = selection.text
+            "Angle" -> { angle = selection.text; showDirection = true }
             "Objective" -> { objective = selection.text; showAdvancedBrief = true }
             "Success criteria" -> { successCriteria = selection.text; showAdvancedBrief = true }
             "Constraints" -> { constraints = selection.text; showAdvancedBrief = true }
@@ -244,7 +253,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                 ) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.ArrowBack, "Close", tint = ProjectorIvory) }
                     Column(Modifier.weight(1f)) {
-                        Text("PLAN", color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(if (section == Alpha3Section.BRIEF) "PLAN · CREATIVE BRIEF" else "PLAN", color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(task.title, color = ProjectorIvory, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (hasHeldDraft) {
@@ -293,40 +302,40 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                             },
                         )
                         Alpha3Section.BRIEF -> {
-                            A3Title("BRIEF", "Define the audience, tension, promise and angle.")
-                            A3Field("AUDIENCE", audience, { audience = it }, "Who is this for?")
-                            A3Field("VIEWER PROBLEM", viewerProblem, { viewerProblem = it }, "What question or need are they bringing?")
-                            A3Field("PROMISE", promise, { promise = it }, "What will they get by staying?")
-                            A3Field("ANGLE", angle, { angle = it }, "Why is your take different?")
-                            Spacer(Modifier.height(8.dp))
-                            TextButton(
-                                onClick = { showAdvancedBrief = !showAdvancedBrief },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) {
-                                Icon(
-                                    if (showAdvancedBrief) Icons.Outlined.ExpandLess
-                                    else Icons.Outlined.ExpandMore,
-                                    contentDescription = null,
-                                )
-                                Spacer(Modifier.width(7.dp))
-                                Text(
-                                    if (showAdvancedBrief) "HIDE OPTIONAL PLANNING"
-                                    else "ADDITIONAL PLANNING (OPTIONAL)",
-                                    color = MutedGold,
-                                )
+                            val saved = task.workspace
+                            Text(guidance.identity, color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(10.dp))
+                            Text(if (briefReadOnly) "Your saved creative direction" else "Start with what matters",
+                                color = ProjectorIvory, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                            Text(if (briefReadOnly) "Saved record · read only" else "A creative compass, not a checklist. Every field is optional.",
+                                color = MutedText, fontSize = 14.sp, lineHeight = 20.sp)
+                            if (task.origin == CreatorTaskOrigin.IDEA_VAULT && task.sourceRefId.isNotBlank()) {
+                                Spacer(Modifier.height(12.dp))
+                                Text("From Idea Vault · original idea remains in your notebook.", color = MutedGold, fontSize = 12.sp)
+                                if (task.notes.isNotBlank()) A3ReadOnly("Project notes", task.notes)
                             }
+                            Spacer(Modifier.height(16.dp))
+                            D30BriefField("promise", guidance.intention.label, guidance.intention.prompt,
+                                if (briefReadOnly) saved.promise else promise, briefReadOnly) { promise = it }
+                            D30BriefField("audience", guidance.audience.label, guidance.audience.prompt,
+                                if (briefReadOnly) saved.audience else audience, briefReadOnly) { audience = it }
+                            D30BriefDisclosure("Explore creative direction", "Context and your approach", showDirection,
+                                "brief-direction") { showDirection = !showDirection }
+                            if (showDirection) {
+                                D30BriefField("viewerProblem", guidance.context.label, guidance.context.prompt,
+                                    if (briefReadOnly) saved.viewerProblem else viewerProblem, briefReadOnly) { viewerProblem = it }
+                                D30BriefField("angle", guidance.approach.label, guidance.approach.prompt,
+                                    if (briefReadOnly) saved.angle else angle, briefReadOnly) { angle = it }
+                            }
+                            D30BriefDisclosure("Deeper planning", "Objectives, success criteria and constraints", showAdvancedBrief,
+                                "brief-depth") { showAdvancedBrief = !showAdvancedBrief }
                             if (showAdvancedBrief) {
-                                Text(
-                                    "Go deeper only when useful. These fields never block stage approval.",
-                                    color = MutedText, fontSize = 12.sp,
-                                )
-                                Spacer(Modifier.height(9.dp))
-                                A3Field("OBJECTIVE", objective, { objective = it },
-                                    "What is this project trying to achieve?")
-                                A3Field("SUCCESS CRITERIA", successCriteria, { successCriteria = it },
-                                    "What would make the outcome successful?")
-                                A3Field("CONSTRAINTS", constraints, { constraints = it },
-                                    "Time, budget, access, rights or other limits")
+                                D30BriefField("objective", "Objective", "What outcome would be meaningful?",
+                                    if (briefReadOnly) saved.objective else objective, briefReadOnly) { objective = it }
+                                D30BriefField("successCriteria", "Success criteria", "How will you know the work is ready or satisfying?",
+                                    if (briefReadOnly) saved.successCriteria else successCriteria, briefReadOnly) { successCriteria = it }
+                                D30BriefField("constraints", "Constraints", "What boundaries, resources or limitations matter?",
+                                    if (briefReadOnly) saved.constraints else constraints, briefReadOnly) { constraints = it }
                             }
                         }
                         Alpha3Section.RESEARCH -> {
@@ -439,7 +448,18 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                 }
 
                 Surface(color = CinemaSurfaceRaised, tonalElevation = 8.dp) {
-                    WorkspaceAdaptiveSaveActions(
+                    if (section == Alpha3Section.BRIEF) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            if (!briefReadOnly) {
+                                Button(onClick = { onSave(task.id, originalRevision, draft()) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("brief-save"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = RecRed)) {
+                                    Text("Save creative brief", fontWeight = FontWeight.Bold)
+                                }
+                                Text("Saving does not advance the project.", color = MutedText, fontSize = 12.sp)
+                            } else Text("Saved brief · changes unavailable", color = MutedText, fontSize = 13.sp)
+                        }
+                    } else WorkspaceAdaptiveSaveActions(
                         primaryLabel = "SAVE & SCRIPT",
                         onPrimary = { onSaveAndScript(task.id, originalRevision, draft()) },
                         onSecondary = { onSave(task.id, originalRevision, draft()) },
@@ -568,6 +588,40 @@ private fun A3Field(label: String, value: String, onChange: (String) -> Unit, pl
     Spacer(Modifier.height(4.dp))
     OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), placeholder = { Text(placeholder) }, minLines = minLines, shape = RoundedCornerShape(14.dp))
     Spacer(Modifier.height(11.dp))
+}
+
+@Composable
+private fun D30BriefField(key: String, label: String, prompt: String, value: String,
+    readOnly: Boolean, onChange: (String) -> Unit) {
+    Text(label, color = MutedGold, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Spacer(Modifier.height(5.dp))
+    if (readOnly) {
+        Text(value.ifBlank { "Not recorded" }, color = ProjectorIvory, fontSize = 16.sp,
+            lineHeight = 24.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("brief-" + key))
+    } else {
+        OutlinedTextField(value, onChange, Modifier.fillMaxWidth().testTag("brief-" + key),
+            placeholder = { Text(prompt, fontSize = 14.sp) },
+            textStyle = LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 24.sp),
+            minLines = 2, shape = RoundedCornerShape(14.dp))
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun D30BriefDisclosure(title: String, subtitle: String, expanded: Boolean, tag: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        .testTag(tag).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+        shape = RoundedCornerShape(14.dp), color = CinemaSurface,
+        border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = MutedText, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MutedGold)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
 }
 
 @Composable
