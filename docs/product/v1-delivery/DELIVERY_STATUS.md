@@ -110,3 +110,6 @@ Contextual guidance source staged in adaptive policy, relevant Stage Desk eviden
 
 ## D31 — Cross-editor observation navigation
 Source-staged add/edit destination selection, exact owner validation, Plan Save & Open/Discard & Open/Keep Editing, stage composer pending-input guard, target recreation validation and conservative recoverable-stage-draft conflict guard. Two tests added (20 D31, 36 combined D30/D31), none executed. See decision log for commits and remaining integration risks. Next: dedicated saved-only research access and final D31 source reconciliation, including native route focus/return and existing contextual module overlap. Native QA deferred; no build, stable promotion or backend changes.
+
+## D31 — Saved-only research access
+Dedicated saved-record reader staged; closed-project direct Research and Assets routes do not mount Plan draft editor, and close/back avoid draft clearing. Permanent Research Desk entry staged on current hub; active projects retain existing Plan editor. Two route policy methods staged (22 D31 / 38 combined D30-D31), not executed. Next: D31 integrated source reconciliation, then D32 product discovery subject to milestone handover. Full B hub redesign, native testing and wider legacy Plan lifecycle remain pending. See decision log for exact commits and boundaries. No build, backend or stable changes.
