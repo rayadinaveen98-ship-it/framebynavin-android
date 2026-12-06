@@ -28,3 +28,5 @@ No known P0 proven from current smoke evidence; this does NOT certify absence. G
 
 ## Dec 6 · D30–D32 compiler recovery
 - App Debug Kotlin heap blocker recovered on standard CI with a separate 8 GiB Kotlin daemon, 2 GiB for Gradle and clean dependency resolution. The previous fetch failure did not recur; its cause is not proven. This does not close B15 or certify signed/runtime/physical data-safety. See [native QA ledger](D30_D32_NATIVE_QA_LEDGER.md).
+
+- Signed Android test compile failed at five obsolete fixture callsites (Home and four Script/Publish/Recovery suites). Test fixtures updated; Android compile and display/navigation behavior not yet certified. Preserved 109 passing JVM results; no new app, backend or stable edits.
