@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +58,7 @@ internal fun V14QuickCaptureDialog(
     onDismiss: () -> Unit,
     onSave: (CreatorIdea) -> Boolean,
     onSaveDurably: (suspend (CreatorIdea, Long) -> Boolean)? = null,
+    onSaved: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val creatorProfile = remember { CreatorOsSettingsStore(context.applicationContext).snapshot().creatorProfile }
@@ -98,20 +101,23 @@ internal fun V14QuickCaptureDialog(
             if (alreadySaved) {
                 draftStore.clear(currentDraft())
                 onDismiss()
+                return@LaunchedEffect
             }
+            checkingRecovery = false
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Throwable) { draftError = "Could not check saved ideas. Reopen capture before saving." }
-        finally { checkingRecovery = false }
+        catch (error: Throwable) { draftError = "Could not check saved ideas. Close and reopen capture before saving." }
     }
 
     fun updateRecording(recording: VoiceIdeaRecording?) {
+        if (submitting || checkingRecovery) return
         voiceRecording = recording
         saveFailed = false
         preserveDraft()
     }
 
     fun dismissQuickCapture() {
-        if (submitting || checkingRecovery) return
+        if (submitting) return
+        if (checkingRecovery) { if (draftError != null) onDismiss(); return }
         if (recorderActive) {
             draftError = "Stop and keep your recording before closing."
         } else if (currentDraft().hasContent) confirmClose = true
@@ -121,7 +127,8 @@ internal fun V14QuickCaptureDialog(
 
     CreatorAdaptiveFullScreen(onDismissRequest = ::dismissQuickCapture) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = ::dismissQuickCapture, modifier = Modifier.testTag("quick-capture-close")) {
@@ -137,11 +144,13 @@ internal fun V14QuickCaptureDialog(
                 }
 
                 Column(
-                    Modifier.weight(1f).padding(horizontal = 20.dp)
-                        .verticalScroll(rememberScrollState()),
+                    Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()
+                        .align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
                 ) {
                     Spacer(Modifier.height(12.dp))
-                    if (recovered != null) Text("Your unfinished idea was recovered.", color = MutedGold, fontSize = 12.sp)
+                    if (checkingRecovery && draftError == null) Text("Checking your unfinished idea…", color = MutedText, fontSize = 13.sp)
+                    else if (!checkingRecovery && recovered != null) Text("Your unfinished idea was recovered.", color = MutedGold, fontSize = 13.sp)
                     draftError?.let { Text(it, color = RecRed, fontSize = 12.sp) }
                     OutlinedTextField(
                         value = title,
@@ -150,6 +159,7 @@ internal fun V14QuickCaptureDialog(
                         modifier = Modifier.fillMaxWidth().testTag("quick-capture-title"),
                         label = { Text("Your idea") },
                         placeholder = { Text("A scene, a title, a thought…") },
+                        textStyle = LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 24.sp),
                         minLines = 3,
                         maxLines = 7,
                         shape = RoundedCornerShape(16.dp),
@@ -175,9 +185,11 @@ internal fun V14QuickCaptureDialog(
                             Spacer(Modifier.height(10.dp))
                             V117VoiceIdeaInput(
                                 onTranscript = { spoken ->
-                                    title = VoiceIdeaText.append(title, spoken)
-                                    saveFailed = false
-                                    preserveDraft()
+                                    if (!submitting && !checkingRecovery) {
+                                        title = VoiceIdeaText.append(title, spoken)
+                                        saveFailed = false
+                                        preserveDraft()
+                                    }
                                 },
                             )
                         }
@@ -203,7 +215,9 @@ internal fun V14QuickCaptureDialog(
 
                     Surface(
                         onClick = { showNotes = !showNotes },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 49.dp).testTag("quick-capture-notes-toggle"),
+                        enabled = !submitting && !checkingRecovery,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("quick-capture-notes-toggle")
+                            .semantics { stateDescription = if (showNotes) "Expanded" else "Collapsed" },
                         shape = RoundedCornerShape(14.dp),
                         color = CinemaSurface,
                         border = BorderStroke(1.dp, CinemaLine),
@@ -239,7 +253,9 @@ internal fun V14QuickCaptureDialog(
                     Spacer(Modifier.height(10.dp))
                     TextButton(
                         onClick = { showSuggestion = !showSuggestion },
-                        modifier = Modifier.fillMaxWidth().testTag("quick-capture-suggestion-toggle"),
+                        enabled = !submitting && !checkingRecovery,
+                        modifier = Modifier.fillMaxWidth().testTag("quick-capture-suggestion-toggle")
+                            .semantics { stateDescription = if (showSuggestion) "Expanded" else "Collapsed" },
                     ) {
                         Text(if (showSuggestion) "Hide suggested organization" else "How will this be organized?",
                             color = MutedGold, fontSize = 12.sp)
@@ -250,10 +266,11 @@ internal fun V14QuickCaptureDialog(
                     AnimatedVisibility(showSuggestion) {
                         Column {
                             Text(
-                                "Suggested: ${IdeaVaultLabels.category(suggestion.category)}",
+                                if (recovered?.organization != null) "Kept: ${IdeaVaultLabels.category(recovered.organization.category)}"
+                                else "Suggested: ${IdeaVaultLabels.category(suggestion.category)}",
                                 color = ProjectorIvory, fontSize = 12.sp,
                             )
-                            Text("${suggestion.platformHint} · ${suggestion.formatHint}",
+                            Text("${recovered?.organization?.platform ?: suggestion.platformHint} · ${recovered?.organization?.format ?: suggestion.formatHint}",
                                 color = MutedText, fontSize = 12.sp)
                             Text("You can change these later in Idea Vault.",
                                 color = MutedText, fontSize = 11.sp)
@@ -307,6 +324,7 @@ internal fun V14QuickCaptureDialog(
                                         // No delete: audio now belongs to the durable vault item.
                                         draftStore.clear(currentDraft())
                                         voiceRecording = null
+                                        onSaved()
                                     } else saveFailed = true
                                 } catch (cancelled: CancellationException) { throw cancelled }
                                 catch (error: Throwable) { saveFailed = true; draftError = error.message }
@@ -320,8 +338,8 @@ internal fun V14QuickCaptureDialog(
                         shape = RoundedCornerShape(15.dp),
                     ) {
                         Text(
-                            if (voiceRecording != null) "SAVE VOICE IDEA" else "SAVE TO IDEA VAULT",
-                            fontWeight = FontWeight.Black, fontSize = 12.sp,
+                            if (submitting) "SAVING…" else if (voiceRecording != null) "SAVE VOICE IDEA" else "SAVE TO IDEA VAULT",
+                            fontWeight = FontWeight.Bold, fontSize = 14.sp,
                         )
                     }
                 }
