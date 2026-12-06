@@ -40,7 +40,7 @@ cold_launch() {
       | tee "output/d30-d32/runtime/route-$name-launch.txt"
   grep -Fq 'Status: ok' "output/d30-d32/runtime/route-$name-launch.txt" || return 1
   for attempt in {1..15}; do
-    if timeout 12s adb shell uiautomator dump /sdcard/backlot-d30-d32-qa.xml >/dev/null 2>&1 &&
+    if timeout 12s adb shell uiautomator dump /sdcard/backlot-d30-d32-qa.xml >> "output/d30-d32/runtime/route-$name-uiautomator.txt" 2>&1 &&
        adb exec-out cat /sdcard/backlot-opening-qa.xml > "$xml" &&
        grep -Fiq "$expected" "$xml"; then
       if grep -Eiq 'What do you create most|Continue without an account|Choose your companion' "$xml"; then
@@ -124,6 +124,15 @@ case "${1:-}" in
     run_one creatorReminder 'com.framebynavin.app.reminders.V283Phase2ReminderSafetyDeviceTest#creatorRespondedCannotReplayPreviouslyQueuedAudibleRetry'
     run_one personalReminder 'com.framebynavin.app.reminders.V283Phase2ReminderSafetyDeviceTest#personalSnoozeRotatesTokenAndCancelsOldAutomaticRetry'
     ;;
+  entry-confirmed)
+    run_one localFirstRunThroughCreatorSetupAndReminderHubStaysOutOfOnboarding 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#localFirstRunThroughCreatorSetupAndReminderHubStaysOutOfOnboarding'
+    run_one signedSetupAndSixChapterTourReplayWorkOffline 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#signedSetupAndSixChapterTourReplayWorkOffline'
+    run_one coldStartMutableTaskListLoadsHomeWithoutSwitchingTabs 'com.framebynavin.app.ui.V222ColdStartProjectsUiTest#coldStartMutableTaskListLoadsHomeWithoutSwitchingTabs'
+    run_one swipeChangesContinuationTargetWithoutPageCounter 'com.framebynavin.app.ui.P6HomeContinuityUiTest#swipeChangesContinuationTargetWithoutPageCounter'
+    run_one freshHomeOffersCaptureWithoutCreatingProject 'com.framebynavin.app.ui.P6HomeContinuityUiTest#freshHomeOffersCaptureWithoutCreatingProject'
+    run_one creatorReminder 'com.framebynavin.app.reminders.V283Phase2ReminderSafetyDeviceTest#creatorRespondedCannotReplayPreviouslyQueuedAudibleRetry'
+    run_one personalReminder 'com.framebynavin.app.reminders.V283Phase2ReminderSafetyDeviceTest#personalSnoozeRotatesTokenAndCancelsOldAutomaticRetry'
+    ;;
   capture)
     run_one interruptionAtEveryWriteRecoversOneProjectLinkAndRewardWithOriginalAudio 'com.framebynavin.app.data.V185IdeaProjectConversionTest#interruptionAtEveryWriteRecoversOneProjectLinkAndRewardWithOriginalAudio'
     run_one concurrentRetriesShareOneProjectAndPersistExplicitReminderChoice 'com.framebynavin.app.data.V185IdeaProjectConversionTest#concurrentRetriesShareOneProjectAndPersistExplicitReminderChoice'
@@ -161,6 +170,9 @@ case "${1:-}" in
     [[ "$personal" =~ ^com\.framebynavin\.app\.[A-Za-z0-9_.]+$ ]]
     # Quickstep's device-level ANR obscured the target app in the previous run.
     # Suppress system error dialogs for the emulator only and retain logcat/ANRs.
+    adb shell settings put global window_animation_scale 0.0
+    adb shell settings put global transition_animation_scale 0.0
+    adb shell settings put global animator_duration_scale 0.0
     adb shell settings put global hide_error_dialogs 1
     adb shell settings put secure anr_show_background 0
     adb shell am force-stop com.android.launcher3
@@ -178,6 +190,7 @@ case "${1:-}" in
     ;;
   same-base-conflict)
     run_one independentSameBaseScriptEditorsCannotOverwriteOrEraseEachOther 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#independentSameBaseScriptEditorsCannotOverwriteOrEraseEachOther'
+    run_one lateSameBaseWriterCannotResurrectAJournalAfterItWasSavedAndCleared 'com.framebynavin.app.ui.D30D32RealCreatorJourneyTest#lateSameBaseWriterCannotResurrectAJournalAfterItWasSavedAndCleared'
     ;;
   *) echo 'Expected staged, entry, capture, handoffs, safety, or external-shell' >&2; exit 2 ;;
 esac
