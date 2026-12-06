@@ -11,6 +11,8 @@ internal data class IdeaProjectConversionRequest(
     val dueAtMillis: Long,
     val attentionPlan: ProjectAttentionPlan,
     val generation: Long,
+    // Optional explicit project identity. Empty preserves the existing legacy route.
+    val contentDna: CreatorContentDna = CreatorContentDna(),
 )
 
 /** Roll-forward journal for the existing independent stores. Never an optimistic project save.
@@ -112,9 +114,21 @@ internal class IdeaProjectConversion(context: Context, private val afterWrite: (
         require(request.dueAtMillis == 0L || request.dueAtMillis >= now + 60_000L) { "Choose a deadline at least a minute from now, or leave it unscheduled." }
         require(request.dueAtMillis != 0L || request.attentionPlan == ProjectAttentionPlan.OFF) { "Set a deadline before enabling scheduled project reminders." }
         val defaults = CreatorOsSettingsStore(context).snapshot()
+        val dna = request.contentDna.normalized()
+        val storedDna = if (request.contentDna.isEmpty) CreatorContentDna() else {
+            require(dna.creatorModeId.isNotBlank() && dna.archetypeId.isNotBlank()) {
+                "Choose a creator mode and content type, or continue without a specialized workflow."
+            }
+            require(dna.platform == CreatorPlatformRegistry.canonicalName(request.platform) &&
+                dna.deliveryFormat.equals(request.contentType.trim(), ignoreCase = true)) {
+                "Project identity must match the selected platform and format."
+            }
+            dna.copy(inferredFromLegacy = false)
+        }
         val task = CreatorTask(
             id = UUID.randomUUID().toString(), title = idea.title,
             platform = request.platform, contentType = request.contentType,
+            contentDna = storedDna,
             dueLabel = if (request.dueAtMillis == 0L) "Not scheduled" else WeeklyScheduleEngine.dueLabel(request.dueAtMillis), dueAtMillis = request.dueAtMillis,
             status = TaskStatus.PLANNED, progress = 0, workflowStageIndex = 0,
             reminderEnabled = false, reminderAtMillis = 0L, priority = TaskPriority.IMPORTANT,
