@@ -1205,6 +1205,12 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     check(current.workspace.revision == expectedWorkspaceRevision) {
                         "The project changed while Script Studio was open. Reopen it to keep the newest project state."
                     }
+                    check(WritingStudioPolicy.editable(current)) {
+                        "This project's saved script is read only."
+                    }
+                    check(draft.projectId == current.id && draft.revision == expectedStudioRevision) {
+                        "Script draft identity changed. Reopen the latest script."
+                    }
                     val actualStudioRevision = current.workspace.scriptStudio?.revision ?: 0L
                     check(actualStudioRevision == expectedStudioRevision) {
                         "This structured script changed while you were editing. Reopen Script Studio to keep the newest version."
