@@ -356,6 +356,25 @@ internal fun V19ContentWorkspaceAlpha6Hub(
 
                 Spacer(Modifier.height(12.dp))
                 Surface(
+                    onClick = { onOpenPlanSection("RESEARCH") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 86.dp).testTag("d31-research-entry"),
+                    shape = RoundedCornerShape(17.dp), color = CinemaSurfaceRaised,
+                    border = BacklotUX10Tokens.quietBorder(CinemaLine),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Search, null, tint = MutedGold, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Research Desk", color = ProjectorIvory, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                            Text(if (readOnly) "View saved sources, materials and observations"
+                                else "${workspace.references.size} sources · ${workspace.assets.size} materials · ${workspace.stageWork.sumOf { it.evidence.size }} observations",
+                                color = MutedText, fontSize = 12.sp, lineHeight = 16.sp)
+                        }
+                        Icon(Icons.Outlined.ArrowForward, null, tint = RecRed, modifier = Modifier.size(21.dp))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Surface(
                     onClick = onOpenOutputCraft,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 92.dp)
                         .testTag("cw4-output-craft-entry"),
