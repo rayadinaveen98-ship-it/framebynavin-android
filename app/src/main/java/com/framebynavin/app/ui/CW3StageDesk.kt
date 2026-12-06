@@ -473,7 +473,7 @@ internal fun CW3StageDesk(
                                     Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move evidence later",
                                         tint = if (index < evidence.lastIndex) MutedGold else MutedText)
                                 }
-                                TextButton(onClick = {
+                                TextButton(enabled = !pendingInput, onClick = {
                                     editingEvidenceId = item.id
                                     claim = item.claim
                                     timecode = item.timecode
@@ -484,7 +484,7 @@ internal fun CW3StageDesk(
                                 }) {
                                     Text("EDIT", color = MutedGold, fontSize = 11.sp)
                                 }
-                                TextButton(onClick = {
+                                TextButton(enabled = !pendingInput, onClick = {
                                     evidence = evidence.filterNot { it.id == item.id }
                                     if (editingEvidenceId == item.id) {
                                         editingEvidenceId = ""
@@ -500,6 +500,11 @@ internal fun CW3StageDesk(
                 }
             }
             if (editable) {
+                if (pendingInput) {
+                    TextButton(onClick = { clearPendingInput() }, modifier = Modifier.testTag("d31-discard-inline-input")) {
+                        Text("Discard unfinished input", color = MutedText)
+                    }
+                }
                 if (editingEvidenceId.isNotBlank()) {
                     Row(
                         Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
