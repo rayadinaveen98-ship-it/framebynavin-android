@@ -1,5 +1,6 @@
 package com.framebynavin.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -125,6 +126,7 @@ internal fun CW3StageDesk(
     onBack: () -> Unit,
     onOpenMainTool: (StageWorkspaceDestination, Long, CreatorStageWork) -> Unit,
     onOpenOutputCraft: (Long, CreatorStageWork) -> Unit,
+    requestedObservationId: String = "",
 ) {
     val context = LocalContext.current
     val template = CreatorWorkflowEngine.templateFor(task)
@@ -162,15 +164,16 @@ internal fun CW3StageDesk(
     var assets by remember(task.id, stage.id, revision) { mutableStateOf(initial.linkedAssetIds) }
     var outputs by remember(task.id, stage.id, revision) { mutableStateOf(initial.linkedDeliverableIds) }
     var reviewedAt by remember(task.id, stage.id, revision) { mutableLongStateOf(initial.reviewedAtMillis) }
+    val requested = initial.evidence.singleOrNull { requestedObservationId.isNotBlank() && it.id == requestedObservationId }
     var newTask by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
-    var claim by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
-    var timecode by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
-    var evidenceNotes by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
+    var claim by rememberSaveable(task.id, stage.id, revision, requestedObservationId) { mutableStateOf(requested?.claim.orEmpty()) }
+    var timecode by rememberSaveable(task.id, stage.id, revision, requestedObservationId) { mutableStateOf(requested?.timecode.orEmpty()) }
+    var evidenceNotes by rememberSaveable(task.id, stage.id, revision, requestedObservationId) { mutableStateOf(requested?.notes.orEmpty()) }
     var decisionText by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
-    var evidenceSourceId by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
-    var evidenceAssetId by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
-    var evidenceBeatId by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
-    var editingEvidenceId by rememberSaveable(task.id, stage.id, revision) { mutableStateOf("") }
+    var evidenceSourceId by rememberSaveable(task.id, stage.id, revision, requestedObservationId) { mutableStateOf(requested?.referenceId.orEmpty()) }
+    var evidenceAssetId by rememberSaveable(task.id, stage.id, revision, requestedObservationId) { mutableStateOf(requested?.assetId.orEmpty()) }
+    var evidenceBeatId by rememberSaveable(task.id, stage.id, revision, requestedObservationId) { mutableStateOf(requested?.scriptBeatId.orEmpty()) }
+    var editingEvidenceId by rememberSaveable(task.id, stage.id, revision, requestedObservationId) { mutableStateOf(requested?.id.orEmpty()) }
     var beatMenuOpen by remember { mutableStateOf(false) }
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var assetMenuOpen by remember { mutableStateOf(false) }
@@ -196,6 +199,22 @@ internal fun CW3StageDesk(
     }
     val draft = snapshot()
     val unsaved = draft != persisted
+    val pendingInput = editable && (editingEvidenceId.isNotBlank() || claim.isNotEmpty() ||
+        timecode.isNotEmpty() || evidenceNotes.isNotEmpty() || evidenceSourceId.isNotBlank() ||
+        evidenceAssetId.isNotBlank() || evidenceBeatId.isNotBlank() || newTask.isNotEmpty() || decisionText.isNotEmpty())
+    var pendingClose by rememberSaveable(task.id, stage.id, revision) { mutableStateOf(false) }
+    fun clearPendingInput() {
+        claim = ""; timecode = ""; evidenceNotes = ""; evidenceSourceId = ""
+        evidenceAssetId = ""; evidenceBeatId = ""; editingEvidenceId = ""; newTask = ""; decisionText = ""
+    }
+    BackHandler(enabled = pendingInput && !pendingClose) { pendingClose = true }
+    if (pendingClose) AlertDialog(
+        onDismissRequest = { pendingClose = false },
+        title = { Text("Unfinished stage input") },
+        text = { Text("Your observation, task or decision has not been added to the stage draft. Keep editing to add it, or discard only the unfinished input before leaving.") },
+        confirmButton = { TextButton(onClick = { clearPendingInput(); pendingClose = false; onBack() }) { Text("Discard input & continue") } },
+        dismissButton = { TextButton(onClick = { pendingClose = false }) { Text("Keep editing") } },
+    )
 
     // The draft journal is not a project write. It can be recovered only while
     // the exact project revision and restore generation still match.
@@ -218,7 +237,7 @@ internal fun CW3StageDesk(
         ) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { if (pendingInput) pendingClose = true else onBack() }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.ArrowBack, contentDescription = "Back to project", tint = ProjectorIvory)
                 }
                 Spacer(Modifier.width(6.dp))
@@ -240,6 +259,8 @@ internal fun CW3StageDesk(
                 border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text(experience.heading, color = ProjectorIvory, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    if (requestedObservationId.isNotBlank()) Text(if (requested != null) "Selected observation loaded in the observation editor below." else "Selected observation is absent from the recovered draft. Review the stage before editing.", color = MutedGold, fontSize = 12.sp)
+                    if (pendingInput) Text("Add or update unfinished input before switching tools or saving.", color = MutedGold, fontSize = 12.sp)
                     Spacer(Modifier.height(5.dp))
                     Text(stage.action, color = MutedText, fontSize = 13.sp, lineHeight = 19.sp)
                     Spacer(Modifier.height(6.dp))
@@ -254,12 +275,14 @@ internal fun CW3StageDesk(
                     }
                     OutlinedButton(
                         onClick = { onOpenMainTool(canonicalDestination, revision, snapshot()) },
+                        enabled = !pendingInput,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .testTag("ux05-open-canonical-tool"),
                     ) { Text(routeLabel) }
                     if (isProductionStage && hasOutputs) {
                         TextButton(
                             onClick = { onOpenOutputCraft(revision, snapshot()) },
+                            enabled = !pendingInput,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .testTag("ux05-open-output-craft"),
                         ) { Text("VIEW OUTPUT CUTS & SCRIPTS", color = MutedGold) }
@@ -726,10 +749,10 @@ internal fun CW3StageDesk(
                 }
                 Button(onClick = { onSave(revision, snapshot()) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cw3-save-stage"),
-                    colors = ButtonDefaults.buttonColors(containerColor = RecRed), enabled = unsaved) {
+                    colors = ButtonDefaults.buttonColors(containerColor = RecRed), enabled = unsaved && !pendingInput) {
                     Text("SAVE STAGE WORK", fontWeight = FontWeight.Bold)
                 }
-                Text(if (unsaved) "Draft only · Save to update this project" else "All stage changes saved",
+                Text(if (pendingInput) "Add or update unfinished input first, or discard it explicitly." else if (unsaved) "Draft only · Save to update this project" else "All stage changes saved",
                     color = MutedText, modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
                     fontSize = 11.sp)
             } else {
