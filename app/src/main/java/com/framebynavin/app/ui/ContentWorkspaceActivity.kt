@@ -130,8 +130,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 // The editors are Activity-owned screens now. Keep the same unsaved-draft
                 // confirmation on system Back that the previous Dialog window provided.
                 BackHandler(enabled = !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
-                    if (mode == Alpha6WorkspaceMode.PROJECT && planOpenBrief &&
-                        task?.let(AdaptiveCreativeBrief::readOnly) == true) {
+                    if (mode == Alpha6WorkspaceMode.PROJECT && task?.let { current ->
+                            (planOpenBrief && AdaptiveCreativeBrief.readOnly(current)) ||
+                                ResearchDeskPolicy.savedCollection(current, planOpenSection) != null
+                        } == true) {
                         mode = Alpha6WorkspaceMode.HUB
                     } else if (mode == Alpha6WorkspaceMode.BLUEPRINT || mode == Alpha6WorkspaceMode.BOARD) {
                         mode = Alpha6WorkspaceMode.HUB
@@ -293,6 +295,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             ),
                             onDismiss = { mode = Alpha6WorkspaceMode.HUB },
                         )
+                        mode == Alpha6WorkspaceMode.PROJECT && ResearchDeskPolicy.savedCollection(task!!, planOpenSection) != null ->
+                            D31SavedResearchDesk(task!!, initialCollection = ResearchDeskPolicy.savedCollection(task!!, planOpenSection)!!,
+                                onClose = { mode = Alpha6WorkspaceMode.HUB })
                         mode == Alpha6WorkspaceMode.PROJECT && planOpenBrief && AdaptiveCreativeBrief.readOnly(task!!) ->
                             D30SavedCreativeBrief(task!!, onClose = { mode = Alpha6WorkspaceMode.HUB })
                         mode == Alpha6WorkspaceMode.PROJECT -> V19ContentWorkspaceAlpha3Dialog(
