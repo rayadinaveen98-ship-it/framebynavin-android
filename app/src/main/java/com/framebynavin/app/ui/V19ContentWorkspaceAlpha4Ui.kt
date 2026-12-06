@@ -133,6 +133,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
     onReviewHeld: () -> Unit = {},
     pendingNotesRecovery: V211ScriptNotesRecovery? = null,
     onNotesRecoveryHandled: (Long) -> Unit = {},
+    onAuthorizedSave: (Long, Long, CreatorScriptStudio, WritingStudioPolicy.EditAuthorization, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val originalStudioRevision = studio.revision
@@ -217,6 +218,68 @@ internal fun V19ScriptStudioAlpha4Dialog(
         titles = titles.map { it.copy(selected = it.id == id) }
     }
 
+    var view by rememberSaveable(task.id, originalWorkspaceRevision, originalStudioRevision) { mutableStateOf("Structure") }
+    var selectedBeatId by rememberSaveable(task.id, originalWorkspaceRevision, originalStudioRevision) { mutableStateOf("") }
+    var unlockId by remember { mutableStateOf<String?>(null) }
+    var removeId by remember { mutableStateOf<String?>(null) }
+    var pendingSave by remember { mutableStateOf<Pair<CreatorScriptStudio, Boolean>?>(null) }
+    fun changeBeat(changed: CreatorScriptBeat) {
+        val previous = beats.singleOrNull { it.id == changed.id } ?: return
+        if (previous.status == CreatorScriptBeatStatus.LOCKED) return
+        beats = beats.map { if (it.id == changed.id) WritingStudioPolicy.editBeat(previous, changed) else it }
+    }
+    fun addSection() {
+        val beat = CreatorScriptBeat(label = "Section ${beats.size + 1}")
+        beats = beats + beat
+        selectedBeatId = beat.id
+    }
+    fun baseAuthorization() = WritingStudioPolicy.EditAuthorization(task.id, originalWorkspaceRevision, originalStudioRevision)
+    fun requestSave(publish: Boolean) {
+        val snapshot = draft()
+        val pending = WritingStudioPolicy.pendingConfirmations(studio, snapshot, baseAuthorization())
+        if (pending.unlocked.isNotEmpty() || pending.removed.isNotEmpty()) pendingSave = snapshot to publish
+        else onAuthorizedSave(originalStudioRevision, originalWorkspaceRevision, snapshot, baseAuthorization(), publish)
+    }
+    unlockId?.let { id ->
+        val beat = beats.singleOrNull { it.id == id }
+        if (beat != null) AlertDialog(onDismissRequest = { unlockId = null },
+            title = { Text("Unlock section?") }, text = { Text("Return this section to Draft so its content can be edited.") },
+            confirmButton = { TextButton(onClick = {
+                beats = beats.map { if (it.id == id) it.copy(status = CreatorScriptBeatStatus.DRAFT) else it }
+                unlockId = null
+            }) { Text("Unlock") } }, dismissButton = { TextButton(onClick = { unlockId = null }) { Text("Cancel") } })
+    }
+    removeId?.let { id ->
+        val beat = beats.singleOrNull { it.id == id }
+        val usage = WritingStudioPolicy.usage(task.workspace, id)
+        if (beat != null) AlertDialog(onDismissRequest = { removeId = null },
+            title = { Text("Remove section?") },
+            text = { Text("Remove ${beat.label.ifBlank { "this section" }} from the draft? ${usage.observations} linked saved observations will be retained. Their section pointer may become unavailable after saving.") },
+            confirmButton = { TextButton(onClick = {
+                if (beat.status != CreatorScriptBeatStatus.LOCKED) {
+                    beats = beats.filterNot { it.id == id }
+                    if (selectedBeatId == id) selectedBeatId = ""
+                }
+                removeId = null
+            }) { Text("Remove") } }, dismissButton = { TextButton(onClick = { removeId = null }) { Text("Cancel") } })
+    }
+    pendingSave?.let { (snapshot, publish) ->
+        val pending = WritingStudioPolicy.pendingConfirmations(studio, snapshot, baseAuthorization())
+        AlertDialog(onDismissRequest = { pendingSave = null }, title = { Text("Confirm saved section changes") },
+            text = { Column {
+                Text("Review these changes, including any recovered edits, before saving.")
+                studio.beats.filter { it.id in pending.unlocked || it.id in pending.removed }.forEach { beat ->
+                    val action = listOfNotNull("Unlock".takeIf { beat.id in pending.unlocked },
+                        "Remove".takeIf { beat.id in pending.removed }).joinToString(" and ")
+                    Text("$action: ${beat.label.ifBlank { "Untitled section" }}")
+                    if (beat.id in pending.removed) Text("${WritingStudioPolicy.usage(task.workspace, beat.id).observations} observations retained.")
+                }
+            } }, confirmButton = { TextButton(onClick = {
+                pendingSave = null
+                if (snapshot == draft()) onAuthorizedSave(originalStudioRevision, originalWorkspaceRevision, snapshot,
+                    baseAuthorization().copy(unlockedIds = pending.unlocked, removedIds = pending.removed), publish)
+            }) { Text("Confirm & save") } }, dismissButton = { TextButton(onClick = { pendingSave = null }) { Text("Keep editing") } })
+    }
     val current = draft()
     WorkspaceAdaptiveFrame {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -277,6 +340,23 @@ internal fun V19ScriptStudioAlpha4Dialog(
                     }
                     Spacer(Modifier.height(18.dp))
 
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Structure", "Write").forEach { tab ->
+                            FilterChip(selected = view == tab, onClick = { view = tab }, label = { Text(tab) },
+                                modifier = Modifier.heightIn(min = 48.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (view == "Structure") {
+                        D32StructureWorkspace(task, beats, onAdd = { addSection() },
+                            onInsertStarter = {
+                                if (beats.isEmpty()) beats = WritingStudioPolicy.starterSections(task).map {
+                                    CreatorScriptBeat(label = it.label, purpose = it.purpose)
+                                }
+                            }, onMove = { index, delta -> moveBeat(index, delta) },
+                            onChange = { changeBeat(it) }, onUnlock = { unlockId = it },
+                            onRemove = { removeId = it }, onWrite = { selectedBeatId = it; view = "Write" })
+                    } else {
                     Alpha4Title("STATUS", "")
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CreatorScriptStatus.entries.forEach { item ->
@@ -343,8 +423,10 @@ internal fun V19ScriptStudioAlpha4Dialog(
                             canDown = index < beats.lastIndex,
                             onUp = { moveBeat(index, -1) },
                             onDown = { moveBeat(index, 1) },
-                            onChange = { changed -> beats = beats.map { if (it.id == changed.id) changed else it } },
-                            onRemove = { beats = beats.filterNot { it.id == beat.id } },
+                            onChange = { changed -> changeBeat(changed) },
+                            onRemove = { removeId = beat.id },
+                            onUnlock = { unlockId = beat.id },
+                            initiallyExpanded = selectedBeatId == beat.id,
                         )
                         Spacer(Modifier.height(10.dp))
                     }
@@ -377,13 +459,14 @@ internal fun V19ScriptStudioAlpha4Dialog(
                             }
                         }
                     }
+                    } // Existing writing tools remain available until the focused editor replaces this view.
                 }
 
                 Surface(color = CinemaSurfaceRaised, tonalElevation = 8.dp) {
                     WorkspaceAdaptiveSaveActions(
-                        primaryLabel = "SAVE & PUBLISH",
-                        onPrimary = { onSaveAndPublish(originalStudioRevision, originalWorkspaceRevision, draft()) },
-                        onSecondary = { onSave(originalStudioRevision, originalWorkspaceRevision, draft()) },
+                        primaryLabel = "SAVE & OPEN PUBLISH STUDIO",
+                        onPrimary = { requestSave(true) },
+                        onSecondary = { requestSave(false) },
                     )
                 }
     }
@@ -451,8 +534,11 @@ private fun Alpha4BeatCard(
     onDown: () -> Unit,
     onChange: (CreatorScriptBeat) -> Unit,
     onRemove: () -> Unit,
+    onUnlock: () -> Unit,
+    initiallyExpanded: Boolean = false,
 ) {
-    var expanded by rememberSaveable(beat.id) { mutableStateOf(false) }
+    var expanded by rememberSaveable(beat.id, initiallyExpanded) { mutableStateOf(initiallyExpanded) }
+    val locked = beat.status == CreatorScriptBeatStatus.LOCKED
     val accent = when (beat.status) {
         CreatorScriptBeatStatus.DRAFT -> MutedText
         CreatorScriptBeatStatus.READY -> MutedGold
@@ -471,25 +557,27 @@ private fun Alpha4BeatCard(
                 }
                 IconButton(onClick = onUp, enabled = canUp) { Icon(Icons.Outlined.KeyboardArrowUp, "Move up") }
                 IconButton(onClick = onDown, enabled = canDown) { Icon(Icons.Outlined.KeyboardArrowDown, "Move down") }
-                IconButton(onClick = onRemove) { Icon(Icons.Outlined.DeleteOutline, "Remove", tint = MutedText) }
+                IconButton(onClick = onRemove, enabled = !locked) { Icon(Icons.Outlined.DeleteOutline, "Remove", tint = MutedText) }
             }
             if (expanded) {
-                OutlinedTextField(value = beat.label, onValueChange = { onChange(beat.copy(label = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text("Beat label") }, singleLine = true)
+                if (locked) TextButton(onClick = onUnlock) { Text("Unlock section") }
+                OutlinedTextField(value = beat.label, onValueChange = { onChange(beat.copy(label = it)) }, enabled = !locked, modifier = Modifier.fillMaxWidth(), label = { Text("Beat label") }, singleLine = true)
             Spacer(Modifier.height(7.dp))
-            OutlinedTextField(value = beat.purpose, onValueChange = { onChange(beat.copy(purpose = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text("Purpose / emotional job") }, minLines = 2)
+            OutlinedTextField(value = beat.purpose, onValueChange = { onChange(beat.copy(purpose = it)) }, enabled = !locked, modifier = Modifier.fillMaxWidth(), label = { Text("Purpose / emotional job") }, minLines = 2)
             Spacer(Modifier.height(7.dp))
-            OutlinedTextField(value = beat.narration, onValueChange = { onChange(beat.copy(narration = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text("Narration") }, minLines = 5)
+            OutlinedTextField(value = beat.narration, onValueChange = { onChange(beat.copy(narration = it)) }, enabled = !locked, modifier = Modifier.fillMaxWidth(), label = { Text("Narration") }, minLines = 5)
             Spacer(Modifier.height(7.dp))
-            OutlinedTextField(value = beat.visualNotes, onValueChange = { onChange(beat.copy(visualNotes = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text("Primary visual / shot notes") }, minLines = 2)
+            OutlinedTextField(value = beat.visualNotes, onValueChange = { onChange(beat.copy(visualNotes = it)) }, enabled = !locked, modifier = Modifier.fillMaxWidth(), label = { Text("Primary visual / shot notes") }, minLines = 2)
             Spacer(Modifier.height(7.dp))
-            OutlinedTextField(value = beat.bRollNotes, onValueChange = { onChange(beat.copy(bRollNotes = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text("B-roll / insert ideas") }, minLines = 2)
+            OutlinedTextField(value = beat.bRollNotes, onValueChange = { onChange(beat.copy(bRollNotes = it)) }, enabled = !locked, modifier = Modifier.fillMaxWidth(), label = { Text("B-roll / insert ideas") }, minLines = 2)
             Spacer(Modifier.height(7.dp))
-            OutlinedTextField(value = beat.onScreenText, onValueChange = { onChange(beat.copy(onScreenText = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text("On-screen text") }, minLines = 2)
+            OutlinedTextField(value = beat.onScreenText, onValueChange = { onChange(beat.copy(onScreenText = it)) }, enabled = !locked, modifier = Modifier.fillMaxWidth(), label = { Text("On-screen text") }, minLines = 2)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CreatorScriptBeatStatus.entries.forEach { item ->
                     FilterChip(
                         selected = beat.status == item,
+                        enabled = !locked,
                         onClick = { onChange(beat.copy(status = item)) },
                         label = { Text(item.name, fontSize = 12.sp) },
                         modifier = Modifier.heightIn(min = 44.dp),
