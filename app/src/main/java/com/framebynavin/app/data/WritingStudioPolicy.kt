@@ -38,6 +38,76 @@ internal object WritingStudioPolicy {
         studio.selectedTitle(), studio.titles.firstOrNull { it.selected }?.text?.isNotBlank() == true,
     )
 
+    data class StartingSection(val label: String, val purpose: String)
+    data class PendingConfirmations(val unlocked: Set<String>, val removed: Set<String>)
+
+    fun pendingConfirmations(saved: CreatorScriptStudio, draft: CreatorScriptStudio,
+        authorization: EditAuthorization): PendingConfirmations {
+        val after = draft.beats.associateBy { it.id }
+        return PendingConfirmations(
+            saved.beats.filter { it.status == CreatorScriptBeatStatus.LOCKED && after[it.id] != it }
+                .map { it.id }.toSet() - authorization.unlockedIds,
+            saved.beats.filter { it.id !in after }.map { it.id }.toSet() - authorization.removedIds,
+        )
+    }
+
+    fun starterSections(task: CreatorTask): List<StartingSection> {
+        val dna = task.contentDna.normalized()
+        val type = ContentArchetypeRegistry.definition(dna.archetypeId)
+        val mode = dna.creatorModeId
+        fun sections(vararg entries: Pair<String, String>) = entries.map { StartingSection(it.first, it.second) }
+        if (mode.isBlank() || type == null) return sections(
+            "Opening" to "Introduce the idea or intention.", "Development" to "Develop the main content.",
+            "Conclusion" to "Bring the work to a useful close.")
+        return when {
+            type.intent == CreatorArchetypeIntent.REPORT -> sections(
+                "Lead" to "State the important development.", "Attributed information" to "Identify the source of each claim.",
+                "Context" to "Explain why it matters.", "Uncertainty" to "Separate what remains unknown.")
+            type.id == "podcast" -> sections(
+                "Opening" to "Introduce the episode.", "Discussion" to "Organize topics or guest questions.",
+                "Transitions" to "Connect the conversation.", "Closing" to "Wrap up naturally.")
+            type.intent == CreatorArchetypeIntent.TEACH -> sections(
+                "Learning outcome" to "Identify what the learner should understand.",
+                "Explanation" to "Develop the concept.", "Example" to "Demonstrate it.",
+                "Practice" to "Offer a useful learning check.")
+            mode == "music_audio" && type.intent == CreatorArchetypeIntent.CREATE -> sections(
+                "Opening motif" to "Set the musical intention.", "Development" to "Explore form and texture.",
+                "Transition" to "Consider dynamics or contrast.", "Resolution" to "Choose how the piece closes.")
+            mode == "art_design" -> sections(
+                "Creative intention" to "Establish the visual direction.", "Composition" to "Explore form and arrangement.",
+                "Process" to "Record materials and technique.", "Presentation" to "Plan the final presentation.")
+            mode == "film_entertainment" && type.intent == CreatorArchetypeIntent.ANALYZE -> sections(
+                "Central thesis" to "Establish the interpretation.", "Scene evidence" to "Develop specific examples.",
+                "Interpretation" to "Explain their significance.", "Conclusion" to "Return to the central argument.")
+            mode == "tech" && type.intent == CreatorArchetypeIntent.REVIEW -> sections(
+                "Criteria" to "Define what matters.", "Testing" to "Describe test conditions.",
+                "Findings" to "Present observations.", "Verdict" to "Explain the trade-offs.")
+            mode == "gaming" -> sections(
+                "Session goal" to "Set up the gameplay context.", "Key moments" to "Identify useful footage or steps.",
+                "Commentary" to "Add explanation where it helps.", "Closing" to "Summarize the result.")
+            mode == "food" -> sections(
+                "Preparation" to "Establish ingredients and context.", "Method" to "Organize the steps.",
+                "Result" to "Describe the outcome.", "Tips" to "Record practical limitations.")
+            mode == "health_fitness" -> sections(
+                "Audience scope" to "State relevant prerequisites.", "Technique" to "Explain or demonstrate the movement.",
+                "Instructions" to "Organize the guidance.", "Modifications" to "Note suitability and limitations.")
+            mode == "travel_outdoors" -> sections(
+                "Place" to "Introduce the destination.", "Journey" to "Provide relevant context.",
+                "Experience" to "Describe firsthand details.", "Practical advice" to "Record access and constraints.")
+            mode == "business_career" -> sections(
+                "Situation" to "Define the case.", "Decision" to "Explain the approach.",
+                "Outcome" to "Separate observations from assumptions.", "Takeaway" to "State the practical implications.")
+            mode == "lifestyle" -> sections(
+                "Opening moment" to "Introduce the experience.", "Development" to "Organize meaningful moments.",
+                "Reflection" to "Describe what the experience meant.")
+            type.intent == CreatorArchetypeIntent.REVIEW || type.intent == CreatorArchetypeIntent.ANALYZE -> sections(
+                "Question" to "Introduce the subject.", "Examples" to "Develop relevant observations.",
+                "Interpretation" to "Explain the reasoning.", "Conclusion" to "Summarize the result.")
+            else -> sections("Opening" to "Introduce the idea or intention.",
+                "Development" to "Develop the main content.", "Conclusion" to "Bring the work to a useful close.")
+        }
+    }
+
     fun hasContent(beat: CreatorScriptBeat): Boolean =
         listOf(beat.label, beat.purpose, beat.narration, beat.visualNotes,
             beat.bRollNotes, beat.onScreenText).any { it.isNotBlank() }
