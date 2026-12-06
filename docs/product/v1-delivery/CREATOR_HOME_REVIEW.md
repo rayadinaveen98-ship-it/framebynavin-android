@@ -20,3 +20,7 @@ Cinematic greeting/header with original companion and gallery, conditional conne
 
 ## Next
 Compare two small Home experience directions (conservative refinement vs focused production entry), using accepted branding and current layout as baseline. Present representative interactive prototypes after founder confirms direction; no implementation before approval. Keep Ideas Vault and Projects/Content Workspaces next as existing roadmap workstreams. No new master roadmap phase. Companion selection and art polish deferred to Phase 4. Public account scope, Play eligibility, G3 hosted safety gates and physical certification remain open.
+
+
+## Approved direction · D21
+Both earlier A/B designs rejected. Founder approved Continuity prototype: https://chatgpt.com/space/page_7dc21a5721c48191a613a6cb66b7f80c . Staged source after approval; no visual counters or arrows, both carousels remain horizontal, project/next move/action integrated, compact My Spaces, Progress Journey in Insights, existing Top Performers position retained. Acceptance targets unchanged. Actual native tests and physical validation pending. Preserve expanded Next Move details and actual real data/routes.

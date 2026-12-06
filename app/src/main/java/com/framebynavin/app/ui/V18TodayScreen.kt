@@ -33,6 +33,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.geometry.Rect
@@ -115,6 +117,8 @@ internal fun PTodayScreen(
     weeklyFocusRequestNonce: Long = 0L,
     revealReminderGuideTarget: Boolean = false,
     onReminderGuideTarget: (Rect) -> Unit = {},
+    onCaptureIdea: () -> Unit = onOpenIdeaVault,
+    onOpenCompletedProjects: (() -> Unit)? = null,
 ) {
     val reminderGuideRequester = remember { BringIntoViewRequester() }
     LaunchedEffect(revealReminderGuideTarget) {
@@ -150,11 +154,8 @@ internal fun PTodayScreen(
     }
     val clockMinute = homeClockMillis / 60_000L
     val queue = remember(visibleTasks, clockMinute) { pActiveQueue(visibleTasks).take(10) }
-    val queueIds = remember(queue) { queue.map { it.id } }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(queueIds) { if (queue.none { it.id == selectedId }) selectedId = queue.firstOrNull()?.id }
-    val index = queue.indexOfFirst { it.id == selectedId }.let { if (it < 0) 0 else it }
-    val selected = queue.getOrNull(index)
+    val pagerState = rememberPagerState(pageCount = { queue.size })
+    val selected = queue.getOrNull(pagerState.currentPage.coerceIn(0, maxOf(0, queue.lastIndex)))
     val personalization = remember(creatorProfile, visibleTasks) {
         CreatorPersonalizationEngine.snapshot(creatorProfile, visibleTasks)
     }
@@ -202,65 +203,79 @@ internal fun PTodayScreen(
                     Text("Opening saved projects…", color = MutedText, fontSize = 12.sp)
                 }
             } else if (selected == null) {
+                val hasSavedProjects = visibleTasks.isNotEmpty()
+                val hasCompletedProjects = visibleTasks.any { it.status == TaskStatus.DONE && it.archivedAtMillis == 0L }
                 PEmptyState(
                     icon = Icons.Outlined.MovieCreation,
-                    title = "No projects yet",
-                    body = "Create a project to plan your next step.",
+                    title = when {
+                        hasCompletedProjects -> "You're caught up"
+                        hasSavedProjects -> "No active projects"
+                        else -> "No projects yet"
+                    },
+                    body = if (hasSavedProjects) "Start something new or revisit your saved projects."
+                        else "Start with an idea or create your next project.",
                     button = "CREATE PROJECT",
                     onClick = onAdd,
                 )
+                OutlinedButton(
+                    onClick = if (hasSavedProjects) (onOpenCompletedProjects ?: onCaptureIdea) else onCaptureIdea,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .testTag("p6-home-secondary-start"),
+                    shape = RoundedCornerShape(BacklotUX10Tokens.surfaceRadius),
+                ) {
+                    Text(if (hasSavedProjects && onOpenCompletedProjects != null) "VIEW PROJECTS" else "CAPTURE AN IDEA",
+                        color = ProjectorIvory, fontWeight = FontWeight.Bold)
+                }
             } else {
                 Row(Modifier.fillMaxWidth().testTag("v215-up-next-header"), verticalAlignment = Alignment.CenterVertically) {
                     Text("UP NEXT", color = RecRed, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("${index + 1} / ${queue.size}", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    if (queue.size > 1) Text("SWIPE", color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, letterSpacing = 1.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-
-                var dragTotal by remember { mutableFloatStateOf(0f) }
-                Box(Modifier.testTag("v215-project-entry").pointerInput(queue.size, index) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragTotal = 0f },
-                        onHorizontalDrag = { _, amount -> dragTotal += amount },
-                        onDragEnd = {
-                            if (dragTotal < -55f && index < queue.lastIndex) selectedId = queue[index + 1].id
-                            if (dragTotal > 55f && index > 0) selectedId = queue[index - 1].id
-                            dragTotal = 0f
-                        },
-                    )
-                }) {
-                    AnimatedContent(targetState = selected.id, label = "todayProject") { targetId ->
-                        queue.firstOrNull { it.id == targetId }?.let { targetTask ->
-                            PTodayProjectCard(targetTask, nowMillis = homeClockMillis, onClick = { onOpenProject(targetTask.id) })
+                // Native finger-following scroll, keyed pages and no redundant counter.
+                // Each CTA captures its own page's ID, never an adjacent page's state.
+                HorizontalPager(
+                    state = pagerState,
+                    key = { page -> queue[page].id },
+                    modifier = Modifier.fillMaxWidth().testTag("v215-project-entry"),
+                    pageSpacing = 10.dp,
+                    verticalAlignment = Alignment.Top,
+                    userScrollEnabled = queue.size > 1,
+                ) { page ->
+                    val task = queue[page]
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        color = CinemaSurface,
+                        border = BorderStroke(1.dp, CinemaLine),
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            PTodayProjectCard(task, nowMillis = homeClockMillis,
+                                onClick = { onOpenProject(task.id) }, embedded = true)
+                            Spacer(Modifier.height(10.dp))
+                            HorizontalDivider(color = CinemaLine)
+                            PNextMoveCard(
+                                task = task,
+                                alternatives = NextMovePresentation.alternatives(queue, task.id),
+                                nowMillis = homeClockMillis,
+                                onOpenProject = onOpenProject,
+                                embedded = true,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            UX10BHomeProjectActions(
+                                projectTitle = task.title,
+                                onContinue = { onContinueWork(task.id) },
+                                onFocus = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onFocus(task.id)
+                                },
+                            )
                         }
                     }
                 }
-
-                Spacer(Modifier.height(10.dp))
-                PQueueDots(index, queue.size)
-                Spacer(Modifier.height(12.dp))
-                PNextMoveCard(
-                    task = selected,
-                    alternatives = NextMovePresentation.alternatives(queue, selected.id),
-                    nowMillis = homeClockMillis,
-                    onOpenProject = onOpenProject,
-                )
-                Spacer(Modifier.height(12.dp))
-                // Phase 3A/B: Home action is navigation, never a hidden status edit.
-                // Starting WORKING or completing a stage remains an explicit Project action.
-                // Phase 3F: at 2x system text scaling the old fixed 50dp CTA
-                // silently clipped "WORK". Preserve a complete visible label
-                // and a descriptive screen-reader action without changing routing.
-                UX10BHomeProjectActions(
-                    projectTitle = selected.title,
-                    onContinue = { onContinueWork(selected.id) },
-                    onFocus = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onFocus(selected.id)
-                    },
-                )
+                if (queue.size > 1) {
+                    Spacer(Modifier.height(8.dp))
+                    P6HomePagerDots(pagerState.currentPage, queue.size)
+                }
             }
 
             // V219: Real reminder state is now reachable immediately after
@@ -281,12 +296,11 @@ internal fun PTodayScreen(
                 V340HomeSpacesEntry(
                     onOpenSpaces = openSpace,
                     refreshVersion = homeSpacesRevision,
+                    compact = true,
                 )
             }
 
-            // Creator-only, unobtrusive progress strip after the actionable Up Next and Reminders.
-            Spacer(Modifier.height(10.dp))
-            V282ProgressHomeStrip(tasks = visibleTasks, ideas = ideas.toList(), onOpen = onOpenProgressJourney)
+            // Progress Journey now has its dedicated entry in Insights; Quick Actions remains available.
 
             // V222.1: companion is now in the Home greeting header.
             // No duplicate suggestion card or reserved vertical space here.
@@ -463,7 +477,7 @@ private fun V20WeeklyFocusDialog(
 }
 
 @Composable
-private fun PTodayProjectCard(task: CreatorTask, nowMillis: Long, onClick: () -> Unit) {
+private fun PTodayProjectCard(task: CreatorTask, nowMillis: Long, onClick: () -> Unit, embedded: Boolean = false) {
     val stage = CreatorWorkflowEngine.currentStage(task)
     val progress = CreatorWorkflowEngine.progress(task)
     val due = HomeNextMovePolicy.summary(task, nowMillis)
@@ -472,11 +486,11 @@ private fun PTodayProjectCard(task: CreatorTask, nowMillis: Long, onClick: () ->
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = CinemaSurface,
-        border = BorderStroke(1.dp, if (overdue) RecRed.copy(alpha = .45f) else CinemaLine),
-        shadowElevation = 3.dp,
+        color = if (embedded) Color.Transparent else CinemaSurface,
+        border = if (embedded) null else BorderStroke(1.dp, if (overdue) RecRed.copy(alpha = .45f) else CinemaLine),
+        shadowElevation = if (embedded) 0.dp else 3.dp,
     ) {
-        Column(Modifier.padding(19.dp)) {
+        Column(Modifier.padding(if (embedded) 0.dp else 19.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = RoundedCornerShape(100.dp), color = if (overdue) RecRed.copy(alpha = .14f) else CinemaSurfaceRaised) {
                     Text(due.dueLabel, color = if (overdue) RecRed else MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), maxLines = 1)
@@ -508,6 +522,7 @@ private fun PNextMoveCard(
     alternatives: List<CreatorTask>,
     nowMillis: Long,
     onOpenProject: (String) -> Unit,
+    embedded: Boolean = false,
 ) {
     val recommendation = HomeNextMovePolicy.summary(task, nowMillis)
     val next = CreatorWorkflowEngine.nextStage(task)
@@ -517,16 +532,16 @@ private fun PNextMoveCard(
         onClick = { expanded = !expanded },
         modifier = Modifier.fillMaxWidth().testTag("v2202-next-move"),
         shape = RoundedCornerShape(19.dp),
-        color = CinemaSurfaceRaised,
-        border = BorderStroke(1.dp, if (expanded) RecRed.copy(alpha = .38f) else CinemaLine),
+        color = if (embedded) Color.Transparent else CinemaSurfaceRaised,
+        border = if (embedded) null else BorderStroke(1.dp, if (expanded) RecRed.copy(alpha = .38f) else CinemaLine),
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = if (embedded) 0.dp else 14.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // V220.2: Up Next identifies the project; this is the next
                 // recommended move, not another "UP NEXT" section.
                 Text("NEXT MOVE", color = RecRed, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
                 Spacer(Modifier.weight(1f))
-                Text(recommendation.urgencyLabel, color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .8.sp)
+                if (!embedded) Text(recommendation.urgencyLabel, color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .8.sp)
                 Spacer(Modifier.width(5.dp))
                 Icon(
                     if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -630,6 +645,18 @@ private fun PNextMoveCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Quiet visual indicator only; native pager supplies scroll accessibility actions. */
+@Composable
+internal fun P6HomePagerDots(selected: Int, count: Int) {
+    if (count <= 1) return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        repeat(count) { i ->
+            Box(Modifier.width(if (i == selected) 14.dp else 5.dp).height(5.dp)
+                .background(if (i == selected) MutedGold else CinemaLine, CircleShape))
         }
     }
 }

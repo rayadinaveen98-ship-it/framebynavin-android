@@ -51,6 +51,7 @@ internal fun V340HomeSpacesEntry(
     onOpenSpaces: (String?) -> Unit,
     modifier: Modifier = Modifier,
     refreshVersion: Int = 0,
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current.applicationContext
     val databaseResult = remember(context, refreshVersion) {
@@ -89,6 +90,7 @@ internal fun V340HomeSpacesEntry(
         unavailable = unavailable,
         onOpenSpaces = onOpenSpaces,
         modifier = modifier,
+        compact = compact,
     )
 }
 
@@ -100,6 +102,7 @@ internal fun V340HomeSpacesCard(
     unavailable: Boolean,
     onOpenSpaces: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val snapshot = V340HomeSpacesPolicy.preview(spaces)
     val openOverview = { onOpenSpaces(null) }
@@ -110,7 +113,7 @@ internal fun V340HomeSpacesCard(
         color = CinemaSurface,
         border = BorderStroke(1.dp, CinemaLine),
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+        Column(Modifier.padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 13.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Surface(
                 onClick = openOverview,
@@ -149,7 +152,8 @@ internal fun V340HomeSpacesCard(
                 }
             }
 
-            if (!unavailable && loaded && snapshot.activeCount > 0) {
+            // Live Home uses a compact doorway; the owner workspace still owns all spaces.
+            if (!compact && !unavailable && loaded && snapshot.activeCount > 0) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     snapshot.featured.forEach { space ->
                         Surface(
@@ -183,14 +187,14 @@ internal fun V340HomeSpacesCard(
                     Text("+${snapshot.activeCount - snapshot.featured.size} more · tap My Spaces to browse",
                         color = MutedText, fontSize = 10.sp)
                 }
-            } else if (loaded && !unavailable && snapshot.activeCount == 0) {
+            } else if (!compact && loaded && !unavailable && snapshot.activeCount == 0) {
                 Text(
                     if (snapshot.archivedCount > 0) "Open to review or restore archived Spaces"
                     else "Start a Space to keep notes, photos and progress together",
                     color = MutedText, fontSize = 10.sp,
                     modifier = Modifier.testTag("v340-home-spaces-empty"),
                 )
-            } else if (unavailable) {
+            } else if (!compact && unavailable) {
                 Text("Your Spaces were not changed. Open Personal Spaces to review.",
                     color = MutedText, fontSize = 10.sp,
                     modifier = Modifier.testTag("v340-home-spaces-unavailable"))

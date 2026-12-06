@@ -174,6 +174,7 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
     var returnToComposerFromSettings by rememberSaveable { mutableStateOf(false) }
     var composerCleanupKey by remember { mutableStateOf<String?>(null) }
     val composerStateHolder = rememberSaveableStateHolder()
+    val homeContinuityStateHolder = rememberSaveableStateHolder()
     var publicationTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingWorkflowApproval by remember { mutableStateOf<CW5PendingStageApproval?>(null) }
     var pendingCommittedStageJourney by remember {
@@ -673,7 +674,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             )
         } else {
             when (tab) {
-                PTab.TODAY -> PTodayScreen(
+                PTab.TODAY -> homeContinuityStateHolder.SaveableStateProvider("creator-home-continuity") {
+                    PTodayScreen(
                     creatorProfile = settings.creatorProfile,
                     tasks = vm.tasks,
                     projectsLoaded = vm.tasksLoaded,
@@ -713,6 +715,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                     weeklyFocusRequestNonce = v402WeeklyFocusRequestNonce,
                     onFocus = { focusTaskId = it },
                     onOpenIdeaVault = { tab = PTab.IDEAS },
+                    onCaptureIdea = { showQuickCapture = true },
+                    onOpenCompletedProjects = { tab = PTab.CREATE },
                     onOpenInsights = { tab = PTab.INSIGHTS },
                     onOpenProgressJourney = { overlay = POverlay.PROGRESS_JOURNEY },
                     onOpenProject = ::openProject,
@@ -769,7 +773,8 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                             enabled = companionEnabled,
                         )
                     },
-                )
+                    )
+                }
                 PTab.IDEAS -> V09IdeaVaultScreen(
                     ideas = vm.ideas,
                     deletedIdeas = vm.deletedIdeas,
@@ -847,6 +852,7 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                     tasks = vm.tasks,
                     ideas = vm.ideas,
                     onAdd = { openComposer() },
+                    onOpenProgressJourney = { overlay = POverlay.PROGRESS_JOURNEY },
                     bottomNavigationClearance = bottomNavClearanceDp.dp,
                 )
             }

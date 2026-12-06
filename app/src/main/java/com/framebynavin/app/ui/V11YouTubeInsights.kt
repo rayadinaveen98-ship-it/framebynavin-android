@@ -55,6 +55,7 @@ internal fun V11InsightsScreen(
     ideas: List<CreatorIdea>,
     onAdd: () -> Unit,
     bottomNavigationClearance: androidx.compose.ui.unit.Dp = 124.dp,
+    onOpenProgressJourney: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
@@ -412,6 +413,13 @@ internal fun V11InsightsScreen(
             }
 
             Spacer(Modifier.height(14.dp))
+            onOpenProgressJourney?.let { open ->
+                OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(16.dp)) {
+                    Text("Progress Journey", color = ProjectorIvory, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
 
             if (snapshot == null) {
                 YTConnectCard(
