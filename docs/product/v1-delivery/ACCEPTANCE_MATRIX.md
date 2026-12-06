@@ -17,3 +17,7 @@ All untested unless explicitly referenced. Targets are proposed engineering/prod
 | A13 build | frozen source, signed APK and applicable production AAB, package/version/hash/cert, targeted then regression results, device acceptance |
 | A14 launch | Play eligibility, policy and listing verified; no P0/P1, documented P2/P3, rollback, founder go/no-go |
 Previous #519 build/offline 13 methods PASS and #520 isolated SQL PASS; owner smoke normal. Not replacement for V1 full acceptance. Test affected paths after staged batches; full regression at frozen RC, no unnecessary identical rebuilds. Android core quality: https://developer.android.com/docs/quality-guidelines/core-app-quality .
+
+## Dec 7 · D30–D32 fixed signed Lab evidence
+- Exact app SHA-256 `89fcd04c6c6ee78dbd3779e7c3316ce74449e3bcaa08c41a5991752ffa2d00f7`: [signed full run](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47686895212), [real save/recovery](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47692785671). 109 JVM and 41 Android instrumentation methods passed (includes all 77 originally staged). See ledger and founder handover for direct-route checks and environment limits.
+- Physical phone/tablet, OEM alarms/lock screen, live G3 cloud/Drive/deletion and Play eligibility are not certified by this gate.
