@@ -19,3 +19,9 @@ Severity: P0 data loss/security/unusable; P1 major workflow; P2 moderate UX; P3 
 | B15 | P1 | Full Creator workflow, accessibility, startup/performance evidence missing | baseline blocker, not proof of failure |
 | B16 | P1 | Potential concurrent Dot work | activity unknown; reconcile before source edits |
 No known P0 proven from current smoke evidence; this does NOT certify absence. G3 live tests and record-level sync remain deferred, not fixed. Reclassify after measured reproduction.
+
+
+## Dec 6 founder feedback
+- B06: Opening Act optional tour delivered; founder reports accepted APK, signed emulator first-run/tour/replay evidence in OPENING_ACT_V2_QA_CHECKPOINT.md. Full native/physical coverage still open.
+- B17 (P3, provisional): Companion selection screen and companion visual quality — founder complaint; defer explicitly to Phase 4 final polish, not a blocker for Creator core. Preserve existing identity/behavior and obtain approval before revising artwork.
+- B16: Original staging ancestry reconciled with exact app and final QA runner; verify no concurrent edits before each new change.
