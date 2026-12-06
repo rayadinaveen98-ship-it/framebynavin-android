@@ -70,6 +70,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     onFieldRecoveryHandled: (Long) -> Unit = {},
     startOnBrief: Boolean = false,
     startSectionName: String = "",
+    onSaveBrief: (String, Long, CreatorContentWorkspace) -> Unit = onSave,
 ) {
     val context = LocalContext.current
     val originalRevision = task.workspace.revision
@@ -451,7 +452,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                     if (section == Alpha3Section.BRIEF) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             if (!briefReadOnly) {
-                                Button(onClick = { onSave(task.id, originalRevision, draft()) },
+                                Button(onClick = { onSaveBrief(task.id, originalRevision, draft()) },
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("brief-save"),
                                     colors = ButtonDefaults.buttonColors(containerColor = RecRed)) {
                                     Text("Save creative brief", fontWeight = FontWeight.Bold)
@@ -588,6 +589,43 @@ private fun A3Field(label: String, value: String, onChange: (String) -> Unit, pl
     Spacer(Modifier.height(4.dp))
     OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), placeholder = { Text(placeholder) }, minLines = minLines, shape = RoundedCornerShape(14.dp))
     Spacer(Modifier.height(11.dp))
+}
+
+/** Saved brief reader has no editor journal, autosave or mutation callbacks. */
+@Composable
+internal fun D30SavedCreativeBrief(task: CreatorTask, onClose: () -> Unit) {
+    val guidance = remember(task.contentDna) { AdaptiveCreativeBrief.forTask(task) }
+    val saved = task.workspace
+    var direction by rememberSaveable(task.id) { mutableStateOf(saved.viewerProblem.isNotBlank() || saved.angle.isNotBlank()) }
+    var deeper by rememberSaveable(task.id) { mutableStateOf(saved.objective.isNotBlank() || saved.successCriteria.isNotBlank() || saved.constraints.isNotBlank()) }
+    WorkspaceAdaptiveFrame {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.ArrowBack, "Close brief", tint = ProjectorIvory) }
+            Column(Modifier.weight(1f)) {
+                Text("CREATIVE BRIEF · SAVED RECORD", color = MutedGold, fontSize = 12.sp)
+                Text(task.title, color = ProjectorIvory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)) {
+            Text(guidance.identity, color = MutedGold, fontSize = 13.sp)
+            Text("Your saved creative direction", color = ProjectorIvory, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("This brief is read only.", color = MutedText, fontSize = 14.sp)
+            Spacer(Modifier.height(18.dp))
+            D30BriefField("promise", guidance.intention.label, "", saved.promise, true) {}
+            D30BriefField("audience", guidance.audience.label, "", saved.audience, true) {}
+            D30BriefDisclosure("Explore creative direction", "Context and your approach", direction, "brief-direction") { direction = !direction }
+            if (direction) {
+                D30BriefField("viewerProblem", guidance.context.label, "", saved.viewerProblem, true) {}
+                D30BriefField("angle", guidance.approach.label, "", saved.angle, true) {}
+            }
+            D30BriefDisclosure("Deeper planning", "Objectives, success criteria and constraints", deeper, "brief-depth") { deeper = !deeper }
+            if (deeper) {
+                D30BriefField("objective", "Objective", "", saved.objective, true) {}
+                D30BriefField("successCriteria", "Success criteria", "", saved.successCriteria, true) {}
+                D30BriefField("constraints", "Constraints", "", saved.constraints, true) {}
+            }
+        }
+    }
 }
 
 @Composable
