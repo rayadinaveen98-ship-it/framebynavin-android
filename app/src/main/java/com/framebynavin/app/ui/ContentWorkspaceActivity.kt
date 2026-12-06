@@ -138,6 +138,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 ResearchDeskPolicy.savedCollection(current, planOpenSection) != null
                         } == true) {
                         mode = Alpha6WorkspaceMode.HUB
+                    } else if (mode == Alpha6WorkspaceMode.SCRIPT &&
+                        task?.let { !WritingStudioPolicy.editable(it) } == true) {
+                        mode = Alpha6WorkspaceMode.HUB
                     } else if (mode == Alpha6WorkspaceMode.BLUEPRINT || mode == Alpha6WorkspaceMode.BOARD) {
                         mode = Alpha6WorkspaceMode.HUB
                     } else if (mode == Alpha6WorkspaceMode.LEARN && learningSaveInFlight) {
@@ -342,6 +345,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 )
                             },
                         )
+                        mode == Alpha6WorkspaceMode.SCRIPT && !WritingStudioPolicy.editable(task!!) ->
+                            D32SavedScriptReader(task!!, onClose = { mode = Alpha6WorkspaceMode.HUB })
                         mode == Alpha6WorkspaceMode.SCRIPT && scriptStudio != null -> V19ScriptStudioAlpha4Dialog(
                             task = task!!,
                             studio = scriptStudio!!,
@@ -561,7 +566,15 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                     task?.id?.let { projectId ->
                                         when (mode) {
                                             Alpha6WorkspaceMode.PROJECT -> editorDrafts.clearProject(projectId)
-                                            Alpha6WorkspaceMode.SCRIPT -> editorDrafts.clearScript(projectId)
+                                            Alpha6WorkspaceMode.SCRIPT -> {
+                                                val current = task!!
+                                                if (WritingStudioPolicy.editable(current)) {
+                                                    stageDraftClearFailure = runCatching {
+                                                        val revision = scriptStudio?.revision ?: current.workspace.scriptStudio?.revision ?: 0L
+                                                        editorDrafts.clearScript(projectId, current.workspace.revision, revision)
+                                                    }.exceptionOrNull()
+                                                }
+                                            }
                                             Alpha6WorkspaceMode.PUBLISH -> editorDrafts.clearPublish(projectId)
                                             Alpha6WorkspaceMode.OUTPUT -> {
                                                 runCatching {
@@ -812,18 +825,25 @@ class ContentWorkspaceActivity : ComponentActivity() {
         scriptStudio = null
         confirmEditorClose = false
         mode = Alpha6WorkspaceMode.SCRIPT
+        if (!WritingStudioPolicy.editable(project)) return
         lifecycleScope.launch(Dispatchers.IO) {
             val result = runCatching {
-                project.workspace.scriptStudio?.normalized(projectId = project.id)
+                // Preserve canonical IDs and fields as-is; normalization belongs to commit.
+                val saved = project.workspace.scriptStudio
                     ?: legacyScriptStore.load(
                         projectId = project.id,
                         legacyHook = project.workspace.hook,
                         legacyScript = project.workspace.script,
                     ).normalized(projectId = project.id)
+                editorDrafts.prepareScriptJournal(project.id, project.workspace.revision, saved.revision)
+                saved
             }
             withContext(Dispatchers.Main) {
-                result.onSuccess { scriptStudio = it }
-                    .onFailure { error = it.message ?: "Could not open Script Studio." }
+                if (mode == Alpha6WorkspaceMode.SCRIPT && task?.id == project.id &&
+                    task?.workspace?.revision == project.workspace.revision) {
+                    result.onSuccess { scriptStudio = it }
+                        .onFailure { error = it.message ?: "Could not open Script Studio." }
+                }
             }
         }
     }
@@ -1225,7 +1245,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     )
                 } ?: error("This project no longer exists.")
                 // The script is already committed; draft cleanup failure is not a save failure.
-                runCatching { editorDrafts.clearScript(projectId) }.onFailure {
+                runCatching { editorDrafts.clearScript(projectId, expectedWorkspaceRevision, expectedStudioRevision) }.onFailure {
                     android.util.Log.w("BacklotWorkspace", "Script draft cleanup deferred", it)
                 }
                 savedStudio to updatedProject
@@ -1239,7 +1259,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     mode = if (nextMode == Alpha6WorkspaceMode.PUBLISH) Alpha6WorkspaceMode.PUBLISH
                         else Alpha6WorkspaceMode.HUB
                 }.onFailure {
-                    error = it.message ?: "Could not save Script Studio. Existing project data was retained."
+                    android.widget.Toast.makeText(applicationContext,
+                        it.message ?: "Could not save Script Studio. Your editor draft is retained.",
+                        android.widget.Toast.LENGTH_LONG).show()
                 }
             }
             } finally {
