@@ -181,7 +181,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
         val snapshot = draft()
         val saveError = withContext(Dispatchers.IO) {
             runCatching {
-            if (snapshot == studio) draftStore.clearScript(task.id)
+            if (snapshot == studio) draftStore.clearScript(task.id, originalWorkspaceRevision, originalStudioRevision)
             else draftStore.saveScript(
                 projectId = task.id,
                 baseWorkspaceRevision = originalWorkspaceRevision,
