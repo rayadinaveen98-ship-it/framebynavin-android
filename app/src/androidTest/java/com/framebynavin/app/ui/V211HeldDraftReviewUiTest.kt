@@ -12,8 +12,12 @@ import android.graphics.Bitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import com.framebynavin.app.MainActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.framebynavin.app.data.ScriptEditorSession
 import com.framebynavin.app.data.CreatorEditorDraftStore
 import com.framebynavin.app.data.CreatorContentWorkspace
 import com.framebynavin.app.data.CreatorScriptBeat
@@ -30,7 +34,17 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class V211HeldDraftReviewUiTest {
-    @get:Rule val composeRule = createComposeRule()
+    @get:Rule val composeRule = createAndroidComposeRule<MainActivity>()
+
+
+    private val scriptSession = ScriptEditorSession()
+    private val scriptDraftStore by lazy {
+        CreatorEditorDraftStore(InstrumentationRegistry.getInstrumentation().targetContext)
+    }
+
+    private fun setFixture(content: @Composable () -> Unit) {
+        composeRule.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
+    }
 
     /** Real Android 11 emulator pixels from synthetic test fixtures only. */
     private fun captureVisualEvidence(fileName: String, dialog: Boolean = false) {
@@ -62,7 +76,7 @@ class V211HeldDraftReviewUiTest {
                 CreatorEditorDraftStore.HeldDraftField("Learnings", "తెలుగు 🎬 visual grammar"),
             ),
         )
-        composeRule.setContent {
+        setFixture {
             V211HeldDraftReviewDialog(drafts = listOf(preview), onDismiss = {}, projectId = "test")
         }
         composeRule.onNodeWithText("Earlier drafts").assertIsDisplayed()
@@ -76,7 +90,7 @@ class V211HeldDraftReviewUiTest {
     }
 
     @Test fun unreadableHeldRecordExplainsThatContentWasPreserved() {
-        composeRule.setContent { V211HeldDraftReviewDialog(drafts = emptyList(), onDismiss = {}) }
+        setFixture { V211HeldDraftReviewDialog(drafts = emptyList(), onDismiss = {}) }
         composeRule.onNodeWithText(
             "An older draft exists, but could not be read safely. It has not been deleted.",
         ).assertIsDisplayed()
@@ -97,7 +111,7 @@ class V211HeldDraftReviewUiTest {
             ),
         )
         var selected: Triple<String, String, String>? = null
-        composeRule.setContent {
+        setFixture {
             V211HeldDraftReviewDialog(
                 drafts = listOf(preview),
                 onDismiss = {},
@@ -125,7 +139,7 @@ class V211HeldDraftReviewUiTest {
             ),
         )
         var selected: Triple<String, String, String>? = null
-        composeRule.setContent {
+        setFixture {
             V211HeldDraftReviewDialog(
                 drafts = listOf(preview),
                 onDismiss = {},
@@ -165,13 +179,19 @@ class V211HeldDraftReviewUiTest {
         )
         var saved: CreatorScriptStudio? = null
         var consumed = false
-        composeRule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19ScriptStudioAlpha4Dialog(
                     task = project,
                     studio = studio,
                     onDismiss = {},
-                    onSave = { _, _, draft -> saved = draft },
+                    session = scriptSession,
+                    draftStore = scriptDraftStore,
+                    saveInFlight = false,
+                    onAuthorizedSave = { _, _, draft, _, publish ->
+                        check(publish)
+                        saved = draft
+                    },
                     pendingNotesRecovery = staged.value,
                     onNotesRecoveryHandled = { nonce ->
                         consumed = nonce == 1L
@@ -181,9 +201,11 @@ class V211HeldDraftReviewUiTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("తెలుగు 🎬 previous Creator notes").performScrollTo()
+        composeRule.onNodeWithText("Write").performScrollTo().performClick()
+        composeRule.onNodeWithText("Openings, titles & project notes").performScrollTo().performClick()
+        composeRule.onNodeWithText("తెలుగు 🎬 previous Creator notes").performScrollTo().assertIsDisplayed()
         captureVisualEvidence("c3-script-recovered-notes.png")
-        composeRule.onNodeWithText("SAVE & PUBLISH").performClick()
+        composeRule.onNodeWithText("SAVE & OPEN PUBLISH STUDIO").performClick()
         composeRule.runOnIdle {
             check(consumed)
             check(saved?.creatorNotes == "తెలుగు 🎬 previous Creator notes")
@@ -203,13 +225,19 @@ class V211HeldDraftReviewUiTest {
         )
         var consumed = false
         var saved: CreatorScriptStudio? = null
-        composeRule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19ScriptStudioAlpha4Dialog(
                     task = project,
                     studio = studio,
                     onDismiss = {},
-                    onSave = { _, _, draft -> saved = draft },
+                    session = scriptSession,
+                    draftStore = scriptDraftStore,
+                    saveInFlight = false,
+                    onAuthorizedSave = { _, _, draft, _, publish ->
+                        check(publish)
+                        saved = draft
+                    },
                     pendingNotesRecovery = V211ScriptNotesRecovery(
                         nonce = 7L, projectId = projectId,
                         workspaceRevision = 9L, studioRevision = 8L,
@@ -220,7 +248,7 @@ class V211HeldDraftReviewUiTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("SAVE & PUBLISH").performClick()
+        composeRule.onNodeWithText("SAVE & OPEN PUBLISH STUDIO").performClick()
         composeRule.runOnIdle {
             check(consumed)
             check(saved?.creatorNotes == "Newer saved notes")
@@ -236,7 +264,7 @@ class V211HeldDraftReviewUiTest {
                 "Creator notes", "Some earlier notes",
             )),
         )
-        composeRule.setContent {
+        setFixture {
             V211HeldDraftReviewDialog(
                 drafts = listOf(preview), onDismiss = {},
                 projectId = "test",
@@ -266,7 +294,7 @@ class V211HeldDraftReviewUiTest {
             ),
         )
         var chosen = ""
-        composeRule.setContent {
+        setFixture {
             V211HeldDraftReviewDialog(
                 drafts = listOf(preview), onDismiss = {},
                 eligiblePublishOutputIds = setOf("short-id"),
@@ -310,7 +338,7 @@ class V211HeldDraftReviewUiTest {
         )
         var consumed = false
         var saved: CreatorContentWorkspace? = null
-        composeRule.setContent {
+        setFixture {
             FrameByNavinTheme {
                 V19PublishStudioAlpha5Dialog(
                     task = task, onDismiss = {},
