@@ -62,3 +62,6 @@ Production Ideas tab opens a read-first notebook; edit uses revision-guarded dev
 
 ## D25 — Voice and conversion source stage
 Reader/editor playback and optional deadline conversion/direct workspace handoff source staged. Capture visual refinement and source reconciliation/acceptance review remain before full IV staging complete. Targeted tests in source only. Draft privacy/restore/deletion cleanup, no-date behavior, legacy UI automation and durable saves remain open QA gates. No roadmap expansion or release claim.
+
+## D26 — Full New Idea capture refinement staged
+New Idea layout/readability and recovery-state wording refined in 8c50a9a89d4b2ba9d8c3375cac8adb18e72039a8, preserving existing persistence and navigation. Next: integrated Ideas Vault source acceptance review, including Quick Capture interoperability and any confirmed remaining visual inconsistency, then consolidated QA when authorized. Verify text/voice/notes-only capture, interrupted saves, recording cleanup, optional sections, compact/large-font/tablet layout, keyboard/footer fit, accessible expansion state and project handoff. No new build, tests, APK, stable promotion or hosted changes. Phase 2 remains active; launch gates unchanged.
