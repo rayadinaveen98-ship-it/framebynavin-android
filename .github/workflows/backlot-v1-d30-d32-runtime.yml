@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [staged, entry, capture, handoffs, safety]
+        suite: [external-shell]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,23 +31,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code 269e0d9c142183bf44960cbb396b25656ab87049 HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase
+          git diff --exit-code 2fbeabc32183e1aac6a05461a7851dd248f4463b HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase
           bash -n tools/qa/backlot_d30_d32_signed_lab_runtime.sh
           mkdir -p output/d30-d32/runtime
-          printf '%s\n' 269e0d9c142183bf44960cbb396b25656ab87049 > output/d30-d32/runtime/signed-build-source-sha.txt
+          printf '%s\n' 2fbeabc32183e1aac6a05461a7851dd248f4463b > output/d30-d32/runtime/signed-build-source-sha.txt
           git rev-parse HEAD > output/d30-d32/runtime/runtime-harness-sha.txt
       - uses: actions/download-artifact@v4
         with:
           name: Backlot-D30-D32-staged-signed-Lab-pair
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: 47662570246
+          run-id: 47669453430
           path: output/d30-d32/apks/
       - name: Confirm the same signed Lab pair before any installation
         shell: bash
         run: |
           set -euo pipefail
           (cd output/d30-d32/apks && sha256sum -c SHA256SUMS)
+          cmp output/d30-d32/apks/SHA256SUMS <(printf '%s\n' '9be2ae8c0f07ff8f74e055e624cbcfe648e3566f2c07ca37db5620e5ea1d3085  app.apk' 'fffa87615fcc47a0ec25951506de06f0c342577e62036d8225bc3ffb71e27508  test.apk')
           for key in app test; do
             sha256sum "output/d30-d32/apks/$key.apk"
           done | tee output/d30-d32/runtime/apk-sha256.txt
