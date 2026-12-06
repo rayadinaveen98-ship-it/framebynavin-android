@@ -37,6 +37,8 @@ internal fun D32SavedScriptReader(task: CreatorTask, onClose: () -> Unit) {
             Text("Read only · saved project", color = MutedGold, fontSize = 13.sp)
             Text("Your earlier drafts are not loaded or changed here.", color = MutedText, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
+            D32ProjectWritingContext(task)
+            Spacer(Modifier.height(12.dp))
             if (studio == null) {
                 D32SavedText("Saved opening", task.workspace.hook)
                 D32SavedText("Saved body", task.workspace.script)
@@ -62,9 +64,8 @@ internal fun D32SavedScriptReader(task: CreatorTask, onClose: () -> Unit) {
                             D32SavedText("Visual notes", beat.visualNotes)
                             D32SavedText("Supporting cues", beat.bRollNotes)
                             D32SavedText("On-screen text", beat.onScreenText)
-                            val usage = WritingStudioPolicy.usage(task.workspace, beat.id)
-                            if (usage.observations > 0) Text("${usage.observations} linked saved observations",
-                                color = MutedGold, fontSize = 12.sp)
+                            if (WritingContextPolicy.observations(task, studio.beats, beat.id).isNotEmpty())
+                                D32SectionWritingContext(task, studio.beats, beat.id)
                         }
                     }
                 }
