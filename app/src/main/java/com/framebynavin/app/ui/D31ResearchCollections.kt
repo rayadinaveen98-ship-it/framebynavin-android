@@ -25,6 +25,7 @@ internal fun D31ResearchCollections(
     references: List<CreatorProjectReference>,
     onSourcesChanged: (List<CreatorProjectReference>) -> Unit,
     onManageAssets: () -> Unit,
+    onOpenObservation: (ResearchDeskPolicy.ObservationTarget) -> Unit = {},
 ) {
     var collection by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf("Sources") }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -37,7 +38,7 @@ internal fun D31ResearchCollections(
     Spacer(Modifier.height(12.dp))
     when (collection) {
         "Materials" -> D31MaterialsCollection(task, onManageAssets)
-        "Observations" -> D31ObservationCollection(task)
+        "Observations" -> D31ObservationCollection(task, onOpenObservation)
         else -> D31SourceLibrary(task, references, onSourcesChanged)
     }
 }
@@ -103,13 +104,14 @@ private fun D31MaterialsCollection(task: CreatorTask, onManageAssets: () -> Unit
 }
 
 @Composable
-private fun D31ObservationCollection(task: CreatorTask) {
+private fun D31ObservationCollection(task: CreatorTask, onOpenObservation: (ResearchDeskPolicy.ObservationTarget) -> Unit) {
     val context = LocalContext.current
     val template = remember(task) { CreatorWorkflowEngine.templateFor(task) }
     val all = remember(task) { ResearchDeskPolicy.observations(task) }
     var query by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf("") }
     var stageFilter by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf("") }
     var filterOpen by remember { mutableStateOf(false) }
+    var chooseStage by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf(false) }
     var selectedTemplate by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf("") }
     var selectedStage by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf("") }
     var selectedEvidence by rememberSaveable(task.id, task.workspace.revision) { mutableStateOf("") }
@@ -133,6 +135,24 @@ private fun D31ObservationCollection(task: CreatorTask) {
     Text(if (ResearchDeskPolicy.editable(task)) "Add or edit observations in their owning Stage Desk."
         else "Saved observations · read only.", color = MutedGold, fontSize = 12.sp)
     Spacer(Modifier.height(10.dp))
+    if (ResearchDeskPolicy.editable(task)) {
+        Button(onClick = { chooseStage = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("d31-add-observation"),
+            colors = ButtonDefaults.buttonColors(containerColor = RecRed)) { Text("Add observation") }
+        if (chooseStage) AlertDialog(onDismissRequest = { chooseStage = false },
+            title = { Text("Choose a working stage") },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                    Text("Choose where this discovery belongs. Your current workflow stage will not change.", color = MutedText)
+                    template.stages.forEach { stage ->
+                        val target = ResearchDeskPolicy.ObservationTarget(ResearchDeskPolicy.StageKey(template.id, stage.id))
+                        TextButton(onClick = { chooseStage = false; onOpenObservation(target) },
+                            enabled = ResearchDeskPolicy.canOpenObservation(task, target),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stage.label) }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { chooseStage = false }) { Text("Cancel") } })
+    }
     D31CollectionSearch(query, { query = it }, "Find an observation", "d31-observation-search")
     Box {
         OutlinedButton(onClick = { filterOpen = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -204,7 +224,16 @@ private fun D31ObservationCollection(task: CreatorTask) {
                     Spacer(Modifier.height(8.dp))
                     Text("Saved record · not independently verified", color = MutedGold, fontSize = 12.sp)
                 }
-            }, confirmButton = { TextButton(onClick = { selectedEvidence = "" }) { Text("Close") } })
+            }, confirmButton = {
+                val target = ResearchDeskPolicy.ObservationTarget(selected.owner, item.id)
+                if (ResearchDeskPolicy.canOpenObservation(task, target)) TextButton(onClick = {
+                    selectedEvidence = ""; onOpenObservation(target)
+                }, modifier = Modifier.testTag("d31-edit-observation")) { Text("Edit in Stage Desk") }
+                else TextButton(onClick = { selectedEvidence = "" }) { Text("Close") }
+            }, dismissButton = {
+                if (ResearchDeskPolicy.canOpenObservation(task, ResearchDeskPolicy.ObservationTarget(selected.owner, item.id)))
+                    TextButton(onClick = { selectedEvidence = "" }) { Text("Close") }
+            })
     }
 }
 
