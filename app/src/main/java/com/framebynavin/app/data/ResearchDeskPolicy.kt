@@ -39,6 +39,35 @@ internal object ResearchDeskPolicy {
     fun validNewSource(source: CreatorProjectReference): Boolean =
         source.id.isNotBlank() && CreatorWorkspaceLinkRules.isWebUrl(source.url)
 
+    fun searchSources(sources: List<CreatorProjectReference>, query: String): List<CreatorProjectReference> {
+        val needle = query.trim()
+        return if (needle.isEmpty()) sources else sources.filter {
+            it.label.contains(needle, ignoreCase = true) || it.url.contains(needle, ignoreCase = true)
+        }
+    }
+
+    /** Do not silently drop old malformed records during unrelated Plan saves. */
+    fun prepareSources(current: CreatorTask, proposed: List<CreatorProjectReference>): List<CreatorProjectReference> {
+        val existing = current.workspace.references
+        if (proposed == existing) return existing
+        require(editable(current)) { "This project's saved sources are read only." }
+        require(proposed.all { it.id.isNotBlank() } && proposed.map { it.id }.distinct().size == proposed.size) {
+            "Sources have ambiguous identities. Review the original collection before saving."
+        }
+        require(existing.map { it.id }.distinct().size == existing.size) {
+            "Existing source identities are ambiguous. Original records were retained."
+        }
+        val oldById = existing.associateBy { it.id }
+        return proposed.map { candidate ->
+            val old = oldById[candidate.id]
+            if (candidate == old) candidate else {
+                val normalized = candidate.copy(label = candidate.label.trim(), url = candidate.url.trim())
+                require(validNewSource(normalized)) { "Enter a valid HTTP or HTTPS source link before saving." }
+                normalized
+            }
+        }
+    }
+
     /** A missing historical pointer may survive only on the exact evidence that owned it. */
     fun validateEvidenceLinks(workspace: CreatorContentWorkspace, previous: CreatorStageWork?, next: CreatorStageWork) {
         val oldById = previous?.evidence.orEmpty().associateBy { it.id }
