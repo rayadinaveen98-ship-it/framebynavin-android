@@ -81,7 +81,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
         draftStore.loadProject(task.id, originalRevision)
     }
     val initial = recovered ?: task.workspace
-    var section by remember(task.id, originalRevision, startOnBrief, startSectionName) {
+    var section by rememberSaveable(task.id, originalRevision, startOnBrief, startSectionName) {
         mutableStateOf(
             Alpha3Section.entries.firstOrNull { it.name == startSectionName }
                 ?: if (startOnBrief) Alpha3Section.BRIEF else Alpha3Section.OVERVIEW
@@ -161,6 +161,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
         outputScripts = task.workspace.outputScripts,
         editVersions = task.workspace.editVersions,
         stageTransitions = task.workspace.stageTransitions,
+        outputLearnings = task.workspace.outputLearnings,
     )
 
     var draftWarningShown by remember(task.id, originalRevision) { mutableStateOf(false) }
