@@ -1,4 +1,4 @@
-name: Backlot V1 D30-D32 signed Lab Android compile and packaging gate
+name: Backlot V1 D30-D32 signed Lab build and offline acceptance
 on:
   push:
     branches:
@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p output/d30-d32/build
+          mkdir -p output/d30-d32/build output/d30-d32/apks
           git rev-parse HEAD | tee output/d30-d32/build/source-sha.txt
           {
             free -h
@@ -99,10 +99,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p output/d30-d32/apks
           mapfile -t apps < <(find app/build/outputs/apk/personalStable -type f -name '*.apk')
           mapfile -t tests < <(find app/build/outputs/apk/androidTest/personalStable -type f -name '*.apk')
           test "${#apps[@]}" = 1
           test "${#tests[@]}" = 1
+          printf 'App output: %s\nTest output: %s\n' "${apps[0]}" "${tests[0]}"
           cp "${apps[0]}" output/d30-d32/apks/app.apk
           cp "${tests[0]}" output/d30-d32/apks/test.apk
           (cd output/d30-d32/apks && sha256sum app.apk test.apk > SHA256SUMS)
@@ -133,5 +135,69 @@ jobs:
         with:
           name: Backlot-D30-D32-signed-build-evidence
           path: output/d30-d32/build/
+          if-no-files-found: warn
+          retention-days: 14
+  offline-runtime:
+    needs: android-and-signed-pair
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [staged, entry, capture, handoffs, safety]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tested application and fixture paths match signed build exactly
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/qa/backlot_d30_d32_signed_lab_runtime.sh
+          mkdir -p output/d30-d32/runtime
+          printf '%s\n' ${{ github.sha }} > output/d30-d32/runtime/signed-build-source-sha.txt
+          git rev-parse HEAD > output/d30-d32/runtime/runtime-harness-sha.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-D30-D32-staged-signed-Lab-pair
+          path: output/d30-d32/apks/
+      - name: Confirm the same signed Lab pair before any installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/d30-d32/apks && sha256sum -c SHA256SUMS)
+          for key in app test; do
+            sha256sum "output/d30-d32/apks/$key.apk"
+          done | tee output/d30-d32/runtime/apk-sha256.txt
+          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          for key in app test; do
+            "$apksigner" verify --print-certs "output/d30-d32/apks/$key.apk" > "output/d30-d32/runtime/$key-cert.txt"
+            cert="$(sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "output/d30-d32/runtime/$key-cert.txt")"
+            test "$cert" = f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0
+          done
+          "$(dirname "$apksigner")/aapt" dump badging output/d30-d32/apks/app.apk > output/d30-d32/runtime/package.txt
+          grep -F "package: name='com.framebynavin.app.lab'" output/d30-d32/runtime/package.txt | grep -Fq "versionCode='337'"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_d30_d32_signed_lab_runtime.sh ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-D30-D32-${{ matrix.suite }}-runtime
+          path: output/d30-d32/runtime/
           if-no-files-found: warn
           retention-days: 14
