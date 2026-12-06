@@ -51,7 +51,6 @@ internal fun D32FocusedWritingWorkspace(
     var showPrimary by rememberSaveable(task.id, selectedId) { mutableStateOf(beat.narration.isNotBlank()) }
     val previous = WritingFocusPolicy.adjacentId(beats, selectedId, -1)
     val next = WritingFocusPolicy.adjacentId(beats, selectedId, 1)
-    val usage = WritingStudioPolicy.usage(task.workspace, selectedId)
 
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = CinemaSurface,
         border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
@@ -103,11 +102,8 @@ internal fun D32FocusedWritingWorkspace(
                 onChange(beat.copy(narration = it))
             }
         }
-        if (usage.observations > 0) {
-            Spacer(Modifier.height(10.dp))
-            Text("${usage.observations} connected saved observations · ${usage.owners.size} stage owners",
-                color = MutedGold, fontSize = 12.sp)
-        }
+        Spacer(Modifier.height(10.dp))
+        D32SectionWritingContext(task, beats, selectedId)
         Spacer(Modifier.height(10.dp))
         OutlinedButton(onClick = { showSupporting = !showSupporting },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("d32-write-support")) {
