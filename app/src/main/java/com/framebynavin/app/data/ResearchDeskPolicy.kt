@@ -9,6 +9,16 @@ internal object ResearchDeskPolicy {
     fun editable(task: CreatorTask): Boolean =
         task.archivedAtMillis == 0L && task.status != TaskStatus.DONE && task.status != TaskStatus.SKIPPED
 
+    /** Direct research entry for closed projects never mounts the Plan editor. */
+    fun savedCollection(task: CreatorTask, planSection: String): String? {
+        if (editable(task)) return null
+        return when (planSection) {
+            "RESEARCH" -> "Sources"
+            "ASSETS" -> "Materials"
+            else -> null
+        }
+    }
+
     fun stageAvailable(task: CreatorTask, key: StageKey): Boolean {
         val template = CreatorWorkflowEngine.templateFor(task)
         return key.templateId == template.id && template.stages.any { it.id == key.stageId }
