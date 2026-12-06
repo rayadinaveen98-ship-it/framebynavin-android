@@ -167,3 +167,6 @@ Signed Lab app compiled and all 70 staged JVM tests plus 39 regressions passed i
 
 ## Dec 6 · Signed isolated Lab evidence
 [47669453430](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47669453430) built and verified the signed Lab pair, and all 77 staged tests passed (70 JVM, 7 Android). Also verified 39 JVM and 28 Android regression passes. One entry test errored in ActivityScenario cleanup; a [real Android route probe](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47677713342) reuses the verified APK rather than rebuilding. [Deeper native/journal probes](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47677977972) pending, and the APK is not final handoff yet.
+
+## Dec 7 IST · Integrated routes and safety retry
+All eight real-workspace creator journeys and the closed readers passed on the verified baseline. An independent same-base script-editor write could overwrite another draft, so the baseline is held. Scoped local journal fix and new signed full regression [47686895212](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/47686895212) are underway.
