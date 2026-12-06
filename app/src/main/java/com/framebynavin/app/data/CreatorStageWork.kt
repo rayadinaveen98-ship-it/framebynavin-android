@@ -114,29 +114,8 @@ object CreatorStageWorkPolicy {
             stage.linkedDeliverableIds, task.workspace.deliverables.map { it.id }.toSet(),
             previous?.linkedDeliverableIds.orEmpty(), "output",
         )
-        // Evidence may point to one shared source and one shared asset. Reuse
-        // the same project-ownership fence as explicit stage links; retain old
-        // missing links so existing evidence is not silently destroyed.
-        ensureOwnLinks(
-            stage.evidence.map { it.referenceId }.filter { it.isNotBlank() },
-            task.workspace.references.map { it.id }.toSet(),
-            previous?.evidence.orEmpty().map { it.referenceId }.filter { it.isNotBlank() },
-            "evidence source",
-        )
-        ensureOwnLinks(
-            stage.evidence.map { it.assetId }.filter { it.isNotBlank() },
-            task.workspace.assets.map { it.id }.toSet(),
-            previous?.evidence.orEmpty().map { it.assetId }.filter { it.isNotBlank() },
-            "evidence asset",
-        )
-        // Never accept a new cross-project or fabricated script beat identity.
-        // Removed historical beats remain referenced until the owner reviews them.
-        ensureOwnLinks(
-            stage.evidence.map { it.scriptBeatId }.filter { it.isNotBlank() },
-            task.workspace.scriptStudio?.beats.orEmpty().map { it.id }.toSet(),
-            previous?.evidence.orEmpty().map { it.scriptBeatId }.filter { it.isNotBlank() },
-            "script beat",
-        )
+        // Retain historical missing pointers only on their original observation ID.
+        ResearchDeskPolicy.validateEvidenceLinks(task.workspace, previous, stage)
         require(stage.reviewedAtMillis >= 0L && stage.decisions.all { it.recordedAtMillis >= 0L }) {
             "Review timestamps cannot be negative"
         }
