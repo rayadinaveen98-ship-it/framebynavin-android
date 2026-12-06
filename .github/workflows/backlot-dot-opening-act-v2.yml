@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           BASE=40b9554615ce159011de1bd35a583bf23d12aea4
-          TEST=f2e9aa5c5e108dda307876c04ed956ee8a786f36
+          TEST=36ba64d26f7e7af4946cf20d6cdd95d932469c4a
           git merge-base --is-ancestor "$TEST" HEAD
           git diff --exit-code "$BASE" HEAD -- . ':!app/src/androidTest' ':!.github/workflows/backlot-dot-opening-act-v2.yml' ':!tools/qa/backlot_dot_opening_act_v2.sh'
           test "$(git rev-parse HEAD:app/src/androidTest)" = "$(git rev-parse "$TEST:app/src/androidTest")"
