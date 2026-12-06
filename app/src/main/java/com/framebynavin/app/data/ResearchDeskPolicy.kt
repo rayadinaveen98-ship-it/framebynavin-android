@@ -36,6 +36,49 @@ internal object ResearchDeskPolicy {
         return Usage(stages, count)
     }
 
+    fun assetUsage(workspace: CreatorContentWorkspace, assetId: String): Usage {
+        if (assetId.isBlank()) return Usage(emptySet(), 0)
+        val stages = linkedSetOf<StageKey>()
+        var count = 0
+        workspace.stageWork.forEach { work ->
+            val matches = work.evidence.count { it.assetId == assetId }
+            if (matches > 0 || assetId in work.linkedAssetIds)
+                stages += StageKey(work.workflowTemplateId, work.stageId)
+            count += matches
+        }
+        return Usage(stages, count)
+    }
+
+    fun findObservation(task: CreatorTask, owner: StageKey, evidenceId: String): Observation? {
+        if (evidenceId.isBlank()) return null
+        val work = task.workspace.stageWork.singleOrNull {
+            it.workflowTemplateId == owner.templateId && it.stageId == owner.stageId
+        } ?: return null
+        val evidence = work.evidence.singleOrNull { it.id == evidenceId } ?: return null
+        return Observation(owner, evidence, stageAvailable(task, owner))
+    }
+
+    fun searchObservations(task: CreatorTask, query: String): List<Observation> {
+        val needle = query.trim()
+        val template = CreatorWorkflowEngine.templateFor(task)
+        val stages = template.stages.associateBy { it.id }
+        val all = observations(task)
+        return if (needle.isEmpty()) all else all.filter { record ->
+            val item = record.evidence
+            val stageLabel = if (record.stageAvailable) stages[record.owner.stageId]?.label.orEmpty() else ""
+            listOf(item.claim, item.notes, item.timecode, stageLabel, record.owner.stageId)
+                .any { it.contains(needle, ignoreCase = true) }
+        }
+    }
+
+    fun searchMaterials(assets: List<CreatorProjectAsset>, query: String): List<CreatorProjectAsset> {
+        val needle = query.trim()
+        return if (needle.isEmpty()) assets else assets.filter { asset ->
+            listOf(asset.label, asset.kind.name, asset.notes, asset.location)
+                .any { it.contains(needle, ignoreCase = true) }
+        }
+    }
+
     fun validNewSource(source: CreatorProjectReference): Boolean =
         source.id.isNotBlank() && CreatorWorkspaceLinkRules.isWebUrl(source.url)
 
