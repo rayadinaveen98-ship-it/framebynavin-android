@@ -76,6 +76,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private val saveGate = CreatorWorkspaceSaveGate()
     private var task by mutableStateOf<CreatorTask?>(null)
     private var scriptStudio by mutableStateOf<CreatorScriptStudio?>(null)
+    private var scriptSession by mutableStateOf(ScriptEditorSession())
+    private var scriptSaveInFlight by mutableStateOf(false)
     private var mode by mutableStateOf(Alpha6WorkspaceMode.HUB)
     private var selectedStageId by mutableStateOf("")
     private var selectedObservationId by mutableStateOf("")
@@ -132,7 +134,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
             FrameByNavinTheme {
                 // The editors are Activity-owned screens now. Keep the same unsaved-draft
                 // confirmation on system Back that the previous Dialog window provided.
-                BackHandler(enabled = !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
+                BackHandler(enabled = scriptSaveInFlight) { /* Keep the current script session until the operation finishes. */ }
+                BackHandler(enabled = !scriptSaveInFlight && !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
                     if (mode == Alpha6WorkspaceMode.PROJECT && task?.let { current ->
                             (planOpenBrief && AdaptiveCreativeBrief.readOnly(current)) ||
                                 ResearchDeskPolicy.savedCollection(current, planOpenSection) != null
@@ -350,10 +353,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         mode == Alpha6WorkspaceMode.SCRIPT && scriptStudio != null -> V19ScriptStudioAlpha4Dialog(
                             task = task!!,
                             studio = scriptStudio!!,
-                            onDismiss = { confirmEditorClose = true },
-                            onSave = { studioRevision, workspaceRevision, draft ->
-                                saveScriptStudio(task!!.id, studioRevision, workspaceRevision, draft)
-                            },
+                            onDismiss = { if (!scriptSaveInFlight) confirmEditorClose = true },
+                            session = scriptSession,
+                            draftStore = editorDrafts,
+                            saveInFlight = scriptSaveInFlight,
                             onAuthorizedSave = { studioRevision, workspaceRevision, draft, authorization, publish ->
                                 saveScriptStudio(task!!.id, studioRevision, workspaceRevision, draft,
                                     nextMode = if (publish) Alpha6WorkspaceMode.PUBLISH else Alpha6WorkspaceMode.HUB,
@@ -364,12 +367,6 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             pendingNotesRecovery = scriptRecoveredNotes,
                             onNotesRecoveryHandled = { nonce ->
                                 if (scriptRecoveredNotes?.nonce == nonce) scriptRecoveredNotes = null
-                            },
-                            onSaveAndPublish = { studioRevision, workspaceRevision, draft ->
-                                saveScriptStudio(
-                                    task!!.id, studioRevision, workspaceRevision, draft,
-                                    nextMode = Alpha6WorkspaceMode.PUBLISH,
-                                )
                             },
                         )
                         mode == Alpha6WorkspaceMode.PUBLISH -> V19PublishStudioAlpha5Dialog(
@@ -532,7 +529,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         } == true
                         AlertDialog(
                             onDismissRequest = {
-                                if (!stageSwitchSaveInFlight) {
+                                if (!stageSwitchSaveInFlight && !scriptSaveInFlight) {
                                     confirmEditorClose = false
                                     pendingStageToolMode = null
                                     pendingStageToolDraft = null
@@ -560,6 +557,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             },
                             confirmButton = {
                                 TextButton(onClick = {
+                                    if (mode == Alpha6WorkspaceMode.SCRIPT) {
+                                        discardScriptEditor()
+                                        return@TextButton
+                                    }
                                     if (CreatorDataGate.generation(applicationContext) != loadedGeneration) {
                                         confirmEditorClose = false
                                         pendingStageToolMode = null
@@ -571,15 +572,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                     task?.id?.let { projectId ->
                                         when (mode) {
                                             Alpha6WorkspaceMode.PROJECT -> editorDrafts.clearProject(projectId)
-                                            Alpha6WorkspaceMode.SCRIPT -> {
-                                                val current = task!!
-                                                if (WritingStudioPolicy.editable(current)) {
-                                                    stageDraftClearFailure = runCatching {
-                                                        val revision = scriptStudio?.revision ?: current.workspace.scriptStudio?.revision ?: 0L
-                                                        editorDrafts.clearScript(projectId, current.workspace.revision, revision)
-                                                    }.exceptionOrNull()
-                                                }
-                                            }
+                                            Alpha6WorkspaceMode.SCRIPT -> Unit // handled by discardScriptEditor above
                                             Alpha6WorkspaceMode.PUBLISH -> editorDrafts.clearPublish(projectId)
                                             Alpha6WorkspaceMode.OUTPUT -> {
                                                 runCatching {
@@ -635,7 +628,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                     } else {
                                         mode = nextMode ?: Alpha6WorkspaceMode.HUB
                                     }
-                                }, enabled = !stageSwitchSaveInFlight && !learningSaveInFlight) {
+                                }, enabled = !stageSwitchSaveInFlight && !learningSaveInFlight && !scriptSaveInFlight) {
                                     Text(
                                         if (stageSwitch && !unsavedStageSwitch) "OPEN"
                                         else if (pendingStageToolMode != null) "DISCARD & OPEN"
@@ -667,7 +660,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                             pendingStageToolDraft = null
                                             confirmEditorClose = false
                                         },
-                                        enabled = !stageSwitchSaveInFlight,
+                                        enabled = !stageSwitchSaveInFlight && !scriptSaveInFlight,
                                     ) { Text("KEEP EDITING") }
                                 }
                             },
@@ -830,6 +823,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
         scriptStudio = null
         confirmEditorClose = false
         mode = Alpha6WorkspaceMode.SCRIPT
+        scriptSession = ScriptEditorSession()
+        val session = scriptSession
         if (!WritingStudioPolicy.editable(project)) return
         lifecycleScope.launch(Dispatchers.IO) {
             val result = runCatching {
@@ -844,7 +839,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 saved
             }
             withContext(Dispatchers.Main) {
-                if (mode == Alpha6WorkspaceMode.SCRIPT && task?.id == project.id &&
+                if (scriptSession === session && mode == Alpha6WorkspaceMode.SCRIPT && task?.id == project.id &&
                     task?.workspace?.revision == project.workspace.revision) {
                     result.onSuccess { scriptStudio = it }
                         .onFailure { error = it.message ?: "Could not open Script Studio." }
@@ -1209,6 +1204,42 @@ class ContentWorkspaceActivity : ComponentActivity() {
         mode = Alpha6WorkspaceMode.STAGE
     }
 
+    private fun discardScriptEditor() {
+        val current = task ?: return
+        if (scriptSaveInFlight || !saveGate.tryBegin()) return
+        val session = scriptSession
+        val journal = editorDrafts
+        val revision = scriptStudio?.revision ?: current.workspace.scriptStudio?.revision ?: 0L
+        val generation = loadedGeneration
+        scriptSaveInFlight = true
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        session.finish {
+                            CreatorDataGate.checkGeneration(applicationContext, generation)
+                            if (WritingStudioPolicy.editable(current))
+                                journal.clearScript(current.id, current.workspace.revision, revision)
+                        }
+                    }
+                }
+                if (scriptSession === session) result.onSuccess {
+                    confirmEditorClose = false
+                    scriptStudio = null
+                    mode = Alpha6WorkspaceMode.HUB
+                }.onFailure {
+                    confirmEditorClose = false
+                    android.widget.Toast.makeText(applicationContext,
+                        it.message ?: "Could not discard this script draft. Your editor remains open.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                scriptSaveInFlight = false
+                saveGate.end()
+            }
+        }
+    }
+
     private fun saveScriptStudio(
         projectId: String,
         expectedStudioRevision: Long,
@@ -1217,57 +1248,56 @@ class ContentWorkspaceActivity : ComponentActivity() {
         nextMode: Alpha6WorkspaceMode = Alpha6WorkspaceMode.HUB,
         authorization: WritingStudioPolicy.EditAuthorization? = null,
     ) {
-        if (!saveGate.tryBegin()) return
-        lifecycleScope.launch(Dispatchers.IO) {
+        if (scriptSaveInFlight || !saveGate.tryBegin()) return
+        val session = scriptSession
+        val journal = editorDrafts
+        val expectedGeneration = loadedGeneration
+        scriptSaveInFlight = true
+        lifecycleScope.launch {
             try {
-            val result = runCatching {
-                val expectedGeneration = loadedGeneration
-                CreatorDataGate.checkGeneration(applicationContext, expectedGeneration)
-                val updatedProject = store.updateTask(projectId, expectedGeneration = expectedGeneration) { current ->
-                    check(current.workspace.revision == expectedWorkspaceRevision) {
-                        "The project changed while Script Studio was open. Reopen it to keep the newest project state."
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        session.finish {
+                            CreatorDataGate.checkGeneration(applicationContext, expectedGeneration)
+                            // Keep the exact submitted draft recoverable even if validation or the write fails.
+                            journal.saveScript(projectId, expectedWorkspaceRevision, expectedStudioRevision, draft)
+                            val updatedProject = store.updateTask(projectId, expectedGeneration = expectedGeneration) { current ->
+                                check(current.workspace.revision == expectedWorkspaceRevision) {
+                                    "The project changed while Script Studio was open. Reopen it to keep the newest project state."
+                                }
+                                check(WritingStudioPolicy.editable(current)) { "This project's saved script is read only." }
+                                check(draft.projectId == current.id && draft.revision == expectedStudioRevision) {
+                                    "Script draft identity changed. Reopen the latest script."
+                                }
+                                val actualStudioRevision = current.workspace.scriptStudio?.revision ?: 0L
+                                check(actualStudioRevision == expectedStudioRevision) {
+                                    "This structured script changed while you were editing. Reopen Script Studio to keep the newest version."
+                                }
+                                val savedStudio = WritingStudioPolicy.prepareSave(current, draft, authorization)
+                                current.copy(workspace = current.workspace.copy(
+                                    revision = current.workspace.revision + 1L,
+                                    hook = savedStudio.selectedHook(), script = savedStudio.compiledNarration(),
+                                    scriptStudio = savedStudio,
+                                ))
+                            } ?: error("This project no longer exists.")
+                            runCatching { journal.clearScript(projectId, expectedWorkspaceRevision, expectedStudioRevision) }
+                                .onFailure { android.util.Log.w("BacklotWorkspace", "Script draft cleanup deferred", it) }
+                            checkNotNull(updatedProject.workspace.scriptStudio) to updatedProject
+                        }
                     }
-                    check(WritingStudioPolicy.editable(current)) {
-                        "This project's saved script is read only."
-                    }
-                    check(draft.projectId == current.id && draft.revision == expectedStudioRevision) {
-                        "Script draft identity changed. Reopen the latest script."
-                    }
-                    val actualStudioRevision = current.workspace.scriptStudio?.revision ?: 0L
-                    check(actualStudioRevision == expectedStudioRevision) {
-                        "This structured script changed while you were editing. Reopen Script Studio to keep the newest version."
-                    }
-                    val savedStudio = WritingStudioPolicy.prepareSave(current, draft, authorization)
-                    current.copy(
-                        workspace = current.workspace.copy(
-                            revision = current.workspace.revision + 1L,
-                            hook = savedStudio.selectedHook(),
-                            script = savedStudio.compiledNarration(),
-                            scriptStudio = savedStudio,
-                        )
-                    )
-                } ?: error("This project no longer exists.")
-                // The script is already committed; draft cleanup failure is not a save failure.
-                runCatching { editorDrafts.clearScript(projectId, expectedWorkspaceRevision, expectedStudioRevision) }.onFailure {
-                    android.util.Log.w("BacklotWorkspace", "Script draft cleanup deferred", it)
                 }
-                checkNotNull(updatedProject.workspace.scriptStudio) to updatedProject
-            }
-            withContext(Dispatchers.Main) {
-                result.onSuccess { (saved, updated) ->
+                if (scriptSession === session) result.onSuccess { (saved, updated) ->
                     scriptStudio = saved
                     task = updated
                     confirmEditorClose = false
-                    // Open Publish only after the canonical embedded script has saved successfully.
-                    mode = if (nextMode == Alpha6WorkspaceMode.PUBLISH) Alpha6WorkspaceMode.PUBLISH
-                        else Alpha6WorkspaceMode.HUB
+                    mode = if (nextMode == Alpha6WorkspaceMode.PUBLISH) Alpha6WorkspaceMode.PUBLISH else Alpha6WorkspaceMode.HUB
                 }.onFailure {
                     android.widget.Toast.makeText(applicationContext,
-                        it.message ?: "Could not save Script Studio. Your editor draft is retained.",
+                        it.message ?: "Could not save Script Studio. Your editor remains open.",
                         android.widget.Toast.LENGTH_LONG).show()
                 }
-            }
             } finally {
+                scriptSaveInFlight = false
                 saveGate.end()
             }
         }
