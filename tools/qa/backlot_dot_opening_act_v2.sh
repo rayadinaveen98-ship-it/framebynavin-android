@@ -48,8 +48,27 @@ cold_launch() {
       echo "PASS: $name" | tee -a output/g3continuity/runtime/result.txt
       return 0
     fi
+    if [[ -s "$xml" ]] && grep -Fq 'Quickstep isn' "$xml"; then
+      # Read coordinates only for the observed Android-system Quickstep dialog.
+      point="$(python3 - "$xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.get("package") == "android" and node.get("resource-id") == "android:id/aerr_close":
+        x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get("bounds","")))
+        print((x1+x2)//2,(y1+y2)//2)
+        break
+PY
+)"
+      if [[ -n "$point" ]]; then
+        read -r x y <<< "$point"
+        adb shell input tap "$x" "$y"
+        adb shell am start -W -a "$action" -n "$pkg/com.framebynavin.app.MainActivity" \
+            >> "output/g3continuity/runtime/route-$name-launch.txt"
+      fi
+    fi
     sleep 1
   done
+  adb exec-out screencap -p > "output/g3continuity/runtime/route-$name-failure.png" || true
   echo "Missing $expected on route $name" >&2
   return 1
 }
@@ -102,6 +121,7 @@ case "${1:-}" in
     # Suppress system error dialogs for the emulator only and retain logcat/ANRs.
     adb shell settings put global hide_error_dialogs 1
     adb shell settings put secure anr_show_background 0
+    adb shell am force-stop com.android.launcher3
     cold_launch android.intent.action.MAIN returning-cold-process 'REMINDER HUB' || failed=1
     cold_launch com.framebynavin.app.widget.OPEN_REMINDERS widget-action-cold 'My day' || failed=1
     cold_launch "$personal" reminder-action-cold 'My day' || failed=1
