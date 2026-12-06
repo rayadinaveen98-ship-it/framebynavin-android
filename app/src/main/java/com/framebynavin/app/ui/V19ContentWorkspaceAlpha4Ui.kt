@@ -127,8 +127,9 @@ internal fun V19ScriptStudioAlpha4Dialog(
     task: CreatorTask,
     studio: CreatorScriptStudio,
     onDismiss: () -> Unit,
-    onSave: (Long, Long, CreatorScriptStudio) -> Unit,
-    onSaveAndPublish: (Long, Long, CreatorScriptStudio) -> Unit = onSave,
+    session: ScriptEditorSession,
+    draftStore: CreatorEditorDraftStore,
+    saveInFlight: Boolean,
     hasHeldDraft: Boolean = false,
     onReviewHeld: () -> Unit = {},
     pendingNotesRecovery: V211ScriptNotesRecovery? = null,
@@ -138,7 +139,6 @@ internal fun V19ScriptStudioAlpha4Dialog(
     val context = LocalContext.current
     val originalStudioRevision = studio.revision
     val originalWorkspaceRevision = task.workspace.revision
-    val draftStore = remember { CreatorEditorDraftStore(context.applicationContext) }
     val recovered = remember(task.id, originalWorkspaceRevision, originalStudioRevision) {
         draftStore.loadScript(task.id, originalWorkspaceRevision, originalStudioRevision)
     }
@@ -172,18 +172,21 @@ internal fun V19ScriptStudioAlpha4Dialog(
     )
 
     var draftWarningShown by remember(task.id, originalStudioRevision) { mutableStateOf(false) }
-    LaunchedEffect(status, hooks, titles, beats, creatorNotes) {
+    LaunchedEffect(status, hooks, titles, beats, creatorNotes, saveInFlight) {
+        if (saveInFlight) return@LaunchedEffect
         delay(350)
         val snapshot = draft()
         val saveError = withContext(Dispatchers.IO) {
             runCatching {
-            if (snapshot == studio) draftStore.clearScript(task.id, originalWorkspaceRevision, originalStudioRevision)
-            else draftStore.saveScript(
-                projectId = task.id,
-                baseWorkspaceRevision = originalWorkspaceRevision,
-                baseStudioRevision = originalStudioRevision,
-                draft = snapshot,
-            )
+                session.journal {
+                    if (snapshot == studio) draftStore.clearScript(task.id, originalWorkspaceRevision, originalStudioRevision)
+                    else draftStore.saveScript(
+                        projectId = task.id,
+                        baseWorkspaceRevision = originalWorkspaceRevision,
+                        baseStudioRevision = originalStudioRevision,
+                        draft = snapshot,
+                    )
+                }
             }.exceptionOrNull()
         }
         if (saveError != null && !draftWarningShown) {
@@ -235,6 +238,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
     }
     fun baseAuthorization() = WritingStudioPolicy.EditAuthorization(task.id, originalWorkspaceRevision, originalStudioRevision)
     fun requestSave(publish: Boolean) {
+        if (saveInFlight) return
         val snapshot = draft()
         val pending = WritingStudioPolicy.pendingConfirmations(studio, snapshot, baseAuthorization())
         if (pending.unlocked.isNotEmpty() || pending.removed.isNotEmpty()) pendingSave = snapshot to publish
@@ -266,7 +270,7 @@ internal fun V19ScriptStudioAlpha4Dialog(
     pendingSave?.let { (snapshot, publish) ->
         val pending = WritingStudioPolicy.pendingConfirmations(studio, snapshot, baseAuthorization())
         AlertDialog(onDismissRequest = { pendingSave = null }, title = { Text("Confirm saved section changes") },
-            text = { Column {
+            text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                 Text("Review these changes, including any recovered edits, before saving.")
                 studio.beats.filter { it.id in pending.unlocked || it.id in pending.removed }.forEach { beat ->
                     val action = listOfNotNull("Unlock".takeIf { beat.id in pending.unlocked },
@@ -279,6 +283,16 @@ internal fun V19ScriptStudioAlpha4Dialog(
                 if (snapshot == draft()) onAuthorizedSave(originalStudioRevision, originalWorkspaceRevision, snapshot,
                     baseAuthorization().copy(unlockedIds = pending.unlocked, removedIds = pending.removed), publish)
             }) { Text("Confirm & save") } }, dismissButton = { TextButton(onClick = { pendingSave = null }) { Text("Keep editing") } })
+    }
+    if (saveInFlight) Dialog(onDismissRequest = {}, properties = DialogProperties(
+        dismissOnBackPress = false, dismissOnClickOutside = false)) {
+        Surface(shape = RoundedCornerShape(16.dp), color = CinemaSurfaceRaised) {
+            Row(Modifier.padding(22.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                CircularProgressIndicator(Modifier.size(26.dp), color = MutedGold)
+                Text("Finishing script changes…", color = ProjectorIvory)
+            }
+        }
     }
     val current = draft()
     WorkspaceAdaptiveFrame {
