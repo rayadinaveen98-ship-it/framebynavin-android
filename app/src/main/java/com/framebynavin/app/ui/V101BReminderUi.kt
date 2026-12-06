@@ -232,9 +232,9 @@ internal fun PProjectComposer(
     // ArrayList is Bundle-saveable; using plain remember lost style choices on recreation.
     var savedStyleList by rememberSaveable(task?.id) { mutableStateOf(ArrayList(initialDna.productionStyles.sorted())) }
     val productionStyles = savedStyleList.toSet()
-    var platform by rememberSaveable(task?.id) { mutableStateOf(initialDna.platform.ifBlank { task?.platform ?: defaultPlatform }) }
+    var platform by rememberSaveable(task?.id) { mutableStateOf(task?.platform ?: initialDna.platform.ifBlank { defaultPlatform }) }
     var contentType by rememberSaveable(task?.id) {
-        mutableStateOf(initialDna.deliveryFormat.ifBlank {
+        mutableStateOf(task?.contentType ?: initialDna.deliveryFormat.ifBlank {
             val candidate = task?.contentType.orEmpty()
             if (CreatorPlatformRegistry.acceptsFormat(initialDna.platform.ifBlank { task?.platform ?: defaultPlatform }, candidate)) candidate
             else CreatorPlatformRegistry.defaultFormat(initialDna.platform.ifBlank { task?.platform ?: defaultPlatform })
@@ -285,8 +285,17 @@ internal fun PProjectComposer(
     val platformOptions = remember(defaults.creatorProfile, task?.platform, initialDna.platform) {
         CreatorPlatformRegistry.orderedSelected(defaults.creatorProfile, include = initialDna.platform.ifBlank { task?.platform })
     }
-    val formats = pFormats(platform)
+    val formats = pFormats(platform).let { options ->
+        if (task != null && platform == task.platform && task.contentType !in options)
+            options + task.contentType else options
+    }
     LaunchedEffect(platform) { if (contentType !in formats) contentType = formats.first() }
+    val editDna = if (task == null) CreatorContentDna() else ProjectWorkflowEditPolicy.fromEditor(
+        task, initialDna, creatorModeId, archetypeId, productionStyles, platform, contentType,
+    )
+    val workflowEditAllowed = task == null || ProjectWorkflowEditPolicy.resolve(
+        task, platform, contentType, editDna,
+    ) != null
 
     fun pickDateTime(current: Long, onPicked: (Long) -> Unit) {
         val initial = Calendar.getInstance().apply { timeInMillis = current.takeIf { it > now } ?: fallbackDue }
@@ -720,6 +729,11 @@ internal fun PProjectComposer(
                     }
                 }
 
+                if (!workflowEditAllowed) Text(
+                    "This change would replace the project's existing workflow. Restore the original type or format to keep editing. Existing work is unchanged.",
+                    color = MutedGold, fontSize = V173ProjectUiMetrics.bodyText,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                )
                 Surface(color = BacklotNavigationSurface.copy(alpha = .96f), tonalElevation = 8.dp) {
                     Button(
                         onClick = {
@@ -728,14 +742,7 @@ internal fun PProjectComposer(
                                     title = title.trim(),
                                     platform = platform,
                                     contentType = contentType,
-                                    contentDna = CreatorContentDna(
-                                        creatorModeId = creatorModeId,
-                                        archetypeId = archetypeId,
-                                        productionStyles = productionStyles,
-                                        platform = platform,
-                                        deliveryFormat = contentType,
-                                        inferredFromLegacy = false,
-                                    ).normalized(),
+                                    contentDna = editDna,
                                     dueAtMillis = dueAt,
                                     attentionPlan = attentionPlan,
                                     mode = if (attentionPlan == ProjectAttentionPlan.CUSTOM) pDeliveryMode(deliveryPreference) else ReminderMode.NONE,
@@ -757,7 +764,7 @@ internal fun PProjectComposer(
                                 )
                             )
                         },
-                        enabled = title.isNotBlank() && deadlineReady && customReady,
+                        enabled = title.isNotBlank() && deadlineReady && customReady && workflowEditAllowed,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = V173ProjectUiMetrics.actionMinHeight),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = RecRed),
