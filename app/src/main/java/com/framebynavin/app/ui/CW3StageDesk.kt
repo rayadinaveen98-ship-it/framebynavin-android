@@ -26,6 +26,9 @@ import com.framebynavin.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 /**
@@ -132,6 +135,7 @@ internal fun CW3StageDesk(
     onOpenOutputCraft: (Long, CreatorStageWork) -> Unit,
     requestedObservationId: String = "",
     researchOrigin: Boolean = false,
+    researchNavigationPending: Boolean = false,
     onReturnResearch: (Long, CreatorStageWork) -> Unit = { _, _ -> onBack() },
 ) {
     val context = LocalContext.current
@@ -214,10 +218,23 @@ internal fun CW3StageDesk(
         claim = ""; timecode = ""; evidenceNotes = ""; evidenceSourceId = ""
         evidenceAssetId = ""; evidenceBeatId = ""; editingEvidenceId = ""; newTask = ""; decisionText = ""
     }
-    fun requestClose() {
-        if (researchOrigin) onReturnResearch(revision, snapshot()) else onBack()
+    val journalLock = remember(task.id, stage.id, revision) { Mutex() }
+    val switchScope = rememberCoroutineScope()
+    var dispatchingStage by remember(task.id, stage.id, revision) { mutableStateOf(false) }
+    fun dispatchStage(action: () -> Unit) {
+        if (!researchOrigin) { action(); return }
+        if (dispatchingStage || researchNavigationPending) return
+        dispatchingStage = true
+        switchScope.launch {
+            try { journalLock.withLock { action() } }
+            finally { dispatchingStage = false }
+        }
     }
-    BackHandler(enabled = (pendingInput || researchOrigin) && !pendingClose) {
+    fun requestClose() {
+        val captured = snapshot()
+        dispatchStage { if (researchOrigin) onReturnResearch(revision, captured) else onBack() }
+    }
+    BackHandler(enabled = (pendingInput || researchOrigin) && !pendingClose && !researchNavigationPending && !dispatchingStage) {
         if (pendingInput) pendingClose = true else requestClose()
     }
     if (pendingClose) AlertDialog(
@@ -230,14 +247,17 @@ internal fun CW3StageDesk(
 
     // The draft journal is not a project write. It can be recovered only while
     // the exact project revision and restore generation still match.
-    LaunchedEffect(task.id, revision, stage.id, draft, editable) {
-        if (!editable) return@LaunchedEffect
+    LaunchedEffect(task.id, revision, stage.id, draft, editable, researchNavigationPending, dispatchingStage) {
+        if (!editable || (researchOrigin && (researchNavigationPending || dispatchingStage))) return@LaunchedEffect
         delay(400)
-        val failure = withContext(Dispatchers.IO) {
-            runCatching {
-                if (draft != persisted) journal.save(task.id, revision, draft)
-                else journal.clear(task.id, template.id, stage.id)
-            }.exceptionOrNull()
+        val failure = journalLock.withLock {
+            if (researchOrigin && (researchNavigationPending || dispatchingStage)) return@withLock null
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    if (draft != persisted) journal.save(task.id, revision, draft)
+                    else journal.clear(task.id, template.id, stage.id)
+                }.exceptionOrNull()
+            }
         }
         if (failure != null) journalWarning = true
     }
@@ -295,15 +315,15 @@ internal fun CW3StageDesk(
                         StageWorkspaceDestination.HUB -> "OPEN SHARED PLAN"
                     }
                     OutlinedButton(
-                        onClick = { onOpenMainTool(canonicalDestination, revision, snapshot()) },
-                        enabled = !pendingInput,
+                        onClick = { val captured = snapshot(); dispatchStage { onOpenMainTool(canonicalDestination, revision, captured) } },
+                        enabled = !pendingInput && !researchNavigationPending && !dispatchingStage,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .testTag("ux05-open-canonical-tool"),
                     ) { Text(routeLabel) }
                     if (isProductionStage && hasOutputs) {
                         TextButton(
-                            onClick = { onOpenOutputCraft(revision, snapshot()) },
-                            enabled = !pendingInput,
+                            onClick = { val captured = snapshot(); dispatchStage { onOpenOutputCraft(revision, captured) } },
+                            enabled = !pendingInput && !researchNavigationPending && !dispatchingStage,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .testTag("ux05-open-output-craft"),
                         ) { Text("VIEW OUTPUT CUTS & SCRIPTS", color = MutedGold) }
@@ -773,9 +793,9 @@ internal fun CW3StageDesk(
                     Text("Mark stage notes reviewed (does not complete the workflow)",
                         color = MutedText, modifier = Modifier.weight(1f), fontSize = 12.sp)
                 }
-                Button(onClick = { onSave(revision, snapshot()) },
+                Button(onClick = { val captured = snapshot(); dispatchStage { onSave(revision, captured) } },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cw3-save-stage"),
-                    colors = ButtonDefaults.buttonColors(containerColor = RecRed), enabled = unsaved && !pendingInput) {
+                    colors = ButtonDefaults.buttonColors(containerColor = RecRed), enabled = unsaved && !pendingInput && !researchNavigationPending && !dispatchingStage) {
                     Text("SAVE STAGE WORK", fontWeight = FontWeight.Bold)
                 }
                 Text(if (pendingInput) "Add or update unfinished input first, or discard it explicitly." else if (unsaved) "Draft only · Save to update this project" else "All stage changes saved",
