@@ -61,6 +61,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         private const val STATE_PLAN_SECTION = "d30_plan_section"
         private const val STATE_STAGE_ID = "cw3_selected_stage_id"
         private const val STATE_OBSERVATION_ID = "d31_selected_observation_id"
+        private const val STATE_RESEARCH_TEMPLATE = "d31_selected_research_template"
         private const val STATE_OUTPUT_ID = "cw4_selected_output_id"
         private const val STATE_LEARNING_OUTPUT_ID = "ux051e_selected_learning_output_id"
     }
@@ -77,6 +78,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var mode by mutableStateOf(Alpha6WorkspaceMode.HUB)
     private var selectedStageId by mutableStateOf("")
     private var selectedObservationId by mutableStateOf("")
+    private var selectedResearchTemplate by mutableStateOf("")
     private var researchSwitchInFlight by mutableStateOf(false)
     private var selectedOutputCraftId by mutableStateOf("")
     private var selectedLearningOutputId by mutableStateOf("")
@@ -113,6 +115,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(BacklotBackground.toArgb()))
         selectedStageId = savedInstanceState?.getString(STATE_STAGE_ID).orEmpty()
         selectedObservationId = savedInstanceState?.getString(STATE_OBSERVATION_ID).orEmpty()
+        selectedResearchTemplate = savedInstanceState?.getString(STATE_RESEARCH_TEMPLATE).orEmpty()
         selectedOutputCraftId = savedInstanceState?.getString(STATE_OUTPUT_ID).orEmpty()
         selectedLearningOutputId =
             savedInstanceState?.getString(STATE_LEARNING_OUTPUT_ID).orEmpty()
@@ -643,6 +646,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         outState.putString(STATE_PLAN_SECTION, planOpenSection)
         outState.putString(STATE_STAGE_ID, selectedStageId)
         outState.putString(STATE_OBSERVATION_ID, selectedObservationId)
+        outState.putString(STATE_RESEARCH_TEMPLATE, selectedResearchTemplate)
         outState.putString(STATE_OUTPUT_ID, selectedOutputCraftId)
         outState.putString(STATE_LEARNING_OUTPUT_ID, selectedLearningOutputId)
         super.onSaveInstanceState(outState)
@@ -720,7 +724,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         Alpha6WorkspaceMode.OUTPUT -> mode = Alpha6WorkspaceMode.OUTPUT
                         Alpha6WorkspaceMode.STAGE -> {
                             val savedId = selectedStageId.takeIf { restore == Alpha6WorkspaceMode.STAGE }
-                            openStage(savedId ?: CreatorWorkflowEngine.currentStage(loaded).id)
+                            if (restore == Alpha6WorkspaceMode.STAGE && selectedResearchTemplate.isNotBlank()) {
+                                openResearchObservation(loaded, ResearchDeskPolicy.ObservationTarget(
+                                    ResearchDeskPolicy.StageKey(selectedResearchTemplate, savedId.orEmpty()), selectedObservationId))
+                            } else openStage(savedId ?: CreatorWorkflowEngine.currentStage(loaded).id)
                         }
                         Alpha6WorkspaceMode.BLUEPRINT -> mode = Alpha6WorkspaceMode.BLUEPRINT
                         Alpha6WorkspaceMode.BOARD -> mode = Alpha6WorkspaceMode.BOARD
@@ -1130,6 +1137,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         }
         selectedStageId = target.owner.stageId
         selectedObservationId = target.evidenceId
+        selectedResearchTemplate = target.owner.templateId
         mode = Alpha6WorkspaceMode.STAGE
     }
 
@@ -1200,6 +1208,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         val exists = CreatorWorkflowEngine.templateFor(current).stages.any { it.id == stageId }
         selectedStageId = if (exists) stageId else CreatorWorkflowEngine.currentStage(current).id
         selectedObservationId = ""
+        selectedResearchTemplate = ""
         mode = Alpha6WorkspaceMode.STAGE
     }
 
