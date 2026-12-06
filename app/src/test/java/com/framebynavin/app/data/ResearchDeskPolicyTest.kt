@@ -47,4 +47,60 @@ class ResearchDeskPolicyTest {
         assertFalse(ResearchDeskPolicy.validNewSource(CreatorProjectReference("s", "Title", "file:///private/file")))
         assertFalse(ResearchDeskPolicy.validNewSource(CreatorProjectReference("", "Title", "https://example.com")))
     }
+
+    private fun researchTask(sources: List<CreatorProjectReference> = emptyList()) = CreatorTask(
+        id = "research", title = "Research project", platform = "YouTube",
+        contentType = "Long-form", dueLabel = "Later",
+        workspace = CreatorContentWorkspace(references = sources),
+    )
+
+    @Test fun localSourceSearchUsesLabelAndUrlWithoutChangingRecords() {
+        val sources = listOf(CreatorProjectReference("a", "Interview", "https://example.com/a"),
+            CreatorProjectReference("b", "Notes", "https://example.org/report"))
+        assertEquals(listOf(sources[0]), ResearchDeskPolicy.searchSources(sources, "INTERVIEW"))
+        assertEquals(listOf(sources[1]), ResearchDeskPolicy.searchSources(sources, "example.org"))
+        assertEquals(sources, ResearchDeskPolicy.searchSources(sources, " "))
+        assertTrue(ResearchDeskPolicy.searchSources(sources, "missing").isEmpty())
+    }
+
+    @Test fun untouchedHistoricalInvalidSourcesSurviveAndNewValidSourcesAreNormalized() {
+        val historical = CreatorProjectReference("old", "Legacy", "")
+        val task = researchTask(listOf(historical))
+        assertEquals(listOf(historical), ResearchDeskPolicy.prepareSources(task, task.workspace.references))
+        val fresh = CreatorProjectReference("new", "  Report  ", " https://example.com/report ")
+        val saved = ResearchDeskPolicy.prepareSources(task, listOf(historical, fresh))
+        assertEquals(historical, saved.first())
+        assertEquals(fresh.copy(label = "Report", url = "https://example.com/report"), saved.last())
+    }
+
+    @Test fun invalidChangedOrDuplicateSourcesAreRejected() {
+        val source = CreatorProjectReference("a", "Reference", "https://example.com")
+        val task = researchTask(listOf(source))
+        listOf(listOf(source.copy(url = "")), listOf(source, source),
+            listOf(source, CreatorProjectReference("b", "Bad", "file:///tmp/private"))).forEach { proposed ->
+            assertTrue(runCatching { ResearchDeskPolicy.prepareSources(task, proposed) }.isFailure)
+        }
+        assertEquals(listOf(source), task.workspace.references)
+    }
+
+    @Test fun removingSourceDoesNotDeleteOrRewriteHistoricalEvidence() {
+        val source = CreatorProjectReference("a", "Reference", "https://example.com")
+        val stage = CreatorStageWork("historical", "research", evidence = listOf(evidence("e", source = "a")))
+        val task = researchTask(listOf(source)).let { it.copy(workspace = it.workspace.copy(stageWork = listOf(stage))) }
+        val saved = task.workspace.copy(references = ResearchDeskPolicy.prepareSources(task, emptyList()))
+        assertTrue(saved.references.isEmpty())
+        assertEquals(listOf(stage), saved.stageWork)
+        assertEquals("a", saved.stageWork.single().evidence.single().referenceId)
+    }
+
+    @Test fun readOnlyProjectsRejectSourceChanges() {
+        val source = CreatorProjectReference("a", "Reference", "https://example.com")
+        val base = researchTask(listOf(source))
+        listOf(base.copy(status = TaskStatus.DONE), base.copy(status = TaskStatus.SKIPPED),
+            base.copy(archivedAtMillis = 1L)).forEach { task ->
+            assertEquals(listOf(source), ResearchDeskPolicy.prepareSources(task, task.workspace.references))
+            assertTrue(runCatching { ResearchDeskPolicy.prepareSources(task, emptyList()) }.isFailure)
+        }
+    }
+
 }
