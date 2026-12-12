@@ -86,6 +86,10 @@ object CreatorStageWorkPolicy {
             }
         }
         ensureUnique(stage.checklist.map { it.id }, "stage checklist IDs")
+        val oldTasks = current.singleOrNull { it.workflowTemplateId == stage.workflowTemplateId && it.stageId == stage.stageId }?.checklist.orEmpty().associateBy { it.id }
+        require(stage.checklist.all { it == oldTasks[it.id] || it.title.isNotBlank() }) {
+            "Give changed or new stage tasks a title, or explicitly remove them."
+        }
         ensureUnique(stage.evidence.map { it.id }, "stage evidence IDs")
         ensureUnique(stage.decisions.map { it.id }, "stage decision IDs")
         ensureUnique(stage.linkedReferenceIds, "linked source IDs")
@@ -94,24 +98,26 @@ object CreatorStageWorkPolicy {
         // A stage may retain an earlier link to an item subsequently removed,
         // but cannot link a newly saved stage to another project's materials.
         val previous = find(task.workspace, stage.workflowTemplateId, stage.stageId)
+        fun uniqueIds(ids: List<String>): Set<String> = ids.groupingBy { it }.eachCount()
+            .filter { (id, count) -> id.isNotBlank() && count == 1 }.keys
         fun ensureOwnLinks(
             selected: List<String>, currentIds: Set<String>,
             previouslyLinked: List<String>, label: String,
         ) {
             require(selected.all { it in currentIds || it in previouslyLinked }) {
-                "Stage references an unknown $label; the original project was retained"
+                "Stage references an unknown or ambiguous $label; the original project was retained"
             }
         }
         ensureOwnLinks(
-            stage.linkedReferenceIds, task.workspace.references.map { it.id }.toSet(),
+            stage.linkedReferenceIds, uniqueIds(task.workspace.references.map { it.id }),
             previous?.linkedReferenceIds.orEmpty(), "source",
         )
         ensureOwnLinks(
-            stage.linkedAssetIds, task.workspace.assets.map { it.id }.toSet(),
+            stage.linkedAssetIds, uniqueIds(task.workspace.assets.map { it.id }),
             previous?.linkedAssetIds.orEmpty(), "asset",
         )
         ensureOwnLinks(
-            stage.linkedDeliverableIds, task.workspace.deliverables.map { it.id }.toSet(),
+            stage.linkedDeliverableIds, uniqueIds(task.workspace.deliverables.map { it.id }),
             previous?.linkedDeliverableIds.orEmpty(), "output",
         )
         // Retain historical missing pointers only on their original observation ID.
