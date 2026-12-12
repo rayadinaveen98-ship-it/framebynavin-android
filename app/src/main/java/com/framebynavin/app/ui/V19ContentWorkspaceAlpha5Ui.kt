@@ -74,20 +74,24 @@ internal fun V19PublishStudioAlpha5Dialog(
     onReviewHeld: () -> Unit = {},
     pendingDescriptionRecovery: V211PublishDescriptionRecovery? = null,
     onDescriptionRecoveryHandled: (Long) -> Unit = {},
+    session: PublishEditorSession? = null,
+    saveInFlight: Boolean = false,
 ) {
     val context = LocalContext.current
     val originalRevision = task.workspace.revision
-    val draftStore = remember { CreatorEditorDraftStore(context.applicationContext) }
-    val recovered = remember(task.id, originalRevision) {
-        draftStore.loadPublish(task.id, originalRevision)
+    // Activity supplies the IO-opened session. Standalone composable fixtures
+    // use the same claimed journal, never the legacy unscoped writer.
+    val activeSession = remember(task.id, originalRevision, session) {
+        session ?: PublishEditorSession.open(context, task, CreatorDataGate.generation(context))
     }
+    val recovered = activeSession.recovered
     val canonicalEditorState = remember(task.id, originalRevision) {
         task.workspace.deliverables.map(CreatorPublishWorkflow::ensureGate)
     }
-    var deliverables by remember(task.id, originalRevision) {
+    var deliverables by remember(activeSession) {
         mutableStateOf((recovered ?: canonicalEditorState).map(CreatorPublishWorkflow::ensureGate))
     }
-    var selectedId by remember(task.id, originalRevision) {
+    var selectedId by rememberSaveable(task.id, originalRevision) {
         mutableStateOf(deliverables.firstOrNull()?.id.orEmpty())
     }
     // Owner-approved historical text changes the unsaved editor only.
@@ -117,20 +121,18 @@ internal fun V19PublishStudioAlpha5Dialog(
     var pendingScriptTitleForId by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
 
     var draftWarningShown by remember(task.id, originalRevision) { mutableStateOf(false) }
-    LaunchedEffect(deliverables) {
+    LaunchedEffect(activeSession, deliverables, saveInFlight) {
+        if (saveInFlight) return@LaunchedEffect
         delay(350)
         val snapshot = deliverables
         val saveError = withContext(Dispatchers.IO) {
-            runCatching {
-            if (snapshot == canonicalEditorState) draftStore.clearPublish(task.id)
-            else draftStore.savePublish(task.id, originalRevision, snapshot)
-            }.exceptionOrNull()
+            runCatching { activeSession.autosave(snapshot, canonicalEditorState) }.exceptionOrNull()
         }
         if (saveError != null && !draftWarningShown) {
             draftWarningShown = true
             android.widget.Toast.makeText(
                 context,
-                "Could not save this draft. Reopen the project if a backup was restored.",
+                saveError.message ?: "Could not retain this Publish draft. Keep the editor open.",
                 android.widget.Toast.LENGTH_LONG,
             ).show()
         }
@@ -253,14 +255,22 @@ internal fun V19PublishStudioAlpha5Dialog(
                                     task.workspace.copy(revision = originalRevision, deliverables = deliverables),
                                 )
                             },
-                            enabled = !unrecordedPublishedEdits,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            enabled = !unrecordedPublishedEdits && !saveInFlight,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("publish-save-details"),
                             shape = RoundedCornerShape(15.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = RecRed),
                         ) { Text("SAVE PUBLISH DETAILS", fontWeight = FontWeight.Black) }
                     }
                 }
     }
+
+    if (saveInFlight) AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        title = { Text("Saving publication details") },
+        text = { Text("Keeping your submitted work safe.") },
+        confirmButton = {},
+    )
 
     val titleTarget = deliverables.firstOrNull { it.id == pendingScriptTitleForId }
     if (pendingScriptTitleForId != null) {
@@ -336,6 +346,51 @@ internal fun V19PublishStudioAlpha5Dialog(
                 }
             },
         )
+    }
+}
+
+/** Saved-only archived/skipped publication records. No draft session or writer. */
+@Composable
+internal fun SavedPublishReader(task: CreatorTask, onClose: () -> Unit) {
+    WorkspaceAdaptiveFrame {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.ArrowBack, "Close", tint = ProjectorIvory) }
+            Column(Modifier.weight(1f)) {
+                Text("PUBLISH STUDIO · SAVED RECORD", color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(task.title, color = ProjectorIvory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+            .padding(18.dp).testTag("publish-saved-reader"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Read only · archived or skipped project", color = MutedGold)
+            Alpha5PublishSummary(task.workspace.deliverables)
+            if (task.workspace.deliverables.isEmpty()) Alpha5Empty("No publication records saved.")
+            task.workspace.deliverables.forEach { output ->
+                Surface(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CinemaSurfaceRaised,
+                    border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(output.platform + " · " + output.format + " · " + output.status.name,
+                            color = MutedGold, fontSize = 13.sp)
+                        Text(output.title.ifBlank { "Untitled output" }, color = ProjectorIvory, fontSize = 18.sp)
+                        listOf("Description" to output.description, "Tags" to output.tags,
+                            "Cover concept" to output.thumbnailConcept, "Deadline" to output.deadlineLabel,
+                            "Saved link" to output.publishedUrl).filter { it.second.isNotBlank() }.forEach { (label, value) ->
+                            Text(label, color = MutedGold, fontSize = 12.sp)
+                            Text(value, color = ProjectorIvory)
+                        }
+                        if (output.publishedAtMillis > 0L) Text(
+                            "Recorded publication: " + DateFormat.getDateTimeInstance().format(Date(output.publishedAtMillis)),
+                            color = MutedText, fontSize = 13.sp)
+                        output.publishGate.forEach { gate -> Text(gate.title + " · " + gate.status.name, color = MutedText) }
+                        output.titleVariants.forEach { Text("Title option: " + it.text, color = MutedText) }
+                        output.thumbnailVariants.forEach { Text("Cover option: " + it.text, color = MutedText) }
+                        output.publicationHistory.asReversed().forEach { Alpha5HistoryCard(it) }
+                    }
+                }
+            }
+        }
     }
 }
 
