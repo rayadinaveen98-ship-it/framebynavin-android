@@ -145,6 +145,7 @@ case "${1:-}" in
     run_one discardNeverDeletesAnAlreadySavedTakeOrExternalFile 'com.framebynavin.app.data.V184QuickCaptureDraftTest#discardNeverDeletesAnAlreadySavedTakeOrExternalFile'
     ;;
   d33-native-preparation)
+    run_one preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow'
     run_one actualPreparationTaskSaveReturnsAndChangesOnlyChecklist 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#actualPreparationTaskSaveReturnsAndChangesOnlyChecklist'
     run_one closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation'
     ;;
