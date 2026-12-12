@@ -20,10 +20,13 @@ data class CreatorOutputCraftDraft(
     val versionNotes: String = "",
 )
 
-class CreatorOutputCraftDraftStore(context: Context) {
+class CreatorOutputCraftDraftStore(
+    context: Context,
+    expectedGeneration: Long = CreatorDataGate.generation(context.applicationContext),
+) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("creator_output_craft_drafts_cw4", Context.MODE_PRIVATE)
-    private val openedGeneration = CreatorDataGate.generation(appContext)
+    private val openedGeneration = expectedGeneration
 
     private fun key(projectId: String, outputId: String) =
         "cw4:${projectId.length}:$projectId:${outputId.length}:$outputId"
@@ -68,6 +71,23 @@ class CreatorOutputCraftDraftStore(context: Context) {
             check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
                 "Could not retain the Output Craft draft"
             }
+        }
+    }
+
+    /** Only clear an exact owner/revision. An incompatible earlier or newer
+     * record is not the draft the current screen is discarding or saving. */
+    fun clearExact(projectId: String, outputId: String, revision: Long) {
+        require(projectId.isNotBlank() && outputId.isNotBlank() && revision >= 0L)
+        val storageKey = key(projectId, outputId)
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
+            val raw = prefs.getString(storageKey, null) ?: return@withGeneration
+            val root = JSONObject(raw)
+            check(root.optString("projectId") == projectId && root.optString("outputId") == outputId) {
+                "Output draft identity changed. Keep the existing record."
+            }
+            if (root.optLong("revision", -1L) != revision ||
+                root.optLong("generation", -1L) != openedGeneration) return@withGeneration
+            check(prefs.edit().remove(storageKey).commit()) { "Could not clear the exact Output Craft draft" }
         }
     }
 
