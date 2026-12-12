@@ -21,13 +21,14 @@ import com.framebynavin.app.ui.theme.*
 
 /** First D33 increment: saved records only. No editable journal is mounted. */
 @Composable
-internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit) {
+internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
+    onEditTasks: (() -> Unit)? = null, initialSection: Int = 0) {
     val workspace = task.workspace
     val stages = PreparationDeskPolicy.stages(task)
     val historical = PreparationDeskPolicy.historical(task)
     val counts = PreparationDeskPolicy.counts(workspace.checklist.map { it.status })
     val context = LocalContext.current
-    var section by rememberSaveable(task.id) { mutableStateOf(0) }
+    var section by rememberSaveable(task.id, initialSection) { mutableStateOf(initialSection.coerceIn(0, 2)) }
     var expandedStage by rememberSaveable(task.id) { mutableStateOf("") }
     var openError by remember(task.id) { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
@@ -47,7 +48,7 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit) {
             }
             Text(task.title, color = ProjectorIvory, fontSize = 17.sp)
             Text(if (AdaptiveCreativeBrief.readOnly(task)) "Read only · closed project"
-                else "Saved overview · editing stays in the existing tools",
+                else "Saved overview · edit tasks in the shared Plan",
                 color = MutedText, fontSize = 13.sp)
             Spacer(Modifier.height(12.dp))
             TabRow(selectedTabIndex = section, containerColor = CinemaSurface, contentColor = ProjectorIvory) {
@@ -127,6 +128,9 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit) {
                     1 -> {
                         D33Panel("Saved project-wide tasks") {
                             D33Counts(counts)
+                            if (!AdaptiveCreativeBrief.readOnly(task) && onEditTasks != null) {
+                                Button(onClick = onEditTasks, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("d33-edit-tasks")) { Text("EDIT TASKS") }
+                            }
                             if (workspace.checklist.isEmpty()) Text("No saved tasks yet.", color = MutedText)
                             workspace.checklist.forEach { item ->
                                 HorizontalDivider(color = CinemaLine)
