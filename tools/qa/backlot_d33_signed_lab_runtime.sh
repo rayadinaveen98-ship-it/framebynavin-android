@@ -144,6 +144,10 @@ case "${1:-}" in
     run_one staleDraftIsNotRecoveredOrRewrittenAfterGenerationChange 'com.framebynavin.app.data.V184QuickCaptureDraftTest#staleDraftIsNotRecoveredOrRewrittenAfterGenerationChange'
     run_one discardNeverDeletesAnAlreadySavedTakeOrExternalFile 'com.framebynavin.app.data.V184QuickCaptureDraftTest#discardNeverDeletesAnAlreadySavedTakeOrExternalFile'
     ;;
+  research-asset-recovery)
+    run_one validSourceGetsOpenActionButLocalPathDoesNot 'com.framebynavin.app.ui.V196ResearchAssetUiTest#validSourceGetsOpenActionButLocalPathDoesNot'
+    run_one unsafeSourceHiddenButPersistedDocumentCanOpen 'com.framebynavin.app.ui.V196ResearchAssetUiTest#unsafeSourceHiddenButPersistedDocumentCanOpen'
+    ;;
   handoffs)
     run_one validSourceGetsOpenActionButLocalPathDoesNot 'com.framebynavin.app.ui.V196ResearchAssetUiTest#validSourceGetsOpenActionButLocalPathDoesNot'
     run_one unsafeSourceHiddenButPersistedDocumentCanOpen 'com.framebynavin.app.ui.V196ResearchAssetUiTest#unsafeSourceHiddenButPersistedDocumentCanOpen'
