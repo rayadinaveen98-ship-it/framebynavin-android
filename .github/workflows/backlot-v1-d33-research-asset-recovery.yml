@@ -1,0 +1,203 @@
+name: Backlot D33 research asset fixture recovery
+on:
+  push:
+    branches:
+      - stage/backlot-v1-dec30-20261205
+    paths:
+      - .github/workflows/backlot-v1-d33-research-asset-recovery.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: backlot-v1-d33-research-asset-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android-and-signed-pair:
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact application, unit-test and isolated Lab source
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=5ad7263a612e090230a9ba66ac6c823cd5a437c8
+          git diff --exit-code "$baseline" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase tools/qa/backlot_d33_signed_lab_runtime.sh
+          git diff --exit-code 7619dde057f5626efa1575574797349112db0213 HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase ':!app/src/androidTest/java/com/framebynavin/app/ui/V196ResearchAssetUiTest.kt'
+          bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
+          git rev-parse HEAD
+          grep -Fq 'applicationId = if (backlotLabMode) "com.framebynavin.app.lab"' app/build.gradle.kts
+          grep -Fq 'versionCode = 337' app/build.gradle.kts
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: true
+      - name: Measure available standard-runner memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/d33/build output/d33/apks
+          git rev-parse HEAD | tee output/d33/build/source-sha.txt
+          {
+            free -h
+            nproc
+            for file in /sys/fs/cgroup/{memory.max,memory.high,memory.events}; do
+              if [ -r "$file" ]; then printf '%s: ' "$file"; cat "$file"; fi
+            done
+          } | tee output/d33/build/runner-memory.txt
+          kib="$(awk '/^MemTotal:/{print $2}' /proc/meminfo)"
+          (( kib >= 13*1024*1024 ))
+          cap="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)"
+          if [[ "$cap" =~ ^[0-9]+$ ]]; then (( cap >= 13*1024*1024*1024 )); fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-D33-staged-signed-Lab-pair
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 48937746858
+          path: output/d33/prior-pair/
+      - name: Verify exact previously tested APK pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/d33/prior-pair && sha256sum -c SHA256SUMS)
+          echo 'a6fc7124cb324b22525ec2abd20506e3719efd0d35c4b33f884f276b53b08f6c  output/d33/prior-pair/app.apk' | sha256sum -c -
+          echo 'c49a28136ddcf866685d8e3ef7b7ded0e4d0caa77800dc558643993bc1b16e89  output/d33/prior-pair/test.apk' | sha256sum -c -
+      - name: Compile signed Lab Android test Kotlin
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:compilePersonalStableAndroidTestKotlin -PbacklotLab=true -PbacklotSignedOwnerTest=true \
+            --no-daemon --no-parallel --max-workers=1 --console=plain --stacktrace \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            2>&1 | tee output/d33/build/android-test-compile.log
+      - name: Release compiler memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --stop
+          mapfile -t pids < <(jps -l | awk '$2 == "org.jetbrains.kotlin.daemon.KotlinCompileDaemon" {print $1}')
+          for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+          for i in {1..20}; do
+            if ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'; then break; fi
+            sleep 1
+          done
+          ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'
+          free -h
+      - name: Package only corrected Lab instrumentation APK
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/d33/build/package.log
+      - name: Checkpoint unchanged app and corrected test APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t tests < <(find app/build/outputs/apk/androidTest/personalStable -type f -name '*.apk')
+          test "${#tests[@]}" = 1
+          cp output/d33/prior-pair/app.apk output/d33/apks/app.apk
+          cp "${tests[0]}" output/d33/apks/test.apk
+          (cd output/d33/apks && sha256sum app.apk test.apk > SHA256SUMS)
+          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          for key in app test; do
+            "$apksigner" verify --print-certs "output/d33/apks/$key.apk" > "output/d33/build/$key-cert.txt"
+            cert="$(sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "output/d33/build/$key-cert.txt")"
+            test "$cert" = f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0
+          done
+          cat output/d33/apks/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Backlot-D33-research-asset-recovery-pair
+          path: output/d33/apks/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-D33-research-asset-build-evidence
+          path: output/d33/build/
+          if-no-files-found: warn
+          retention-days: 14
+  offline-runtime:
+    needs: android-and-signed-pair
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [research-asset-recovery]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tested application and fixture paths match signed build exactly
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
+          mkdir -p output/d33/runtime
+          printf '%s\n' 7619dde057f5626efa1575574797349112db0213 > output/d33/runtime/signed-build-source-sha.txt
+          git rev-parse HEAD > output/d33/runtime/runtime-harness-sha.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-D33-research-asset-recovery-pair
+          path: output/d33/apks/
+      - name: Confirm the same signed Lab pair before any installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/d33/apks && sha256sum -c SHA256SUMS)
+          echo 'a6fc7124cb324b22525ec2abd20506e3719efd0d35c4b33f884f276b53b08f6c  output/d33/apks/app.apk' | sha256sum -c -
+          for key in app test; do
+            sha256sum "output/d33/apks/$key.apk"
+          done | tee output/d33/runtime/apk-sha256.txt
+          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          for key in app test; do
+            "$apksigner" verify --print-certs "output/d33/apks/$key.apk" > "output/d33/runtime/$key-cert.txt"
+            cert="$(sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "output/d33/runtime/$key-cert.txt")"
+            test "$cert" = f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0
+          done
+          "$(dirname "$apksigner")/aapt" dump badging output/d33/apks/app.apk > output/d33/runtime/package.txt
+          grep -F "package: name='com.framebynavin.app.lab'" output/d33/runtime/package.txt | grep -Fq "versionCode='337'"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash tools/qa/backlot_d33_signed_lab_runtime.sh ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-D33-${{ matrix.suite }}-runtime
+          path: output/d33/runtime/
+          if-no-files-found: warn
+          retention-days: 14
