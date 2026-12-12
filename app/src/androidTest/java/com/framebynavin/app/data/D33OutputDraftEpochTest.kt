@@ -72,6 +72,18 @@ class D33OutputDraftEpochTest {
         assertEquals(expected, current.load("project", "output", 4L))
     }
 
+    @Test fun learningCleanupWithCapturedEpochCannotClearPostRestoreDraft() {
+        val oldEpoch = CreatorDataGate.generation(isolated)
+        CreatorDataGate.invalidate(isolated)
+        val current = CreatorOutputLearningDraftStore(isolated)
+        val expected = CreatorOutputLearningDraft(expectation = "Retain after restore")
+        current.save("project", "output", 4L, expected)
+        assertTrue(runCatching {
+            CreatorOutputLearningDraftStore(isolated, oldEpoch).clearSaved("project", "output", 4L)
+        }.exceptionOrNull() is CreatorWriteConflict)
+        assertEquals(expected, current.load("project", "output", 4L))
+    }
+
     @Test fun staleLearningCannotSaveOrClearNewEpochDraft() {
         val old = CreatorOutputLearningDraftStore(isolated)
         old.save("project", "output", 4L, CreatorOutputLearningDraft(expectation = "old"))
