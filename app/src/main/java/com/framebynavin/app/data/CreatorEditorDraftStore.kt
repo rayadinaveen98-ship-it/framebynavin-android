@@ -193,7 +193,15 @@ class CreatorEditorDraftStore(context: Context) {
             }
             val matching = record != null && matchesPublishBase(record, projectId, revision)
             val decoded = if (matching) runCatching {
-                decodeDeliverables(requireNotNull(record?.optJSONArray("deliverables")))
+                val payload = requireNotNull(record?.optJSONArray("deliverables"))
+                val outputs = decodeDeliverables(payload)
+                // The old codec can omit invalid nested records or normalize identities.
+                // Hold any non-round-tripping payload intact instead of silently recovering less.
+                check(outputs.map { it.id }.distinct().size == outputs.size &&
+                    encodeDeliverables(outputs).toString() == payload.toString()) {
+                    "Publish draft requires earlier-draft review."
+                }
+                outputs
             }.getOrNull() else null
             if (decoded != null) {
                 publishClaims[base] = PublishClaim(raw, prefs.getString(scriptMutationKey(key), null))
