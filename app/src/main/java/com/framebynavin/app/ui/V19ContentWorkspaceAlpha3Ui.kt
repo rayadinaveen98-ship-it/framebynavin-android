@@ -146,6 +146,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     var appliedTemplate by remember { mutableStateOf("") }
     var showPreparationSuggestions by remember(task.id, originalRevision) { mutableStateOf(false) }
     var pendingTaskRemoval by remember(task.id, originalRevision) { mutableStateOf<CreatorChecklistItem?>(null) }
+    var pendingAssetRemoval by remember(task.id, originalRevision) { mutableStateOf<CreatorProjectAsset?>(null) }
     var pendingRemovalId by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
     var assetError by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
     var openError by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
@@ -424,7 +425,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                                     onOpen = { openError = CreatorWorkspaceExternalOpen.openAsset(context, asset.location) },
                                     onRemove = {
                                         openError = null
-                                        assets = assets.filterNot { it.id == asset.id }
+                                        pendingAssetRemoval = asset
                                     },
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -576,6 +577,23 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                 }) { Text("ADD SELECTED") }
             },
             dismissButton = { TextButton(onClick = { showPreparationSuggestions = false }) { Text("CANCEL") } },
+        )
+    }
+
+    pendingAssetRemoval?.let { asset ->
+        val usage = ResearchDeskPolicy.assetUsage(task.workspace, asset.id)
+        val unique = assets.count { it.id == asset.id } == 1 && assets.singleOrNull { it.id == asset.id } == asset
+        AlertDialog(
+            onDismissRequest = { pendingAssetRemoval = null },
+            title = { Text("Remove material reference?") },
+            text = { Text(if (!unique) "The material identity is ambiguous or changed. Review the collection before removing it."
+                else "Remove this reference from the Plan draft? The original file is not deleted. " +
+                    "Saved links in ${usage.stages.size} stage(s) and ${usage.observationCount} observation(s) will remain as historical pointers. Save Plan to commit.") },
+            confirmButton = { TextButton(enabled = unique && !briefReadOnly, onClick = {
+                if (assets.singleOrNull { it.id == asset.id } == asset) assets = assets.filterNot { it.id == asset.id }
+                pendingAssetRemoval = null
+            }) { Text("REMOVE REFERENCE") } },
+            dismissButton = { TextButton(onClick = { pendingAssetRemoval = null }) { Text("CANCEL") } },
         )
     }
 
