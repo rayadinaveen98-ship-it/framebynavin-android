@@ -144,6 +144,11 @@ case "${1:-}" in
     run_one staleDraftIsNotRecoveredOrRewrittenAfterGenerationChange 'com.framebynavin.app.data.V184QuickCaptureDraftTest#staleDraftIsNotRecoveredOrRewrittenAfterGenerationChange'
     run_one discardNeverDeletesAnAlreadySavedTakeOrExternalFile 'com.framebynavin.app.data.V184QuickCaptureDraftTest#discardNeverDeletesAnAlreadySavedTakeOrExternalFile'
     ;;
+  d33-native-recreation)
+    run_one dirtyTaskEditorRecoversAfterRecreationAndSavesExactlyOnce 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#dirtyTaskEditorRecoversAfterRecreationAndSavesExactlyOnce'
+    run_one dirtyPreparationStageRecoversExactOwnerAfterRecreation 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#dirtyPreparationStageRecoversExactOwnerAfterRecreation'
+    run_one materialsSearchAndSelectedSectionSurvivesRecreationWithoutWrites 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#materialsSearchAndSelectedSectionSurvivesRecreationWithoutWrites'
+    ;;
   d33-native-preparation)
     run_one preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow'
     run_one actualPreparationTaskSaveReturnsAndChangesOnlyChecklist 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#actualPreparationTaskSaveReturnsAndChangesOnlyChecklist'
