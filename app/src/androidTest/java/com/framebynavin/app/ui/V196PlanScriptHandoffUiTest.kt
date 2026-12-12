@@ -41,10 +41,14 @@ class V196PlanScriptHandoffUiTest {
         var savedId: String? = null
         var savedRevision = -1L
         var savedContext = ""
+        val project = task()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val planSession = PlanEditorSession.open(context, project, CreatorDataGate.generation(context))
         setFixture {
             FrameByNavinTheme {
                 V19ContentWorkspaceAlpha3Dialog(
-                    task = task(),
+                    task = project,
+                    session = planSession,
                     onDismiss = {},
                     onSave = { _, _, _ -> },
                     onSaveAndScript = { id, revision, workspace ->
