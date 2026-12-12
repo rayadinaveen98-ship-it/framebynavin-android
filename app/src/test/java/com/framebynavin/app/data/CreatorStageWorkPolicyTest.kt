@@ -146,4 +146,36 @@ class CreatorStageWorkPolicyTest {
         assertEquals(withStage.stageWork, safe.stageWork)
         assertFalse(safe.isEmpty())
     }
+
+    @Test fun newLinksCannotChooseAmbiguousMaterialsButExistingPointersSurvive() {
+        val task = review()
+        val saved = task.copy(workspace = CreatorStageWorkPolicy.put(task, work("evidence")))
+        val ambiguous = saved.copy(workspace = saved.workspace.copy(
+            references = saved.workspace.references + saved.workspace.references.single().copy(label = "Other"),
+            assets = saved.workspace.assets + saved.workspace.assets.single().copy(label = "Other"),
+            deliverables = saved.workspace.deliverables + saved.workspace.deliverables.single().copy(title = "Other"),
+        ))
+        val retained = CreatorStageWorkPolicy.put(ambiguous, work("evidence", "Updated context"))
+        assertEquals(listOf("ref-1"), retained.stageWork.single().linkedReferenceIds)
+        assertEquals(listOf("asset-1"), retained.stageWork.single().linkedAssetIds)
+        assertEquals(listOf("main"), retained.stageWork.single().linkedDeliverableIds)
+        assertThrows(IllegalArgumentException::class.java) {
+            CreatorStageWorkPolicy.put(ambiguous, work("script"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CreatorStageWorkPolicy.put(ambiguous, work("evidence").copy(evidence =
+                work("evidence").evidence + CreatorStageEvidence(id = "new", claim = "New", referenceId = "ref-1")))
+        }
+    }
+
+    @Test fun changedOrNewStageTaskCannotBeBlankButUnchangedHistoricalTitleSurvives() {
+        val task = review()
+        val original = work("evidence")
+        assertThrows(IllegalArgumentException::class.java) {
+            CreatorStageWorkPolicy.put(task, original.copy(checklist = listOf(CreatorStageChecklistItem(id = "new", title = " "))))
+        }
+        val historical = original.copy(checklist = listOf(CreatorStageChecklistItem(id = "old", title = "")))
+        val saved = task.copy(workspace = task.workspace.copy(stageWork = listOf(historical)))
+        assertEquals(historical.checklist, CreatorStageWorkPolicy.put(saved, historical.copy(notes = "New notes")).stageWork.single().checklist)
+    }
 }
