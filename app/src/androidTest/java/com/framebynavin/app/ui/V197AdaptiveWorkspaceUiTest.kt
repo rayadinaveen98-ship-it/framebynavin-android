@@ -49,10 +49,12 @@ class V197AdaptiveWorkspaceUiTest {
 
     @Test fun planFooterActionsAreFullyVisibleNotJustClickable() {
         val project = task()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val planSession = PlanEditorSession.open(context, project, CreatorDataGate.generation(context))
         setFixture {
             FrameByNavinTheme {
                 V19ContentWorkspaceAlpha3Dialog(
-                    task = project, onDismiss = {},
+                    task = project, session = planSession, onDismiss = {},
                     onSave = { _, _, _ -> }, onSaveAndScript = { _, _, _ -> },
                 )
             }
@@ -122,10 +124,12 @@ class V197AdaptiveWorkspaceUiTest {
 
     @Test fun selectedTabIsReachableBeyondInitialHorizontalViewport() {
         val project = task()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val planSession = PlanEditorSession.open(context, project, CreatorDataGate.generation(context))
         setFixture {
             FrameByNavinTheme {
                 V19ContentWorkspaceAlpha3Dialog(
-                    task = project, onDismiss = {},
+                    task = project, session = planSession, onDismiss = {},
                     onSave = { _, _, _ -> }, onSaveAndScript = { _, _, _ -> },
                 )
             }
