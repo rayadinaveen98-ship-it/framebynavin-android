@@ -26,12 +26,15 @@ data class CreatorOutputLearningDraft(
  * a new restore generation. Explicit output learning snapshots are saved only
  * by TaskStore.appendOutputLearning, never by this journal.
  */
-class CreatorOutputLearningDraftStore(context: Context) {
+class CreatorOutputLearningDraftStore(
+    context: Context,
+    expectedGeneration: Long = CreatorDataGate.generation(context.applicationContext),
+) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(
         "creator_output_learning_drafts_ux051e", Context.MODE_PRIVATE,
     )
-    private val openedGeneration = CreatorDataGate.generation(app)
+    private val openedGeneration = expectedGeneration
 
     private fun key(projectId: String, outputId: String) =
         "learning:${projectId.length}:$projectId:${outputId.length}:$outputId"
