@@ -27,6 +27,9 @@ internal class V390CreatorProjectDeletionCleanup(context: Context) {
         check(store.tasksFlow.first().none { it.id in pending && it.archivedAtMillis >= 0L }) {
             "A project deletion ID is live again; owner review is required"
         }
+        // Fence first, then purge active, held and marker records. A replay
+        // after interruption remains authorized by the canonical intent.
+        ReviewedProjectDraftCleanup.purge(app, pending)
         IdeaVaultStore(app).unlinkDeletedProjects(pending)
         CreatorPostPublishStore(app).deleteForProjects(pending)
         ScriptStudioStore(app).deleteForProjects(pending)
