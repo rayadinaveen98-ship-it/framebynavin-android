@@ -59,6 +59,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         private const val STATE_EDITOR_MODE = "content_project_editor_mode"
         private const val STATE_PLAN_BRIEF = "d30_plan_brief"
         private const val STATE_PREPARATION_TASKS = "d33_preparation_tasks"
+        private const val STATE_PREPARATION_STAGE_TEMPLATE = "d33_preparation_stage_template"
         private const val STATE_PLAN_SECTION = "d30_plan_section"
         private const val STATE_STAGE_ID = "cw3_selected_stage_id"
         private const val STATE_OBSERVATION_ID = "d31_selected_observation_id"
@@ -96,6 +97,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var planOpenBrief by mutableStateOf(false)
     private var preparationTasks by mutableStateOf(false)
     private var preparationSection by mutableStateOf(0)
+    private var preparationStageTemplate by mutableStateOf("")
+    private var restoredPreparationTasks = false
+    private var restoredPreparationStageTemplate = ""
     private var planOpenSection by mutableStateOf("")
     private var planResearchCollection by mutableStateOf("Sources")
     private var pendingStageToolMode by mutableStateOf<Alpha6WorkspaceMode?>(null)
@@ -134,12 +138,13 @@ class ContentWorkspaceActivity : ComponentActivity() {
         }?.takeUnless { it == Alpha6WorkspaceMode.HUB }
         restorePlanBrief = savedInstanceState?.getBoolean(STATE_PLAN_BRIEF) == true
         restorePlanSection = savedInstanceState?.getString(STATE_PLAN_SECTION).orEmpty()
-        preparationTasks = savedInstanceState?.getBoolean(STATE_PREPARATION_TASKS) == true
+        restoredPreparationTasks = savedInstanceState?.getBoolean(STATE_PREPARATION_TASKS) == true
+        restoredPreparationStageTemplate = savedInstanceState?.getString(STATE_PREPARATION_STAGE_TEMPLATE).orEmpty()
         planResearchCollection = savedInstanceState?.getString(STATE_RESEARCH_COLLECTION)?.takeIf { it in setOf("Sources", "Materials", "Observations") } ?: "Sources"
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID).orEmpty()
         setContent {
             FrameByNavinTheme {
-                LaunchedEffect(mode) { if (mode == Alpha6WorkspaceMode.HUB) preparationTasks = false }
+                LaunchedEffect(mode) { if (mode == Alpha6WorkspaceMode.HUB) { preparationTasks = false; preparationStageTemplate = "" } }
                 val planTask = task?.takeIf { mode == Alpha6WorkspaceMode.PROJECT && !AdaptiveCreativeBrief.readOnly(it) }
                 LaunchedEffect(planTask?.id, planTask?.workspace?.revision, loadedGeneration) {
                     if (planTask == null) {
@@ -266,6 +271,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         mode == Alpha6WorkspaceMode.PREPARATION -> D33PreparationDesk(task!!,
                             onClose = { mode = Alpha6WorkspaceMode.HUB },
                             initialSection = preparationSection,
+                            onEditStage = { key -> openPreparationStage(key) },
                             onEditTasks = {
                                 if (!AdaptiveCreativeBrief.readOnly(task!!)) {
                                     preparationTasks = true
@@ -353,6 +359,15 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             },
                             requestedObservationId = selectedObservationId,
                             researchOrigin = selectedResearchTemplate.isNotBlank(),
+                            preparationOrigin = preparationStageTemplate.isNotBlank(),
+                            onReturnPreparation = { revision, edited ->
+                                val current = task!!
+                                val persisted = CreatorStageWorkPolicy.find(current.workspace, edited.workflowTemplateId, edited.stageId)
+                                    ?: CreatorStageWork(edited.workflowTemplateId, edited.stageId)
+                                pendingStageToolDraft = revision to edited
+                                pendingStageToolMode = Alpha6WorkspaceMode.PREPARATION
+                                if (edited == persisted) discardStageEditor() else confirmEditorClose = true
+                            },
                             researchNavigationPending = confirmEditorClose || stageSwitchSaveInFlight,
                             onReturnResearch = { revision, edited ->
                                 pendingStageToolDraft = revision to edited
@@ -361,7 +376,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             },
                             onSave = { revision, edited ->
                                 saveStageWork(task!!.id, revision, edited,
-                                    nextMode = if (selectedResearchTemplate.isNotBlank()) Alpha6WorkspaceMode.PROJECT else Alpha6WorkspaceMode.HUB)
+                                    nextMode = if (preparationStageTemplate.isNotBlank()) Alpha6WorkspaceMode.PREPARATION
+                                    else if (selectedResearchTemplate.isNotBlank()) Alpha6WorkspaceMode.PROJECT else Alpha6WorkspaceMode.HUB)
                             },
                             onOpenMainTool = { destination, revision, edited ->
                                 pendingStageToolDraft = revision to edited
@@ -806,6 +822,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         outState.putString(STATE_EDITOR_MODE, mode.name)
         outState.putBoolean(STATE_PLAN_BRIEF, planOpenBrief)
         outState.putBoolean(STATE_PREPARATION_TASKS, preparationTasks)
+        outState.putString(STATE_PREPARATION_STAGE_TEMPLATE, preparationStageTemplate)
         outState.putString(STATE_PLAN_SECTION, planOpenSection)
         outState.putString(STATE_RESEARCH_COLLECTION, planResearchCollection)
         outState.putString(STATE_STAGE_ID, selectedStageId)
@@ -821,6 +838,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
         scriptStudio = null
         planSession = null
         stageSession = null
+        preparationTasks = false
+        preparationStageTemplate = ""
         draftBlocker = null
         mode = Alpha6WorkspaceMode.HUB
         confirmEditorClose = false
@@ -891,7 +910,11 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         Alpha6WorkspaceMode.OUTPUT -> mode = Alpha6WorkspaceMode.OUTPUT
                         Alpha6WorkspaceMode.STAGE -> {
                             val savedId = selectedStageId.takeIf { restore == Alpha6WorkspaceMode.STAGE }
-                            if (restore == Alpha6WorkspaceMode.STAGE && selectedResearchTemplate.isNotBlank()) {
+                            if (restore == Alpha6WorkspaceMode.STAGE && restoredPreparationStageTemplate.isNotBlank()) {
+                                val key = ResearchDeskPolicy.StageKey(restoredPreparationStageTemplate, savedId.orEmpty())
+                                restoredPreparationStageTemplate = ""
+                                openPreparationStage(key)
+                            } else if (restore == Alpha6WorkspaceMode.STAGE && selectedResearchTemplate.isNotBlank()) {
                                 openResearchObservation(loaded, ResearchDeskPolicy.ObservationTarget(
                                     ResearchDeskPolicy.StageKey(selectedResearchTemplate, savedId.orEmpty()), selectedObservationId))
                             } else openStage(savedId ?: CreatorWorkflowEngine.currentStage(loaded).id)
@@ -902,6 +925,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         Alpha6WorkspaceMode.LEARN -> mode = Alpha6WorkspaceMode.LEARN
                         Alpha6WorkspaceMode.PROJECT -> {
                             if (restore == Alpha6WorkspaceMode.PROJECT) {
+                                preparationTasks = restoredPreparationTasks && !AdaptiveCreativeBrief.readOnly(loaded)
+                                restoredPreparationTasks = false
                                 planOpenBrief = restorePlanBrief
                                 planOpenSection = restorePlanSection.takeIf {
                                     it in setOf("OVERVIEW", "BRIEF", "RESEARCH", "ASSETS", "PRODUCTION", "DELIVERABLES", "LEARN")
@@ -1429,6 +1454,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 android.widget.Toast.LENGTH_LONG).show()
             return
         }
+        preparationStageTemplate = ""
         selectedStageId = target.owner.stageId
         selectedObservationId = target.evidenceId
         selectedResearchTemplate = target.owner.templateId
@@ -1538,6 +1564,19 @@ class ContentWorkspaceActivity : ComponentActivity() {
      * CW3 Stage Desk saves only its exact project + stage identity. No unrelated
      * workspace editors, workflow progress, reminders, or publication changes.
      */
+    private fun openPreparationStage(key: ResearchDeskPolicy.StageKey) {
+        val current = task ?: return
+        if (!PreparationDeskPolicy.canEditStage(current, key)) {
+            preparationStageTemplate = ""
+            preparationSection = 0
+            mode = Alpha6WorkspaceMode.PREPARATION
+            android.widget.Toast.makeText(applicationContext, "This preparation stage is no longer editable.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        openStage(key.stageId)
+        preparationStageTemplate = key.templateId
+    }
+
     private fun openStage(stageId: String) {
         val current = task ?: return
         val exists = CreatorWorkflowEngine.templateFor(current).stages.any { it.id == stageId }
@@ -1545,6 +1584,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
             android.widget.Toast.makeText(applicationContext, "The selected stage is unavailable.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
+        preparationStageTemplate = ""
         selectedStageId = stageId
         selectedObservationId = ""
         selectedResearchTemplate = ""
@@ -1553,6 +1593,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
 
     private fun finishStageNavigation(nextMode: Alpha6WorkspaceMode, current: CreatorTask) {
         stageSession = null
+        preparationStageTemplate = ""
+        if (nextMode == Alpha6WorkspaceMode.PREPARATION) preparationSection = 0
         confirmEditorClose = false
         pendingStageToolMode = null
         pendingStageToolDraft = null
@@ -1621,6 +1663,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 }
                                 session.journal.requireClaimed(projectId, expectedWorkspaceRevision,
                                     session.templateId, session.stageId)
+                                if (nextMode == Alpha6WorkspaceMode.PREPARATION) check(
+                                    PreparationDeskPolicy.canEditStage(latest, ResearchDeskPolicy.StageKey(session.templateId, session.stageId))) {
+                                    "This preparation stage is no longer editable. Your draft is retained."
+                                }
                                 val updated = CreatorStageWorkPolicy.put(latest, edited)
                                 if (updated == latest.workspace) latest
                                 else {
