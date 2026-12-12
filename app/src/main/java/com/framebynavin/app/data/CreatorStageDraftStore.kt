@@ -121,6 +121,18 @@ class CreatorStageDraftStore(context: Context) {
         }
     }
 
+    fun requireClaimed(projectId: String, revision: Long, templateId: String, stageId: String) {
+        val key = key(projectId, templateId, stageId)
+        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+            val claim = checkNotNull(claims[Base(key, revision)]) { "Stage claim is unavailable." }
+            val raw = prefs.getString(key, null)
+            check(raw != null && raw == claim.raw && prefs.getString(mutation(key), null) == claim.mutation &&
+                matches(JSONObject(raw), projectId, revision, templateId, stageId)) {
+                "The submitted stage draft changed. Reopen the latest project."
+            }
+        }
+    }
+
     /** Evidence of retained earlier content, not a recovery or rebase operation. */
     fun heldCount(projectId: String, templateId: String, stageId: String): Int =
         CreatorDataGate.withGeneration(appContext, generationAtOpen) {
