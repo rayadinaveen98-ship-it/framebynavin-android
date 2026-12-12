@@ -529,7 +529,7 @@ private fun CW52Field(
     Spacer(Modifier.height(4.dp))
     OutlinedTextField(
         value = value, onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("ux051d-field-" + label.lowercase(java.util.Locale.ROOT).replace(' ', '-')),
         placeholder = { Text(hint) }, minLines = minLines, enabled = enabled,
         shape = RoundedCornerShape(13.dp),
     )
