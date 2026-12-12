@@ -90,6 +90,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var learningSaveInFlight by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
     private var confirmEditorClose by mutableStateOf(false)
+    private var draftBlocker by mutableStateOf<WorkspaceDraftConflictPolicy.Blocked?>(null)
     /** A stage-tool switch is only performed after the existing discard confirmation. */
     private var planOpenBrief by mutableStateOf(false)
     private var planOpenSection by mutableStateOf("")
@@ -567,7 +568,40 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         )
                     }
 
-                    if (stageSwitchSaveInFlight && mode == Alpha6WorkspaceMode.STAGE && !confirmEditorClose) {
+                    draftBlocker?.let { blocker ->
+                        val busy = researchSwitchInFlight || stageSwitchSaveInFlight
+                        val canHoldPlan = mode == Alpha6WorkspaceMode.PROJECT
+                        AlertDialog(
+                            onDismissRequest = { if (!busy) draftBlocker = null },
+                            title = { Text("Review other unsaved work") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Your submitted draft is retained. Another workspace has a pending or unreadable draft; the project was not changed.")
+                                    blocker.conflicts.forEach { conflict ->
+                                        Text(conflict.owner.label + " · " + conflict.detail, color = MutedGold)
+                                    }
+                                    Text(if (canHoldPlan)
+                                        "Keep this draft active, or explicitly move it to Earlier drafts so the other workspace can be reviewed. Earlier drafts are not automatically reapplied; review or export the retained copy."
+                                        else "You can leave this submitted draft active and review the other workspace. Keeping both active may still prevent either from saving.")
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(enabled = !busy, onClick = { leaveBlockedEditor(holdPlan = false) }) {
+                                    Text("KEEP DRAFT & CLOSE")
+                                }
+                            },
+                            dismissButton = {
+                                Column {
+                                    if (canHoldPlan) TextButton(enabled = !busy, onClick = { leaveBlockedEditor(holdPlan = true) }) {
+                                        Text("MOVE TO EARLIER DRAFTS & CLOSE")
+                                    }
+                                    TextButton(enabled = !busy, onClick = { draftBlocker = null }) { Text("KEEP EDITING") }
+                                }
+                            },
+                        )
+                    }
+
+                    if (stageSwitchSaveInFlight && mode == Alpha6WorkspaceMode.STAGE && !confirmEditorClose && draftBlocker == null) {
                         AlertDialog(
                             onDismissRequest = {},
                             properties = androidx.compose.ui.window.DialogProperties(
@@ -583,7 +617,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         )
                     }
 
-                    if (confirmEditorClose && mode != Alpha6WorkspaceMode.HUB) {
+                    if (confirmEditorClose && mode != Alpha6WorkspaceMode.HUB && draftBlocker == null) {
                         val stageSwitch = mode == Alpha6WorkspaceMode.STAGE &&
                             pendingStageToolMode != null
                         val pendingStage = if (stageSwitch) pendingStageToolDraft else null
@@ -761,6 +795,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         scriptStudio = null
         planSession = null
         stageSession = null
+        draftBlocker = null
         mode = Alpha6WorkspaceMode.HUB
         confirmEditorClose = false
         pendingStageToolMode = null
@@ -1228,7 +1263,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     else if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
                     else mode = Alpha6WorkspaceMode.HUB
                 }.onFailure {
-                    if (isPlan) android.widget.Toast.makeText(applicationContext,
+                    if (isPlan && it is WorkspaceDraftConflictPolicy.Blocked) {
+                        confirmEditorClose = false
+                        draftBlocker = it
+                    } else if (isPlan) android.widget.Toast.makeText(applicationContext,
                         it.message ?: "Could not save Plan. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
                     else error = it.message ?: "Could not save the workspace. Your previous project data was retained."
                 }
@@ -1283,6 +1321,52 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 }
             } finally {
                 researchSwitchInFlight = false
+                saveGate.end()
+            }
+        }
+    }
+
+    /** Only offered after a submitted draft has already been journaled and
+     * canonical save rejected for an independent draft. Never silently rebase. */
+    private fun leaveBlockedEditor(holdPlan: Boolean) {
+        val current = task ?: return
+        if (draftBlocker == null || researchSwitchInFlight || stageSwitchSaveInFlight) return
+        val plan = planSession.takeIf { mode == Alpha6WorkspaceMode.PROJECT }
+        val stage = stageSession.takeIf { mode == Alpha6WorkspaceMode.STAGE }
+        if (plan == null && stage == null) return
+        if (holdPlan && plan == null) return
+        if (plan != null && !plan.matches(current, loadedGeneration)) return
+        if (stage != null && !stage.matches(current, selectedStageId, loadedGeneration)) return
+        if (!saveGate.tryBegin()) return
+        if (plan != null) researchSwitchInFlight = true else stageSwitchSaveInFlight = true
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (plan != null) plan.finish {
+                            if (holdPlan) plan.journal.holdClaimedProject(plan.projectId, plan.revision)
+                            else plan.journal.requireClaimedProject(plan.projectId, plan.revision)
+                        } else checkNotNull(stage).finish {
+                            stage.journal.requireClaimed(stage.projectId, stage.revision, stage.templateId, stage.stageId)
+                        }
+                    }
+                }
+                result.onSuccess {
+                    draftBlocker = null
+                    confirmEditorClose = false
+                    pendingStageToolMode = null
+                    pendingStageToolDraft = null
+                    planSession = null
+                    stageSession = null
+                    mode = Alpha6WorkspaceMode.HUB
+                }.onFailure {
+                    android.widget.Toast.makeText(applicationContext,
+                        it.message ?: "Could not retain the exact draft. Keep this editor open.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                researchSwitchInFlight = false
+                stageSwitchSaveInFlight = false
                 saveGate.end()
             }
         }
@@ -1521,7 +1605,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     confirmEditorClose = false
                     pendingStageToolMode = null
                     pendingStageToolDraft = null
-                    android.widget.Toast.makeText(applicationContext, it.message ?: "Could not save the stage. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
+                    if (it is WorkspaceDraftConflictPolicy.Blocked) draftBlocker = it
+                    else android.widget.Toast.makeText(applicationContext, it.message ?: "Could not save the stage. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
                 }
             } finally {
                 stageSwitchSaveInFlight = false
