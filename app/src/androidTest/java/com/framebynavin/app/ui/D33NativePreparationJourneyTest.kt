@@ -106,6 +106,99 @@ class D33NativePreparationJourneyTest {
         assertEquals(before.publishedAtMillis, after.publishedAtMillis)
     }
 
+    @Test fun dirtyTaskEditorRecoversAfterRecreationAndSavesExactlyOnce() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(TaskStatus.WORKING)
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        val drafts = CreatorEditorDraftStore(context)
+        open(task) { scenario ->
+            click(hasText("Tasks") and hasClickAction(), scroll = false)
+            click(hasTestTag("d33-edit-tasks"))
+            await(hasTestTag("d33-save-tasks"))
+            click(hasText("Status: To do · change") and hasClickAction())
+            compose.waitUntil(15_000L) {
+                drafts.loadProject(task.id, before.workspace.revision)?.checklist
+                    ?.singleOrNull()?.status == CreatorChecklistStatus.DONE
+            }
+            assertEquals(before.workspace, stored(task.id).workspace)
+            scenario.recreate()
+            await(hasTestTag("d33-save-tasks"))
+            await(hasText("Status: Done · change"))
+            click(hasTestTag("d33-save-tasks"), scroll = false)
+            await(hasTestTag("d33-preparation-desk"))
+            await(hasText("0 to do · 1 done · 0 skipped"))
+        }
+        val after = stored(task.id)
+        assertEquals(before.workspace.revision + 1, after.workspace.revision)
+        assertEquals(CreatorChecklistStatus.DONE, after.workspace.checklist.single().status)
+        assertEquals(before.workspace, after.workspace.copy(revision = before.workspace.revision,
+            checklist = before.workspace.checklist))
+        assertEquals(before.workflowStageIndex, after.workflowStageIndex)
+        assertNull(drafts.loadProject(task.id, before.workspace.revision))
+    }
+
+    @Test fun dirtyPreparationStageRecoversExactOwnerAfterRecreation() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(TaskStatus.WORKING).let { it.copy(
+            contentDna = it.contentDna.copy(archetypeId = "analysis")) }
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        val template = CreatorWorkflowEngine.templateFor(before)
+        val drafts = CreatorStageDraftStore(context)
+        val notes = "QA recovered preparation notes"
+        open(task) { scenario ->
+            click(hasTestTag("d33-edit-stage-structure"))
+            await(hasTestTag("cw3-stage-desk"))
+            compose.onNodeWithTag("cw3-stage-notes").performScrollTo().performTextReplacement(notes)
+            compose.waitUntil(15_000L) {
+                drafts.load(task.id, before.workspace.revision, template.id, "structure")?.notes == notes
+            }
+            assertEquals(before.workspace, stored(task.id).workspace)
+            scenario.recreate()
+            await(hasTestTag("cw3-stage-desk"))
+            await(hasText("PREPARATION DESK · STAGE WORK"))
+            compose.onNodeWithTag("cw3-stage-notes").assertTextContains(notes)
+            click(hasTestTag("cw3-save-stage"))
+            await(hasTestTag("d33-preparation-desk"))
+        }
+        val after = stored(task.id)
+        assertEquals(notes, checkNotNull(CreatorStageWorkPolicy.find(after.workspace, template.id, "structure")).notes)
+        assertEquals(before.workspace.revision + 1, after.workspace.revision)
+        assertEquals(before.workspace, after.workspace.copy(revision = before.workspace.revision,
+            stageWork = before.workspace.stageWork))
+        assertEquals(before.workflowStageIndex, after.workflowStageIndex)
+        assertNull(drafts.load(task.id, before.workspace.revision, template.id, "structure"))
+    }
+
+    @Test fun materialsSearchAndSelectedSectionSurviveRecreationWithoutWrites() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val seed = project(TaskStatus.WORKING)
+        val task = seed.copy(workspace = seed.workspace.copy(references = seed.workspace.references +
+            CreatorProjectReference(id = "unsafe", label = "Unsafe sample", url = "javascript:alert(1)")))
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        open(task) { scenario ->
+            click(hasText("Materials") and hasClickAction(), scroll = false)
+            await(hasText("QA reference"))
+            await(hasText("Unsafe sample"))
+            compose.onAllNodes(hasText("OPEN SOURCE")).assertCountEquals(1)
+            compose.onNodeWithTag("d33-material-search").performTextReplacement("Unsafe")
+            await(hasText("Unsafe sample"))
+            compose.onNodeWithText("QA reference").assertDoesNotExist()
+            compose.onNodeWithText("OPEN SOURCE").assertDoesNotExist()
+            scenario.recreate()
+            await(hasTestTag("d33-preparation-desk"))
+            await(hasTestTag("d33-material-search"))
+            compose.onNodeWithTag("d33-material-search").assertTextContains("Unsafe")
+            await(hasText("Unsafe sample"))
+            compose.onNodeWithText("QA reference").assertDoesNotExist()
+            compose.onNodeWithText("OPEN SOURCE").assertDoesNotExist()
+        }
+        assertEquals(before.workspace, stored(task.id).workspace)
+        assertEquals(before.workflowStageIndex, stored(task.id).workflowStageIndex)
+    }
+
     @Test fun closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation() {
         HardeningTestEnvironment.requireCiEmulator()
         val task = project(TaskStatus.DONE)
