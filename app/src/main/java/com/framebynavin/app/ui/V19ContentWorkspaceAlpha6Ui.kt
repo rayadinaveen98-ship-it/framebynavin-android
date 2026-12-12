@@ -42,6 +42,7 @@ internal fun V19ContentWorkspaceAlpha6Hub(
     onOpenOutputCraft: () -> Unit = onOpenProject,
     onOpenBoard: () -> Unit = onOpenProject,
     onOpenLearning: () -> Unit = onOpenProject,
+    onOpenPreparation: (() -> Unit)? = null,
 ) {
     val workspace = task.workspace
     val overview = V405WorkspaceOverviewPolicy.snapshot(task)
@@ -371,6 +372,24 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                                 color = MutedText, fontSize = 12.sp, lineHeight = 16.sp)
                         }
                         Icon(Icons.Outlined.ArrowForward, null, tint = RecRed, modifier = Modifier.size(21.dp))
+                    }
+                }
+                if (onOpenPreparation != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        onClick = onOpenPreparation,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 86.dp).testTag("d33-preparation-entry"),
+                        shape = RoundedCornerShape(17.dp), color = CinemaSurfaceRaised,
+                        border = BacklotUX10Tokens.quietBorder(CinemaLine),
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Preparation Desk", color = ProjectorIvory, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                Text("Saved tasks, workflow context and materials", color = MutedText,
+                                    fontSize = 12.sp, lineHeight = 16.sp)
+                            }
+                            Icon(Icons.Outlined.ArrowForward, null, tint = MutedGold, modifier = Modifier.size(21.dp))
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
