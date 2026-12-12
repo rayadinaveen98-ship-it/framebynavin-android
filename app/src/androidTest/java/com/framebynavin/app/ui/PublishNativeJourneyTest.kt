@@ -112,6 +112,31 @@ class PublishNativeJourneyTest {
         assertEquals(before.workspace, stored(task.id).workspace)
     }
 
+    @Test fun skippedLearningReaderClosesWithoutClearingRetainedReflection() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(TaskStatus.SKIPPED)
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        val output = before.workspace.deliverables.single()
+        val draft = CreatorOutputLearningDraft(expectation = "Retain unpublished reflection")
+        val journal = CreatorOutputLearningDraftStore(context)
+        journal.save(task.id, output.id, before.workspace.revision, draft)
+        val intent = Intent(context, ContentWorkspaceActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(ContentWorkspaceActivity.EXTRA_PROJECT_ID, task.id)
+        ActivityScenario.launch<ContentWorkspaceActivity>(intent).use {
+            await(hasText("WORKING STUDIO"))
+            click(hasTestTag("ux051d-open-output-learning"))
+            await(hasTestTag("ux051d-output-learning"))
+            compose.onNodeWithTag("ux051d-save-learning").assertDoesNotExist()
+            click(hasContentDescription("Back to workspace") and hasClickAction(), scroll = false)
+            click(hasText("DISCARD & CLOSE") and hasClickAction(), scroll = false)
+            await(hasText("WORKING STUDIO"))
+        }
+        assertEquals(draft, journal.load(task.id, output.id, before.workspace.revision))
+        assertEquals(before.workspace, stored(task.id).workspace)
+    }
+
     @Test fun publishConflictBlocksCanonicalWriteAndExplicitHoldKeepsBothDrafts() {
         HardeningTestEnvironment.requireCiEmulator()
         val task = project()
