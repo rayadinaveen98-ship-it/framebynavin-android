@@ -1846,10 +1846,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
         save: suspend (Long) -> CreatorTask?,
     ) {
         if (!saveGate.tryBegin()) return
+        val epoch = loadedGeneration
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val result = runCatching {
-                    val epoch = loadedGeneration
                     CreatorDataGate.checkGeneration(applicationContext, epoch)
                     check(outputId.isNotBlank() && projectId.isNotBlank()) {
                         "The selected output is missing; reopen the project"
@@ -1862,7 +1862,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         confirmEditorClose = false
                         mode = Alpha6WorkspaceMode.OUTPUT
                         runCatching {
-                            CreatorOutputCraftDraftStore(applicationContext, loadedGeneration)
+                            CreatorOutputCraftDraftStore(applicationContext, epoch)
                                 .clearExact(projectId, outputId, expectedRevision)
                         }.onFailure {
                             android.util.Log.w("BacklotOutputCraft", "Draft cleanup deferred", it)
@@ -1881,8 +1881,14 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private fun discardLearningDraft(projectId: String, outputId: String, revision: Long): Boolean {
         return runCatching {
             CreatorDataGate.checkGeneration(applicationContext, loadedGeneration)
-            if (outputId.isNotBlank()) {
-                val journal = CreatorOutputLearningDraftStore(applicationContext)
+            val current = checkNotNull(task)
+            check(current.id == projectId && current.workspace.revision == revision) {
+                "The learning editor changed. Reopen the latest output."
+            }
+            val output = current.workspace.deliverables.singleOrNull { it.id == outputId }
+            if (current.archivedAtMillis == 0L && current.status != TaskStatus.SKIPPED &&
+                output?.status == CreatorDeliverableStatus.PUBLISHED && output.publishedAtMillis > 0L) {
+                val journal = CreatorOutputLearningDraftStore(applicationContext, loadedGeneration)
                 if (journal.load(projectId, outputId, revision) != null) {
                     journal.clear(projectId, outputId, revision)
                 }
@@ -1910,10 +1916,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
             return
         }
         learningSaveInFlight = true
+        val epoch = loadedGeneration
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val result = runCatching {
-                    val epoch = loadedGeneration
                     CreatorDataGate.checkGeneration(applicationContext, epoch)
                     store.appendOutputLearning(
                         projectId, epoch, expectedRevision, draft,
@@ -1924,7 +1930,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         // The real write has committed. A journal cleanup failure
                         // is non-destructive: its older revision is quarantined.
                         runCatching {
-                            CreatorOutputLearningDraftStore(applicationContext).clearSaved(
+                            CreatorOutputLearningDraftStore(applicationContext, epoch).clearSaved(
                                 projectId, draft.deliverableId, expectedRevision,
                             )
                         }.onFailure { failure ->
