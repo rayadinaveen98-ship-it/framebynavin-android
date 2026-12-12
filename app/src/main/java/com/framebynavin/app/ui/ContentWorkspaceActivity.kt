@@ -58,6 +58,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         const val EXTRA_HOME_CONTINUE_STAGE_ID = "home_continue_stage_id"
         private const val STATE_EDITOR_MODE = "content_project_editor_mode"
         private const val STATE_PLAN_BRIEF = "d30_plan_brief"
+        private const val STATE_PREPARATION_TASKS = "d33_preparation_tasks"
         private const val STATE_PLAN_SECTION = "d30_plan_section"
         private const val STATE_STAGE_ID = "cw3_selected_stage_id"
         private const val STATE_OBSERVATION_ID = "d31_selected_observation_id"
@@ -93,6 +94,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var draftBlocker by mutableStateOf<WorkspaceDraftConflictPolicy.Blocked?>(null)
     /** A stage-tool switch is only performed after the existing discard confirmation. */
     private var planOpenBrief by mutableStateOf(false)
+    private var preparationTasks by mutableStateOf(false)
+    private var preparationSection by mutableStateOf(0)
     private var planOpenSection by mutableStateOf("")
     private var planResearchCollection by mutableStateOf("Sources")
     private var pendingStageToolMode by mutableStateOf<Alpha6WorkspaceMode?>(null)
@@ -131,10 +134,12 @@ class ContentWorkspaceActivity : ComponentActivity() {
         }?.takeUnless { it == Alpha6WorkspaceMode.HUB }
         restorePlanBrief = savedInstanceState?.getBoolean(STATE_PLAN_BRIEF) == true
         restorePlanSection = savedInstanceState?.getString(STATE_PLAN_SECTION).orEmpty()
+        preparationTasks = savedInstanceState?.getBoolean(STATE_PREPARATION_TASKS) == true
         planResearchCollection = savedInstanceState?.getString(STATE_RESEARCH_COLLECTION)?.takeIf { it in setOf("Sources", "Materials", "Observations") } ?: "Sources"
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID).orEmpty()
         setContent {
             FrameByNavinTheme {
+                LaunchedEffect(mode) { if (mode == Alpha6WorkspaceMode.HUB) preparationTasks = false }
                 val planTask = task?.takeIf { mode == Alpha6WorkspaceMode.PROJECT && !AdaptiveCreativeBrief.readOnly(it) }
                 LaunchedEffect(planTask?.id, planTask?.workspace?.revision, loadedGeneration) {
                     if (planTask == null) {
@@ -146,7 +151,17 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         }
                         if (mode == Alpha6WorkspaceMode.PROJECT && task?.id == planTask.id &&
                             task?.workspace?.revision == planTask.workspace.revision && loadedGeneration == generation) {
-                            opened.onSuccess { planSession = it }.onFailure {
+                            opened.onSuccess { openedSession ->
+                                if (preparationTasks && openedSession.recovered?.let { !PreparationTaskPolicy.taskOnly(planTask.workspace, it) } == true) {
+                                    // Do not mount a restricted editor over a mixed Plan draft.
+                                    preparationTasks = false
+                                    planOpenSection = "PRODUCTION"
+                                    planSession = openedSession
+                                    android.widget.Toast.makeText(applicationContext,
+                                        "Earlier Plan changes include other sections. Review the full Plan before saving.",
+                                        android.widget.Toast.LENGTH_LONG).show()
+                                } else planSession = openedSession
+                            }.onFailure {
                                 error = it.message ?: "Could not open the Plan draft safely."
                             }
                         }
@@ -246,10 +261,19 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             onOpenOutputCraft = { mode = Alpha6WorkspaceMode.OUTPUT },
                             onOpenBoard = { mode = Alpha6WorkspaceMode.BOARD },
                             onOpenLearning = { mode = Alpha6WorkspaceMode.LEARN },
-                            onOpenPreparation = { mode = Alpha6WorkspaceMode.PREPARATION },
+                            onOpenPreparation = { preparationSection = 0; mode = Alpha6WorkspaceMode.PREPARATION },
                         )
                         mode == Alpha6WorkspaceMode.PREPARATION -> D33PreparationDesk(task!!,
-                            onClose = { mode = Alpha6WorkspaceMode.HUB })
+                            onClose = { mode = Alpha6WorkspaceMode.HUB },
+                            initialSection = preparationSection,
+                            onEditTasks = {
+                                if (!AdaptiveCreativeBrief.readOnly(task!!)) {
+                                    preparationTasks = true
+                                    planOpenBrief = false
+                                    planOpenSection = "PRODUCTION"
+                                    mode = Alpha6WorkspaceMode.PROJECT
+                                }
+                            })
                         mode == Alpha6WorkspaceMode.LEARN -> CW52OutputLearningDesk(
                             task = task!!,
                             onBack = { outputId, editorRevision ->
@@ -394,6 +418,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             pendingFieldRecovery = planRecoveredField,
                             startOnBrief = planOpenBrief,
                             startSectionName = planOpenSection,
+                            tasksOnly = preparationTasks,
                             onFieldRecoveryHandled = { nonce ->
                                 if (planRecoveredField?.nonce == nonce) planRecoveredField = null
                             },
@@ -780,6 +805,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_EDITOR_MODE, mode.name)
         outState.putBoolean(STATE_PLAN_BRIEF, planOpenBrief)
+        outState.putBoolean(STATE_PREPARATION_TASKS, preparationTasks)
         outState.putString(STATE_PLAN_SECTION, planOpenSection)
         outState.putString(STATE_RESEARCH_COLLECTION, planResearchCollection)
         outState.putString(STATE_STAGE_ID, selectedStageId)
@@ -1162,6 +1188,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         researchTarget: ResearchDeskPolicy.ObservationTarget? = null,
     ) {
         val isPlan = editorMode == Alpha6WorkspaceMode.PROJECT
+        val taskOnlySave = isPlan && preparationTasks
         val session = if (isPlan) planSession else null
         if (isPlan && (session == null || session.projectId != projectId || session.revision != expectedRevision ||
                 session.journal.openedGeneration != loadedGeneration || researchSwitchInFlight)) return
@@ -1185,6 +1212,12 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         "This project is now read only. Reopen its saved project."
                     }
                     if (session != null) session.journal.requireClaimedProject(projectId, expectedRevision)
+                    if (taskOnlySave) {
+                        val updated = PreparationTaskPolicy.commitTasks(current, draft)
+                        if (updated != current) WorkspaceDraftConflictPolicy.requireClear(applicationContext, current, expectedGeneration,
+                            WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.PLAN))
+                        return@updateTask updated
+                    }
                     if (isPlan && draft == current.workspace) return@updateTask current
                     if (isPlan) WorkspaceDraftConflictPolicy.requireClear(applicationContext, current, expectedGeneration,
                         WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.PLAN))
@@ -1260,7 +1293,11 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     confirmEditorClose = false
                     // Navigation follows successful durable persistence, never a pending editor draft.
                     if (researchTarget != null) openResearchObservation(saved, researchTarget)
-                    else if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
+                    else if (taskOnlySave) {
+                        preparationTasks = false
+                        preparationSection = 1
+                        mode = Alpha6WorkspaceMode.PREPARATION
+                    } else if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
                     else mode = Alpha6WorkspaceMode.HUB
                 }.onFailure {
                     if (isPlan && it is WorkspaceDraftConflictPolicy.Blocked) {
@@ -1312,7 +1349,11 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     planSession = null
                     confirmEditorClose = false
                     if (target != null) openResearchObservation(current, target)
-                    else mode = Alpha6WorkspaceMode.HUB
+                    else if (preparationTasks) {
+                        preparationTasks = false
+                        preparationSection = 1
+                        mode = Alpha6WorkspaceMode.PREPARATION
+                    } else mode = Alpha6WorkspaceMode.HUB
                 }.onFailure {
                     confirmEditorClose = false
                     android.widget.Toast.makeText(applicationContext,
