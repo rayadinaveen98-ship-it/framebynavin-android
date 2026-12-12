@@ -74,6 +74,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     onFieldRecoveryHandled: (Long) -> Unit = {},
     startOnBrief: Boolean = false,
     startSectionName: String = "",
+    tasksOnly: Boolean = false,
     onSaveBrief: (String, Long, CreatorContentWorkspace) -> Unit = onSave,
     researchSwitchInFlight: Boolean = false,
     initialResearchCollection: String = "Sources",
@@ -85,10 +86,10 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     val guidance = remember(task.contentDna) { AdaptiveCreativeBrief.forTask(task) }
     val recovered = session.recovered
     val initial = recovered ?: task.workspace
-    var section by rememberSaveable(task.id, originalRevision, startOnBrief, startSectionName) {
+    var section by rememberSaveable(task.id, originalRevision, startOnBrief, startSectionName, tasksOnly) {
         mutableStateOf(
-            Alpha3Section.entries.firstOrNull { it.name == startSectionName }
-                ?: if (startOnBrief) Alpha3Section.BRIEF else Alpha3Section.OVERVIEW
+            if (tasksOnly) Alpha3Section.PRODUCTION else (Alpha3Section.entries.firstOrNull { it.name == startSectionName }
+                ?: if (startOnBrief) Alpha3Section.BRIEF else Alpha3Section.OVERVIEW)
         )
     }
     var audience by remember(task.id, originalRevision) { mutableStateOf(initial.audience) }
@@ -324,14 +325,14 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                 }
 
                 ScrollableTabRow(
-                    selectedTabIndex = section.ordinal,
+                    selectedTabIndex = if (tasksOnly) 0 else section.ordinal,
                     modifier = Modifier.fillMaxWidth(),
                     edgePadding = 12.dp,
                     containerColor = CinemaBlack,
                     divider = {},
                     indicator = {},
                 ) {
-                    Alpha3Section.entries.forEach { item ->
+                    Alpha3Section.entries.filter { !tasksOnly || it == Alpha3Section.PRODUCTION }.forEach { item ->
                         FilterChip(
                             selected = section == item,
                             onClick = { section = item; openError = null },
@@ -496,7 +497,14 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                 }
 
                 Surface(color = CinemaSurfaceRaised, tonalElevation = 8.dp) {
-                    if (section == Alpha3Section.BRIEF) {
+                    if (tasksOnly) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Button(onClick = { onSave(task.id, originalRevision, draft()) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("d33-save-tasks"),
+                                colors = ButtonDefaults.buttonColors(containerColor = RecRed)) { Text("Save tasks") }
+                            Text("Only project-wide tasks will change.", color = MutedText, fontSize = 12.sp)
+                        }
+                    } else if (section == Alpha3Section.BRIEF) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             if (!briefReadOnly) {
                                 Button(onClick = { onSaveBrief(task.id, originalRevision, draft()) },
