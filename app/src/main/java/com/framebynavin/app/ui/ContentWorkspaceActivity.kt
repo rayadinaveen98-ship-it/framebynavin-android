@@ -567,6 +567,22 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         )
                     }
 
+                    if (stageSwitchSaveInFlight && mode == Alpha6WorkspaceMode.STAGE && !confirmEditorClose) {
+                        AlertDialog(
+                            onDismissRequest = {},
+                            properties = androidx.compose.ui.window.DialogProperties(
+                                dismissOnBackPress = false, dismissOnClickOutside = false,
+                            ),
+                            title = { Text("Saving stage work") },
+                            text = { Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.width(14.dp))
+                                Text("Keeping your submitted work safe.")
+                            } },
+                            confirmButton = {},
+                        )
+                    }
+
                     if (confirmEditorClose && mode != Alpha6WorkspaceMode.HUB) {
                         val stageSwitch = mode == Alpha6WorkspaceMode.STAGE &&
                             pendingStageToolMode != null
