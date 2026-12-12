@@ -53,7 +53,6 @@ class CreatorOutputCraftDraftStore(context: Context) {
     }
 
     fun save(projectId: String, outputId: String, revision: Long, draft: CreatorOutputCraftDraft) {
-        CreatorDataGate.checkGeneration(appContext, openedGeneration)
         val payload = JSONObject()
             .put("hook", draft.hook).put("narration", draft.narration)
             .put("visualNotes", draft.visualNotes).put("creatorNotes", draft.creatorNotes)
@@ -65,19 +64,22 @@ class CreatorOutputCraftDraftStore(context: Context) {
             .put("projectId", projectId).put("outputId", outputId)
             .put("revision", revision).put("generation", openedGeneration)
             .put("payload", payload)
-        check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
-            "Could not retain the Output Craft draft"
+        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
+                "Could not retain the Output Craft draft"
+            }
         }
     }
 
     fun clear(projectId: String, outputId: String, explicitDiscard: Boolean = false) {
         val key = key(projectId, outputId)
-        if (!explicitDiscard) {
-            val root = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-                ?: return
-            if (root.optLong("generation", -1L) != openedGeneration ||
-                CreatorDataGate.generation(appContext) != openedGeneration) return
+        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            if (!explicitDiscard) {
+                val root = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    ?: return@withGeneration
+                if (root.optLong("generation", -1L) != openedGeneration) return@withGeneration
+            }
+            check(prefs.edit().remove(key).commit()) { "Could not clear Output Craft draft" }
         }
-        check(prefs.edit().remove(key).commit()) { "Could not clear Output Craft draft" }
     }
 }
