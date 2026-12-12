@@ -1864,64 +1864,66 @@ class ContentWorkspaceActivity : ComponentActivity() {
         projectId: String,
         expectedRevision: Long,
         outputId: String,
-        save: suspend (Long) -> CreatorTask?,
+        edit: (CreatorTask) -> CreatorContentWorkspace,
     ) {
-        if (!saveGate.tryBegin()) return
+        val session = outputSession ?: return
+        val current = task ?: return
         val epoch = loadedGeneration
+        if (mode != Alpha6WorkspaceMode.OUTPUT || outputSaveInFlight ||
+            projectId != session.projectId || expectedRevision != session.revision ||
+            !session.matches(current, outputId, epoch) || !saveGate.tryBegin()) return
+        outputSaveInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val result = runCatching {
-                    CreatorDataGate.checkGeneration(applicationContext, epoch)
-                    check(outputId.isNotBlank() && projectId.isNotBlank()) {
-                        "The selected output is missing; reopen the project"
+                    session.finish {
+                        CreatorDataGate.checkGeneration(applicationContext, epoch)
+                        session.flushSubmitted()
+                        val saved = store.updateTask(projectId, expectedGeneration = epoch) { live ->
+                            check(live.workspace.revision == expectedRevision &&
+                                !AdaptiveCreativeBrief.readOnly(live) &&
+                                live.workspace.deliverables.any { it.id == outputId }) {
+                                "Output work changed while editing. Your draft is retained."
+                            }
+                            session.requireSubmitted()
+                            WorkspaceDraftConflictPolicy.requireClear(applicationContext, live, epoch,
+                                WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.OUTPUT, outputId = outputId))
+                            live.copy(workspace = edit(live).copy(revision = expectedRevision + 1L))
+                        } ?: error("This project no longer exists")
+                        runCatching { session.clearSubmitted() }.onFailure {
+                            android.util.Log.w("BacklotOutputCraft", "Draft cleanup deferred", it)
+                        }
+                        saved
                     }
-                    save(epoch) ?: error("This project no longer exists")
                 }
                 withContext(Dispatchers.Main) {
                     result.onSuccess { updated ->
                         task = updated
                         confirmEditorClose = false
                         mode = Alpha6WorkspaceMode.OUTPUT
-                        runCatching {
-                            CreatorOutputCraftDraftStore(applicationContext, epoch)
-                                .clearExact(projectId, outputId, expectedRevision)
-                        }.onFailure {
-                            android.util.Log.w("BacklotOutputCraft", "Draft cleanup deferred", it)
-                        }
                     }.onFailure {
-                        error = it.message ?: "Output history could not be saved. Your prior project data is safe."
+                        if (it is WorkspaceDraftConflictPolicy.Blocked) draftBlocker = it
+                        else android.widget.Toast.makeText(applicationContext,
+                            it.message ?: "Output work was not saved. Your draft is retained.", android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
             } finally {
                 saveGate.end()
+                withContext(Dispatchers.Main) { outputSaveInFlight = false }
             }
         }
     }
 
-    /** Explicitly discard only the draft bound to the current project/revision/epoch. */
-    private fun discardLearningDraft(projectId: String, outputId: String, revision: Long): Boolean {
-        return runCatching {
+    /** Only the active editor can discard its exact claim; saved readers do not write. */
+    private fun discardLearningDraft(projectId: String, outputId: String, revision: Long): Boolean =
+        runCatching {
             CreatorDataGate.checkGeneration(applicationContext, loadedGeneration)
             val current = checkNotNull(task)
-            check(current.id == projectId && current.workspace.revision == revision) {
-                "The learning editor changed. Reopen the latest output."
-            }
-            val output = current.workspace.deliverables.singleOrNull { it.id == outputId }
-            if (current.archivedAtMillis == 0L && current.status != TaskStatus.SKIPPED &&
-                output?.status == CreatorDeliverableStatus.PUBLISHED && output.publishedAtMillis > 0L) {
-                val journal = CreatorOutputLearningDraftStore(applicationContext, loadedGeneration)
-                if (journal.load(projectId, outputId, revision) != null) {
-                    journal.clear(projectId, outputId, revision)
-                }
-            }
-            true
-        }.getOrElse { failure ->
-            android.util.Log.w(
-                "BacklotWorkspace", "Unable to discard output learning draft", failure,
-            )
-            false
-        }
-    }
+            check(current.id == projectId && current.workspace.revision == revision)
+            val session = learningSession
+            if (session == null) true
+            else session.matches(current, outputId, loadedGeneration) && session.tryDiscard()
+        }.getOrDefault(false)
 
     /** Learning may continue after a completed project, but never alters publication. */
     private fun appendOutputLearning(
@@ -1929,51 +1931,46 @@ class ContentWorkspaceActivity : ComponentActivity() {
         expectedRevision: Long,
         draft: CreatorOutputLearning,
     ) {
-        if (!saveGate.tryBegin()) {
-            android.widget.Toast.makeText(
-                applicationContext, "Another workspace save is in progress.",
-                android.widget.Toast.LENGTH_SHORT,
-            ).show()
-            return
-        }
-        learningSaveInFlight = true
+        val session = learningSession ?: return
+        val current = task ?: return
         val epoch = loadedGeneration
+        if (mode != Alpha6WorkspaceMode.LEARN || learningSaveInFlight ||
+            projectId != session.projectId || expectedRevision != session.revision ||
+            !session.matches(current, draft.deliverableId, epoch) || !saveGate.tryBegin()) return
+        learningSaveInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val result = runCatching {
-                    CreatorDataGate.checkGeneration(applicationContext, epoch)
-                    store.appendOutputLearning(
-                        projectId, epoch, expectedRevision, draft,
-                    ) ?: error("This project was removed. No learning was saved.")
+                    session.finish {
+                        CreatorDataGate.checkGeneration(applicationContext, epoch)
+                        session.flushSubmitted()
+                        val saved = store.updateTask(projectId, expectedGeneration = epoch) { live ->
+                            check(live.workspace.revision == expectedRevision) {
+                                "Project changed before the reflection saved. Your draft is retained."
+                            }
+                            session.requireSubmitted()
+                            WorkspaceDraftConflictPolicy.requireClear(applicationContext, live, epoch,
+                                WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.LEARNING, outputId = draft.deliverableId))
+                            val updated = CreatorOutputLearningPolicy.append(live, draft)
+                            live.copy(workspace = updated.copy(revision = expectedRevision + 1L))
+                        } ?: error("This project was removed. No learning was saved.")
+                        runCatching { session.clearSubmitted() }.onFailure {
+                            android.util.Log.w("BacklotWorkspace", "Learning draft cleanup deferred", it)
+                        }
+                        saved
+                    }
                 }
                 withContext(Dispatchers.Main) {
                     result.onSuccess { saved ->
-                        // The real write has committed. A journal cleanup failure
-                        // is non-destructive: its older revision is quarantined.
-                        runCatching {
-                            CreatorOutputLearningDraftStore(applicationContext, epoch).clearSaved(
-                                projectId, draft.deliverableId, expectedRevision,
-                            )
-                        }.onFailure { failure ->
-                            android.util.Log.w(
-                                "BacklotWorkspace", "Learning draft cleanup deferred", failure,
-                            )
-                        }
                         task = saved
                         confirmEditorClose = false
                         mode = Alpha6WorkspaceMode.LEARN
-                        android.widget.Toast.makeText(
-                            applicationContext, "Learning recorded for this output.",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                    }.onFailure { failure ->
-                        // Keep the editor composed so the user's unsaved reflection
-                        // remains available to revise/retry. No misleading success.
-                        android.widget.Toast.makeText(
-                            applicationContext,
-                            failure.message ?: "Learning was not saved. Review and retry.",
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
+                        android.widget.Toast.makeText(applicationContext, "Learning recorded for this output.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        if (it is WorkspaceDraftConflictPolicy.Blocked) draftBlocker = it
+                        else android.widget.Toast.makeText(applicationContext,
+                            it.message ?: "Learning was not saved. Review and retry.", android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
             } finally {
@@ -1985,20 +1982,15 @@ class ContentWorkspaceActivity : ComponentActivity() {
 
     private fun saveOutputScript(
         projectId: String, expectedRev: Long, draft: CreatorOutputScript,
-    ) = writeOutputCraft(projectId, expectedRev, draft.deliverableId) { epoch ->
-        store.saveDerivativeScript(
-            projectId, epoch, expectedRev, draft, System.currentTimeMillis(),
-        )
+    ) = writeOutputCraft(projectId, expectedRev, draft.deliverableId) { current ->
+        CreatorOutputCraftPolicy.saveScript(current, draft, System.currentTimeMillis())
     }
 
     private fun addOutputCut(
         projectId: String, expectedRev: Long, outputId: String,
         label: String, link: String, notes: String,
-    ) = writeOutputCraft(projectId, expectedRev, outputId) { epoch ->
-        store.addOutputEditVersion(
-            projectId, epoch, expectedRev, outputId, label, link, notes,
-            System.currentTimeMillis(),
-        )
+    ) = writeOutputCraft(projectId, expectedRev, outputId) { current ->
+        CreatorOutputCraftPolicy.appendEditVersion(current, outputId, label, link, notes, System.currentTimeMillis())
     }
 
     private fun reviewOutputCut(
@@ -2007,10 +1999,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
     ) {
         val outputId = task?.workspace?.editVersions?.firstOrNull { it.id == versionId }
             ?.deliverableId.orEmpty()
-        writeOutputCraft(projectId, expectedRev, outputId) { epoch ->
-            store.reviewOutputEditVersion(
-                projectId, epoch, expectedRev, versionId, target, System.currentTimeMillis(),
-            )
+        writeOutputCraft(projectId, expectedRev, outputId) { current ->
+            CreatorOutputCraftPolicy.reviewVersion(current, versionId, target, System.currentTimeMillis())
         }
     }
 
