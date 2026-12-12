@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Alpha6WorkspaceMode { HUB, BLUEPRINT, PROJECT, SCRIPT, PUBLISH, STAGE, OUTPUT, BOARD, LEARN }
+private enum class Alpha6WorkspaceMode { HUB, BLUEPRINT, PROJECT, SCRIPT, PUBLISH, STAGE, OUTPUT, BOARD, LEARN, PREPARATION }
 
 private data class V211HistoricalPlanFieldRequest(
     val sourceId: String,
@@ -144,7 +144,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     } else if (mode == Alpha6WorkspaceMode.SCRIPT &&
                         task?.let { !WritingStudioPolicy.editable(it) } == true) {
                         mode = Alpha6WorkspaceMode.HUB
-                    } else if (mode == Alpha6WorkspaceMode.BLUEPRINT || mode == Alpha6WorkspaceMode.BOARD) {
+                    } else if (mode == Alpha6WorkspaceMode.BLUEPRINT || mode == Alpha6WorkspaceMode.BOARD || mode == Alpha6WorkspaceMode.PREPARATION) {
                         mode = Alpha6WorkspaceMode.HUB
                     } else if (mode == Alpha6WorkspaceMode.LEARN && learningSaveInFlight) {
                         android.widget.Toast.makeText(
@@ -207,7 +207,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             onOpenOutputCraft = { mode = Alpha6WorkspaceMode.OUTPUT },
                             onOpenBoard = { mode = Alpha6WorkspaceMode.BOARD },
                             onOpenLearning = { mode = Alpha6WorkspaceMode.LEARN },
+                            onOpenPreparation = { mode = Alpha6WorkspaceMode.PREPARATION },
                         )
+                        mode == Alpha6WorkspaceMode.PREPARATION -> D33PreparationDesk(task!!,
+                            onClose = { mode = Alpha6WorkspaceMode.HUB })
                         mode == Alpha6WorkspaceMode.LEARN -> CW52OutputLearningDesk(
                             task = task!!,
                             onBack = { outputId, editorRevision ->
@@ -601,7 +604,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                                 }.exceptionOrNull()
                                             }
                                             Alpha6WorkspaceMode.BLUEPRINT, Alpha6WorkspaceMode.HUB,
-                                            Alpha6WorkspaceMode.BOARD -> Unit
+                                            Alpha6WorkspaceMode.BOARD, Alpha6WorkspaceMode.PREPARATION -> Unit
                                         }
                                     }
                                     if (stageDraftClearFailure != null) {
@@ -764,6 +767,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         }
                         Alpha6WorkspaceMode.BLUEPRINT -> mode = Alpha6WorkspaceMode.BLUEPRINT
                         Alpha6WorkspaceMode.BOARD -> mode = Alpha6WorkspaceMode.BOARD
+                        Alpha6WorkspaceMode.PREPARATION -> mode = Alpha6WorkspaceMode.PREPARATION
                         Alpha6WorkspaceMode.LEARN -> mode = Alpha6WorkspaceMode.LEARN
                         Alpha6WorkspaceMode.PROJECT -> {
                             if (restore == Alpha6WorkspaceMode.PROJECT) {
