@@ -95,6 +95,37 @@ class V196ScriptPublishHandoffUiTest {
         }
     }
 
+    @Test fun invalidPublicationUpdateShowsErrorInsideDialogAndAllowsCorrection() {
+        val published = CreatorDeliverable(
+            id = "out", platform = "YouTube", format = "Long video",
+            title = "Live title", status = CreatorDeliverableStatus.PUBLISHED,
+            publishedAtMillis = 2000L,
+            publicationHistory = listOf(CreatorPublicationEvent(atMillis = 2000L)),
+        )
+        var saved: CreatorContentWorkspace? = null
+        setFixture {
+            FrameByNavinTheme {
+                V19PublishStudioAlpha5Dialog(task = task(published), onDismiss = {},
+                    onSave = { _, _, value -> saved = value })
+            }
+        }
+        rule.onNodeWithText("RECORD UPDATE").performScrollTo().performClick()
+        rule.onNodeWithText("Record publication update").assertExists()
+        rule.onNodeWithTag("publish-action-url").performScrollTo().performTextReplacement("http://example.org")
+        rule.onNodeWithText("CONFIRM").performClick()
+        rule.onNodeWithTag("publish-action-error").assertIsDisplayed()
+        rule.onNodeWithTag("publish-action-error").assertTextContains("Use an HTTPS publication link.")
+        rule.onNodeWithText("Record publication update").assertExists()
+        rule.runOnIdle { assertEquals(null, saved) }
+        rule.onNodeWithTag("publish-action-url").performScrollTo().performTextReplacement("https://example.org/video")
+        rule.onNodeWithTag("publish-action-error").assertDoesNotExist()
+        rule.onNodeWithText("CANCEL").performClick()
+        rule.onNodeWithText("SAVE PUBLISH DETAILS").performClick()
+        rule.runOnIdle {
+            assertEquals(published.publicationHistory, saved?.deliverables?.single()?.publicationHistory)
+        }
+    }
+
     @Test fun releasedOutputNeverOffersScriptTitleReplacement() {
         val published = CreatorDeliverable(
             id = "out", platform = "YouTube", format = "Long video",
