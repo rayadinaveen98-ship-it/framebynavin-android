@@ -52,7 +52,7 @@ class CreatorEditorDraftStore(context: Context) {
         require(projectId.isNotBlank() && revision >= 0L)
         val key = projectKey(projectId)
         val base = PlanBase(key, revision)
-        return CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        return CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             val raw = prefs.getString(key, null)
             val record = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             if (raw == null) {
@@ -91,7 +91,7 @@ class CreatorEditorDraftStore(context: Context) {
         val root = JSONObject().put("version", VERSION).put("projectId", projectId)
             .put("baseWorkspaceRevision", revision).put("payload", encodeWorkspace(draft))
             .put("updatedAtMillis", System.currentTimeMillis()).put("restoreGeneration", openedGeneration)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             val claim = checkNotNull(planClaims[base]) { "Open the exact Plan journal before editing." }
             val raw = prefs.getString(key, null)
             val marker = prefs.getString(scriptMutationKey(key), null)
@@ -117,7 +117,7 @@ class CreatorEditorDraftStore(context: Context) {
     fun clearClaimedProject(projectId: String, revision: Long) {
         val key = projectKey(projectId)
         val base = PlanBase(key, revision)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             val claim = checkNotNull(planClaims[base]) { "Open the exact Plan journal before clearing it." }
             val raw = prefs.getString(key, null)
             val marker = prefs.getString(scriptMutationKey(key), null)
@@ -140,7 +140,7 @@ class CreatorEditorDraftStore(context: Context) {
     /** Recheck the submitted claim at the canonical transaction boundary. */
     fun requireClaimedProject(projectId: String, revision: Long) {
         val key = projectKey(projectId)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             val claim = checkNotNull(planClaims[PlanBase(key, revision)]) { "Plan claim is unavailable." }
             val raw = prefs.getString(key, null)
             check(raw != null && raw == claim.raw &&
@@ -157,7 +157,7 @@ class CreatorEditorDraftStore(context: Context) {
     fun holdClaimedProject(projectId: String, revision: Long) {
         val key = projectKey(projectId)
         val base = PlanBase(key, revision)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             requireClaimedProject(projectId, revision)
             val raw = checkNotNull(prefs.getString(key, null))
             val marker = UUID.randomUUID().toString()
@@ -229,7 +229,7 @@ class CreatorEditorDraftStore(context: Context) {
     fun prepareScriptJournal(projectId: String, workspaceRevision: Long, studioRevision: Long) {
         val key = scriptKey(projectId)
         val base = ScriptBase(key, workspaceRevision, studioRevision)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             val raw = prefs.getString(key, null)
             val record = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             if (raw == null || (record != null && matchesScriptBase(record, projectId, workspaceRevision, studioRevision))) {
@@ -255,7 +255,7 @@ class CreatorEditorDraftStore(context: Context) {
     fun clearScript(projectId: String, workspaceRevision: Long, studioRevision: Long) {
         val key = scriptKey(projectId)
         val base = ScriptBase(key, workspaceRevision, studioRevision)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             val raw = prefs.getString(key, null) ?: return@withGeneration
             val record = runCatching { JSONObject(raw) }.getOrNull() ?: return@withGeneration
             if (!matchesScriptBase(record, projectId, workspaceRevision, studioRevision)) return@withGeneration
@@ -340,7 +340,7 @@ class CreatorEditorDraftStore(context: Context) {
         projectId: String,
         editor: String,
         sourceId: String,
-    ): HeldRawSnapshot? = CreatorDataGate.withGeneration(appContext, openedGeneration) {
+    ): HeldRawSnapshot? = CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
         val raw = historicalRawLocked(projectId, editor, sourceId) ?: return@withGeneration null
         HeldRawSnapshot(sourceId, editor, raw, sha256(raw))
     }
@@ -357,7 +357,7 @@ class CreatorEditorDraftStore(context: Context) {
         editor: String,
         sourceId: String,
         exportedSha256: String,
-    ): Boolean = CreatorDataGate.withGeneration(appContext, openedGeneration) {
+    ): Boolean = CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
         if (!Regex("[0-9a-f]{64}").matches(exportedSha256)) return@withGeneration false
         val raw = historicalRawLocked(projectId, editor, sourceId) ?: return@withGeneration false
         if (sha256(raw) != exportedSha256) return@withGeneration false
@@ -399,7 +399,7 @@ class CreatorEditorDraftStore(context: Context) {
             "script" -> scriptKey(projectId)
             else -> publishKey(projectId)
         }
-        return CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        return CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             prefs.all.entries.asSequence()
                 .filter { (name, _) -> name == key || name.startsWith("held:$key:") }
                 .mapNotNull { (name, raw) ->
@@ -598,7 +598,7 @@ class CreatorEditorDraftStore(context: Context) {
     private fun put(key: String, root: JSONObject) {
         root.put("updatedAtMillis", System.currentTimeMillis())
             .put("restoreGeneration", openedGeneration)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, key.substringAfter(':')) {
             val existing = prefs.getString(key, null)
             val previous = existing?.let { runCatching { JSONObject(it) }.getOrNull() }
             val editor = prefs.edit()
@@ -642,7 +642,7 @@ class CreatorEditorDraftStore(context: Context) {
     }
 
     private fun read(key: String): JSONObject? = runCatching {
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, key.substringAfter(':')) {
             val raw = prefs.getString(key, null) ?: return@withGeneration null
             val root = runCatching { JSONObject(raw) }.getOrNull() ?: return@withGeneration null
             root.takeIf { it.optInt("version", -1) == VERSION && matchesGeneration(it) }
@@ -651,7 +651,7 @@ class CreatorEditorDraftStore(context: Context) {
 
     private fun remove(key: String) {
         try {
-            CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            CreatorDataGate.withGeneration(appContext, openedGeneration, key.substringAfter(':')) {
                 val raw = prefs.getString(key, null) ?: return@withGeneration
                 val record = runCatching { JSONObject(raw) }.getOrNull()
                 // Preserve incompatible or undecodable journal payloads.
