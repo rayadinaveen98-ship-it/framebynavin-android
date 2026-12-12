@@ -80,6 +80,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var scriptStudio by mutableStateOf<CreatorScriptStudio?>(null)
     private var scriptSession by mutableStateOf(ScriptEditorSession())
     private var planSession by mutableStateOf<PlanEditorSession?>(null)
+    private var publishSession by mutableStateOf<PublishEditorSession?>(null)
+    private var publishSaveInFlight by mutableStateOf(false)
     private var stageSession by mutableStateOf<StageEditorSession?>(null)
     private var scriptSaveInFlight by mutableStateOf(false)
     private var mode by mutableStateOf(Alpha6WorkspaceMode.HUB)
@@ -172,6 +174,23 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         }
                     }
                 }
+                val publishTask = task?.takeIf { mode == Alpha6WorkspaceMode.PUBLISH &&
+                    it.archivedAtMillis == 0L && it.status != TaskStatus.SKIPPED }
+                LaunchedEffect(publishTask?.id, publishTask?.workspace?.revision, loadedGeneration) {
+                    if (publishTask == null) publishSession = null
+                    else if (publishSession?.matches(publishTask, loadedGeneration) != true) {
+                        val generation = loadedGeneration
+                        val opened = withContext(Dispatchers.IO) {
+                            runCatching { PublishEditorSession.open(applicationContext, publishTask, generation) }
+                        }
+                        if (mode == Alpha6WorkspaceMode.PUBLISH && task?.id == publishTask.id &&
+                            task?.workspace?.revision == publishTask.workspace.revision && loadedGeneration == generation) {
+                            opened.onSuccess { publishSession = it }.onFailure {
+                                error = it.message ?: "Could not safely open publication details."
+                            }
+                        }
+                    }
+                }
                 val stageTask = task?.takeIf { mode == Alpha6WorkspaceMode.STAGE && !AdaptiveCreativeBrief.readOnly(it) }
                 LaunchedEffect(stageTask?.id, stageTask?.workspace?.revision, selectedStageId, loadedGeneration) {
                     if (stageTask == null) stageSession = null
@@ -192,8 +211,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 }
                 // The editors are Activity-owned screens now. Keep the same unsaved-draft
                 // confirmation on system Back that the previous Dialog window provided.
-                BackHandler(enabled = scriptSaveInFlight || researchSwitchInFlight || stageSwitchSaveInFlight) { /* Keep the current script session until the operation finishes. */ }
-                BackHandler(enabled = !scriptSaveInFlight && !researchSwitchInFlight && !stageSwitchSaveInFlight && !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
+                BackHandler(enabled = publishSaveInFlight || scriptSaveInFlight || researchSwitchInFlight || stageSwitchSaveInFlight) { /* Keep the current script session until the operation finishes. */ }
+                BackHandler(enabled = !publishSaveInFlight && !scriptSaveInFlight && !researchSwitchInFlight && !stageSwitchSaveInFlight && !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
                     if (mode == Alpha6WorkspaceMode.PROJECT && task?.let { current ->
                             AdaptiveCreativeBrief.readOnly(current) || planSession == null
                         } == true) {
@@ -202,6 +221,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         mode = Alpha6WorkspaceMode.HUB
                     } else if (mode == Alpha6WorkspaceMode.SCRIPT &&
                         task?.let { !WritingStudioPolicy.editable(it) } == true) {
+                        mode = Alpha6WorkspaceMode.HUB
+                    } else if (mode == Alpha6WorkspaceMode.PUBLISH && (publishSession == null ||
+                            task?.let { it.archivedAtMillis != 0L || it.status == TaskStatus.SKIPPED } == true)) {
                         mode = Alpha6WorkspaceMode.HUB
                     } else if (mode == Alpha6WorkspaceMode.BLUEPRINT || mode == Alpha6WorkspaceMode.BOARD || mode == Alpha6WorkspaceMode.PREPARATION) {
                         mode = Alpha6WorkspaceMode.HUB
@@ -466,9 +488,17 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 if (scriptRecoveredNotes?.nonce == nonce) scriptRecoveredNotes = null
                             },
                         )
+                        mode == Alpha6WorkspaceMode.PUBLISH && (task!!.archivedAtMillis != 0L || task!!.status == TaskStatus.SKIPPED) ->
+                            SavedPublishReader(task!!, onClose = { mode = Alpha6WorkspaceMode.HUB })
+                        mode == Alpha6WorkspaceMode.PUBLISH && publishSession?.matches(task!!, loadedGeneration) != true ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
                         mode == Alpha6WorkspaceMode.PUBLISH -> V19PublishStudioAlpha5Dialog(
                             task = task!!,
-                            onDismiss = { confirmEditorClose = true },
+                            session = checkNotNull(publishSession),
+                            saveInFlight = publishSaveInFlight,
+                            onDismiss = { if (!publishSaveInFlight) confirmEditorClose = true },
                             hasHeldDraft = editorDrafts.hasHeldDraftForEditor(task!!.id, "publish"),
                             onReviewHeld = { openHeldDraftReviews(task!!.id, "publish") },
                             pendingDescriptionRecovery = recoveredPublishDescription,
@@ -494,14 +524,14 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             allowPlanFieldStaging = mode == Alpha6WorkspaceMode.PROJECT,
                             allowScriptNotesStaging = mode == Alpha6WorkspaceMode.SCRIPT,
                             eligiblePublishOutputIds =
-                                if (mode == Alpha6WorkspaceMode.PUBLISH)
+                                if (mode == Alpha6WorkspaceMode.PUBLISH && publishSession != null && !publishSaveInFlight)
                                     task!!.workspace.deliverables
                                         .filter { it.status == CreatorDeliverableStatus.PLANNED }
                                         .map { it.id }.toSet()
                                 else emptySet(),
                             onStagePublishDescription = { sourceId, outputId, platform, format, text ->
                                 val current = task
-                                if (mode == Alpha6WorkspaceMode.PUBLISH && current != null &&
+                                if (mode == Alpha6WorkspaceMode.PUBLISH && publishSession != null && !publishSaveInFlight && current != null &&
                                     V211CanStageHistoricalPublishDescription(
                                         current.workspace.deliverables, outputId, platform, format,
                                     )
@@ -610,8 +640,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     }
 
                     draftBlocker?.let { blocker ->
-                        val busy = researchSwitchInFlight || stageSwitchSaveInFlight
-                        val canHoldDraft = mode == Alpha6WorkspaceMode.PROJECT || mode == Alpha6WorkspaceMode.STAGE
+                        val busy = researchSwitchInFlight || stageSwitchSaveInFlight || publishSaveInFlight
+                        val canHoldDraft = mode == Alpha6WorkspaceMode.PROJECT || mode == Alpha6WorkspaceMode.STAGE || mode == Alpha6WorkspaceMode.PUBLISH
                         AlertDialog(
                             onDismissRequest = { if (!busy) draftBlocker = null },
                             title = { Text("Review other unsaved work") },
@@ -675,7 +705,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         } == true
                         AlertDialog(
                             onDismissRequest = {
-                                if (!stageSwitchSaveInFlight && !scriptSaveInFlight) {
+                                if (!stageSwitchSaveInFlight && !scriptSaveInFlight && !publishSaveInFlight) {
                                     confirmEditorClose = false
                                     pendingStageToolMode = null
                                     pendingStageToolDraft = null
@@ -715,6 +745,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                         discardStageEditor()
                                         return@TextButton
                                     }
+                                    if (mode == Alpha6WorkspaceMode.PUBLISH) {
+                                        discardPublishEditor()
+                                        return@TextButton
+                                    }
                                     if (CreatorDataGate.generation(applicationContext) != loadedGeneration) {
                                         confirmEditorClose = false
                                         pendingStageToolMode = null
@@ -727,7 +761,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                         when (mode) {
                                             Alpha6WorkspaceMode.PROJECT -> Unit // handled by discardPlanEditor
                                             Alpha6WorkspaceMode.SCRIPT -> Unit // handled by discardScriptEditor above
-                                            Alpha6WorkspaceMode.PUBLISH -> editorDrafts.clearPublish(projectId)
+                                            Alpha6WorkspaceMode.PUBLISH -> Unit // handled by discardPublishEditor
                                             Alpha6WorkspaceMode.OUTPUT -> {
                                                 runCatching {
                                                     CreatorOutputCraftDraftStore(applicationContext).clear(
@@ -774,7 +808,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                     } else {
                                         mode = nextMode ?: Alpha6WorkspaceMode.HUB
                                     }
-                                }, enabled = !stageSwitchSaveInFlight && !learningSaveInFlight && !scriptSaveInFlight) {
+                                }, enabled = !stageSwitchSaveInFlight && !learningSaveInFlight && !scriptSaveInFlight && !publishSaveInFlight) {
                                     Text(
                                         if (stageSwitch && !unsavedStageSwitch) "OPEN"
                                         else if (pendingStageToolMode != null) "DISCARD & OPEN"
@@ -806,7 +840,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                             pendingStageToolDraft = null
                                             confirmEditorClose = false
                                         },
-                                        enabled = !stageSwitchSaveInFlight && !scriptSaveInFlight,
+                                        enabled = !stageSwitchSaveInFlight && !scriptSaveInFlight && !publishSaveInFlight,
                                     ) { Text("KEEP EDITING") }
                                 }
                             },
@@ -837,6 +871,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         error = null
         scriptStudio = null
         planSession = null
+        publishSession = null
         stageSession = null
         preparationTasks = false
         preparationStageTemplate = ""
@@ -1144,7 +1179,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
      * Review-only stage: saved project changes exclusively through explicit Save.
      */
     private fun stageHistoricalPublishDescription(request: V211HistoricalPublishDescriptionRequest) {
-        if (mode != Alpha6WorkspaceMode.PUBLISH) return
+        if (mode != Alpha6WorkspaceMode.PUBLISH || publishSaveInFlight || publishSession == null) return
         lifecycleScope.launch(Dispatchers.IO) {
             val result = runCatching {
                 CreatorDataGate.readyTransaction(applicationContext) {
@@ -1169,7 +1204,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     val current = task
                     val stillCurrent = current?.id == request.projectId &&
                         current.workspace.revision == request.workspaceRevision &&
-                        mode == Alpha6WorkspaceMode.PUBLISH &&
+                        mode == Alpha6WorkspaceMode.PUBLISH && publishSession != null && !publishSaveInFlight &&
                         CreatorDataGate.generation(applicationContext) == loadedGeneration &&
                         V211CanStageHistoricalPublishDescription(
                             current.workspace.deliverables, request.deliverableId,
@@ -1213,11 +1248,17 @@ class ContentWorkspaceActivity : ComponentActivity() {
         researchTarget: ResearchDeskPolicy.ObservationTarget? = null,
     ) {
         val isPlan = editorMode == Alpha6WorkspaceMode.PROJECT
+        val isPublish = editorMode == Alpha6WorkspaceMode.PUBLISH
+        val publishing = if (isPublish) publishSession else null
         val taskOnlySave = isPlan && preparationTasks
         val session = if (isPlan) planSession else null
         if (isPlan && (session == null || session.projectId != projectId || session.revision != expectedRevision ||
                 session.journal.openedGeneration != loadedGeneration || researchSwitchInFlight)) return
+        if (isPublish && (publishing == null || publishing.projectId != projectId ||
+                publishing.revision != expectedRevision || publishing.journal.openedGeneration != loadedGeneration ||
+                publishSaveInFlight || mode != Alpha6WorkspaceMode.PUBLISH)) return
         if (!saveGate.tryBegin()) return
+        if (isPublish) publishSaveInFlight = true
         if (isPlan || researchTarget != null) researchSwitchInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -1226,6 +1267,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 suspend fun commitPlanOrPublish(): CreatorTask {
                 CreatorDataGate.checkGeneration(applicationContext, expectedGeneration)
                 if (session != null) session.journal.saveClaimedProject(projectId, expectedRevision, draft)
+                if (publishing != null) publishing.journal.saveClaimedPublish(projectId, expectedRevision, draft.deliverables)
                 val updated = store.updateTask(projectId, expectedGeneration = expectedGeneration) { current ->
                     check(current.workspace.revision == expectedRevision) {
                         "This workspace changed while you were editing. Reopen it to keep the newest version."
@@ -1237,6 +1279,30 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         "This project is now read only. Reopen its saved project."
                     }
                     if (session != null) session.journal.requireClaimedProject(projectId, expectedRevision)
+                    if (publishing != null) {
+                        check(current.archivedAtMillis == 0L && current.status != TaskStatus.SKIPPED) {
+                            "This publication record is now read only. Your draft is retained."
+                        }
+                        publishing.journal.requireClaimedPublish(projectId, expectedRevision)
+                        // Publish only owns output records. Preserve all other canonical fields.
+                        if (draft.deliverables == current.workspace.deliverables) return@updateTask current
+                        check(draft.deliverables.all { it.id.isNotBlank() } &&
+                            draft.deliverables.distinctBy { it.id }.size == draft.deliverables.size &&
+                            current.workspace.deliverables.all { saved -> draft.deliverables.any { it.id == saved.id } }) {
+                            "Publication output identity changed. Your draft is retained."
+                        }
+                        WorkspaceDraftConflictPolicy.requireClear(applicationContext, current, expectedGeneration,
+                            WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.PUBLISH))
+                        val outputs = CreatorContentStabilization.sanitizeDeliverableGraph(
+                            normalizeWorkspace(current.workspace.copy(deliverables = draft.deliverables),
+                                expectedRevision + 1L).deliverables)
+                        check(outputs.map { it.id } == draft.deliverables.map { it.id }) {
+                            "Publication output normalization would lose a record. Your draft is retained."
+                        }
+                        val updatedWorkspace = current.workspace.copy(
+                            revision = expectedRevision + 1L, deliverables = outputs)
+                        return@updateTask CreatorContentStabilization.syncParentPublication(current, updatedWorkspace)
+                    }
                     if (taskOnlySave) {
                         val updated = PreparationTaskPolicy.commitTasks(current, draft)
                         if (updated != current) WorkspaceDraftConflictPolicy.requireClear(applicationContext, current, expectedGeneration,
@@ -1302,7 +1368,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 runCatching {
                     when (editorMode) {
                         Alpha6WorkspaceMode.PROJECT -> checkNotNull(session).journal.clearClaimedProject(projectId, expectedRevision)
-                        Alpha6WorkspaceMode.PUBLISH -> editorDrafts.clearPublish(projectId)
+                        Alpha6WorkspaceMode.PUBLISH -> checkNotNull(publishing).journal.clearClaimedPublish(projectId, expectedRevision)
                         else -> Unit
                     }
                 }.onFailure {
@@ -1310,12 +1376,16 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 }
                 return updated
                 }
-                if (session != null) session.finish { commitPlanOrPublish() } else commitPlanOrPublish()
+                if (session != null) session.finish { commitPlanOrPublish() }
+                else if (publishing != null) publishing.finish { commitPlanOrPublish() }
+                else commitPlanOrPublish()
             }
             withContext(Dispatchers.Main) {
                 researchSwitchInFlight = false
+                publishSaveInFlight = false
                 result.onSuccess { saved ->
                     if (isPlan) planSession = null
+                    if (isPublish) publishSession = null
                     task = saved
                     confirmEditorClose = false
                     // Navigation follows successful durable persistence, never a pending editor draft.
@@ -1327,11 +1397,11 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     } else if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
                     else mode = Alpha6WorkspaceMode.HUB
                 }.onFailure {
-                    if (isPlan && it is WorkspaceDraftConflictPolicy.Blocked) {
+                    if ((isPlan || isPublish) && it is WorkspaceDraftConflictPolicy.Blocked) {
                         confirmEditorClose = false
                         draftBlocker = it
-                    } else if (isPlan) android.widget.Toast.makeText(applicationContext,
-                        it.message ?: "Could not save Plan. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
+                    } else if (isPlan || isPublish) android.widget.Toast.makeText(applicationContext,
+                        it.message ?: "Could not save this editor. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
                     else error = it.message ?: "Could not save the workspace. Your previous project data was retained."
                 }
             }
@@ -1394,18 +1464,53 @@ class ContentWorkspaceActivity : ComponentActivity() {
         }
     }
 
+    private fun discardPublishEditor() {
+        val current = task ?: return
+        val session = publishSession ?: return
+        if (publishSaveInFlight || !session.matches(current, loadedGeneration) || !saveGate.tryBegin()) return
+        publishSaveInFlight = true
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        session.finish {
+                            session.journal.clearClaimedPublish(session.projectId, session.revision)
+                        }
+                    }
+                }
+                if (publishSession === session) result.onSuccess {
+                    publishSession = null
+                    confirmEditorClose = false
+                    mode = Alpha6WorkspaceMode.HUB
+                }.onFailure {
+                    confirmEditorClose = false
+                    android.widget.Toast.makeText(applicationContext,
+                        it.message ?: "Could not discard Publish draft. Your editor remains open.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                publishSaveInFlight = false
+                saveGate.end()
+            }
+        }
+    }
+
     /** Only offered after a submitted draft has already been journaled and
      * canonical save rejected for an independent draft. Never silently rebase. */
     private fun leaveBlockedEditor(holdDraft: Boolean) {
         val current = task ?: return
-        if (draftBlocker == null || researchSwitchInFlight || stageSwitchSaveInFlight) return
+        if (draftBlocker == null || researchSwitchInFlight || stageSwitchSaveInFlight || publishSaveInFlight) return
         val plan = planSession.takeIf { mode == Alpha6WorkspaceMode.PROJECT }
         val stage = stageSession.takeIf { mode == Alpha6WorkspaceMode.STAGE }
-        if (plan == null && stage == null) return
+        val publish = publishSession.takeIf { mode == Alpha6WorkspaceMode.PUBLISH }
+        if (plan == null && stage == null && publish == null) return
+        if (publish != null && !publish.matches(current, loadedGeneration)) return
         if (plan != null && !plan.matches(current, loadedGeneration)) return
         if (stage != null && !stage.matches(current, selectedStageId, loadedGeneration)) return
         if (!saveGate.tryBegin()) return
-        if (plan != null) researchSwitchInFlight = true else stageSwitchSaveInFlight = true
+        if (plan != null) researchSwitchInFlight = true
+        else if (publish != null) publishSaveInFlight = true
+        else stageSwitchSaveInFlight = true
         lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -1413,6 +1518,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         if (plan != null) plan.finish {
                             if (holdDraft) plan.journal.holdClaimedProject(plan.projectId, plan.revision)
                             else plan.journal.requireClaimedProject(plan.projectId, plan.revision)
+                        } else if (publish != null) publish.finish {
+                            if (holdDraft) publish.journal.holdClaimedPublish(publish.projectId, publish.revision)
+                            else publish.journal.requireClaimedPublish(publish.projectId, publish.revision)
                         } else checkNotNull(stage).finish {
                             if (holdDraft) stage.journal.holdClaimed(stage.projectId, stage.revision, stage.templateId, stage.stageId)
                             else stage.journal.requireClaimed(stage.projectId, stage.revision, stage.templateId, stage.stageId)
@@ -1426,6 +1534,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     pendingStageToolDraft = null
                     planSession = null
                     stageSession = null
+                    publishSession = null
                     mode = Alpha6WorkspaceMode.HUB
                 }.onFailure {
                     android.widget.Toast.makeText(applicationContext,
@@ -1435,6 +1544,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
             } finally {
                 researchSwitchInFlight = false
                 stageSwitchSaveInFlight = false
+                publishSaveInFlight = false
                 saveGate.end()
             }
         }
