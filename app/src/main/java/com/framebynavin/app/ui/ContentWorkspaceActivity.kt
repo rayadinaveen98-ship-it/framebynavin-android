@@ -611,7 +611,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
 
                     draftBlocker?.let { blocker ->
                         val busy = researchSwitchInFlight || stageSwitchSaveInFlight
-                        val canHoldPlan = mode == Alpha6WorkspaceMode.PROJECT
+                        val canHoldDraft = mode == Alpha6WorkspaceMode.PROJECT || mode == Alpha6WorkspaceMode.STAGE
                         AlertDialog(
                             onDismissRequest = { if (!busy) draftBlocker = null },
                             title = { Text("Review other unsaved work") },
@@ -621,19 +621,19 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                     blocker.conflicts.forEach { conflict ->
                                         Text(conflict.owner.label + " · " + conflict.detail, color = MutedGold)
                                     }
-                                    Text(if (canHoldPlan)
+                                    Text(if (canHoldDraft)
                                         "Keep this draft active, or explicitly move it to Earlier drafts so the other workspace can be reviewed. Earlier drafts are not automatically reapplied; review or export the retained copy."
                                         else "You can leave this submitted draft active and review the other workspace. Keeping both active may still prevent either from saving.")
                                 }
                             },
                             confirmButton = {
-                                TextButton(enabled = !busy, onClick = { leaveBlockedEditor(holdPlan = false) }) {
+                                TextButton(enabled = !busy, onClick = { leaveBlockedEditor(holdDraft = false) }) {
                                     Text("KEEP DRAFT & CLOSE")
                                 }
                             },
                             dismissButton = {
                                 Column {
-                                    if (canHoldPlan) TextButton(enabled = !busy, onClick = { leaveBlockedEditor(holdPlan = true) }) {
+                                    if (canHoldDraft) TextButton(enabled = !busy, onClick = { leaveBlockedEditor(holdDraft = true) }) {
                                         Text("MOVE TO EARLIER DRAFTS & CLOSE")
                                     }
                                     TextButton(enabled = !busy, onClick = { draftBlocker = null }) { Text("KEEP EDITING") }
@@ -1394,13 +1394,12 @@ class ContentWorkspaceActivity : ComponentActivity() {
 
     /** Only offered after a submitted draft has already been journaled and
      * canonical save rejected for an independent draft. Never silently rebase. */
-    private fun leaveBlockedEditor(holdPlan: Boolean) {
+    private fun leaveBlockedEditor(holdDraft: Boolean) {
         val current = task ?: return
         if (draftBlocker == null || researchSwitchInFlight || stageSwitchSaveInFlight) return
         val plan = planSession.takeIf { mode == Alpha6WorkspaceMode.PROJECT }
         val stage = stageSession.takeIf { mode == Alpha6WorkspaceMode.STAGE }
         if (plan == null && stage == null) return
-        if (holdPlan && plan == null) return
         if (plan != null && !plan.matches(current, loadedGeneration)) return
         if (stage != null && !stage.matches(current, selectedStageId, loadedGeneration)) return
         if (!saveGate.tryBegin()) return
@@ -1410,10 +1409,11 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         if (plan != null) plan.finish {
-                            if (holdPlan) plan.journal.holdClaimedProject(plan.projectId, plan.revision)
+                            if (holdDraft) plan.journal.holdClaimedProject(plan.projectId, plan.revision)
                             else plan.journal.requireClaimedProject(plan.projectId, plan.revision)
                         } else checkNotNull(stage).finish {
-                            stage.journal.requireClaimed(stage.projectId, stage.revision, stage.templateId, stage.stageId)
+                            if (holdDraft) stage.journal.holdClaimed(stage.projectId, stage.revision, stage.templateId, stage.stageId)
+                            else stage.journal.requireClaimed(stage.projectId, stage.revision, stage.templateId, stage.stageId)
                         }
                     }
                 }
