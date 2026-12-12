@@ -38,11 +38,17 @@ class V196ResearchAssetUiTest {
         }
     }
 
+    private fun openSourceDetails() {
+        rule.onNodeWithTag("d31-source-ref").performScrollTo().performClick()
+        rule.onNodeWithText("Connected work").assertExists()
+    }
+
     @Test fun validSourceGetsOpenActionButLocalPathDoesNot() {
         render(project("https://example.org/interview", "/sdcard/missing.mp4"))
         rule.onNode(hasText("Sources") and hasClickAction()).performClick()
-        rule.onNodeWithText("Film interview").assertExists()
-        rule.onNodeWithText("OPEN").assertExists()
+        openSourceDetails()
+        rule.onNode(hasText("Open original link") and hasClickAction()).assertExists()
+        rule.onNodeWithText("Close").performClick()
         rule.onNode(hasText("Assets") and hasClickAction()).performClick()
         rule.onNodeWithText("Saved footage").assertExists()
         rule.onNodeWithText("OPEN").assertDoesNotExist()
@@ -51,8 +57,12 @@ class V196ResearchAssetUiTest {
     @Test fun unsafeSourceHiddenButPersistedDocumentCanOpen() {
         render(project("javascript:alert(1)", "content://com.android.providers.media.documents/document/video%3A3"))
         rule.onNode(hasText("Sources") and hasClickAction()).performClick()
-        rule.onNodeWithText("OPEN").assertDoesNotExist()
+        openSourceDetails()
+        rule.onNodeWithText("This link cannot be opened. Correct it to use it.").assertExists()
+        rule.onNodeWithText("Open original link").assertDoesNotExist()
+        rule.onNodeWithText("Close").performClick()
         rule.onNode(hasText("Assets") and hasClickAction()).performClick()
-        rule.onNodeWithText("OPEN").assertExists()
+        rule.onNodeWithText("Saved footage").assertExists()
+        rule.onNode(hasText("OPEN") and hasClickAction()).assertExists()
     }
 }
