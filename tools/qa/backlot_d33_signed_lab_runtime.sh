@@ -262,6 +262,23 @@ case "${1:-}" in
     run_one durableFenceSurvivesFailedCleanupAndReplayThenFreshRestoreEpochCanEdit 'com.framebynavin.app.data.D33ReviewedDraftCleanupTest#durableFenceSurvivesFailedCleanupAndReplayThenFreshRestoreEpochCanEdit'
     run_one reviewedDeletionReplayFencesLateDraftAndRestoredProjectCanEditAgain 'com.framebynavin.app.data.D33ReviewedDeletionIntegrationTest#reviewedDeletionReplayFencesLateDraftAndRestoredProjectCanEditAgain'
     ;;
+  studio-publish-journal)
+    run_one sameBaseClaimRecoversAndIndependentStaleSavePreservesBoth 'com.framebynavin.app.data.PublishJournalSafetyTest#sameBaseClaimRecoversAndIndependentStaleSavePreservesBoth'
+    run_one writeThenClearDoesNotAllowLateWriterResurrection 'com.framebynavin.app.data.PublishJournalSafetyTest#writeThenClearDoesNotAllowLateWriterResurrection'
+    run_one earlierBaseIsRetainedAndNewerBaseCannotBeClaimedByStaleEditor 'com.framebynavin.app.data.PublishJournalSafetyTest#earlierBaseIsRetainedAndNewerBaseCannotBeClaimedByStaleEditor'
+    run_one explicitHoldPreservesExactBytesAndReleasesActiveClaim 'com.framebynavin.app.data.PublishJournalSafetyTest#explicitHoldPreservesExactBytesAndReleasesActiveClaim'
+    run_one legacyWriteThenClearAdvancesMutationMarker 'com.framebynavin.app.data.PublishJournalSafetyTest#legacyWriteThenClearAdvancesMutationMarker'
+    run_one malformedNestedRecordIsHeldInsteadOfSilentlyDropped 'com.framebynavin.app.data.PublishJournalSafetyTest#malformedNestedRecordIsHeldInsteadOfSilentlyDropped'
+    run_one sessionFinishFencesLateAutosaveAndFailureKeepsEditorOpen 'com.framebynavin.app.data.PublishJournalSafetyTest#sessionFinishFencesLateAutosaveAndFailureKeepsEditorOpen'
+    ;;
+  studio-native)
+    run_one actualHubRetainsAllToolsAndOpensExactWorkflowStageWithoutAdvancing 'com.framebynavin.app.ui.WorkingStudioHubJourneyTest#actualHubRetainsAllToolsAndOpensExactWorkflowStageWithoutAdvancing'
+    run_one skippedHubShowsSavedStageAndBriefRatherThanActiveInstructions 'com.framebynavin.app.ui.WorkingStudioHubJourneyTest#skippedHubShowsSavedStageAndBriefRatherThanActiveInstructions'
+    run_one dirtyPublishDraftRecoversAndSaveChangesOnlyOutputRecords 'com.framebynavin.app.ui.PublishNativeJourneyTest#dirtyPublishDraftRecoversAndSaveChangesOnlyOutputRecords'
+    run_one skippedPublishReaderNeverOpensOrClearsExistingDraft 'com.framebynavin.app.ui.PublishNativeJourneyTest#skippedPublishReaderNeverOpensOrClearsExistingDraft'
+    run_one publishConflictBlocksCanonicalWriteAndExplicitHoldKeepsBothDrafts 'com.framebynavin.app.ui.PublishNativeJourneyTest#publishConflictBlocksCanonicalWriteAndExplicitHoldKeepsBothDrafts'
+    run_one invalidPublicationUpdateShowsErrorInsideDialogAndAllowsCorrection 'com.framebynavin.app.ui.V196ScriptPublishHandoffUiTest#invalidPublicationUpdateShowsErrorInsideDialogAndAllowsCorrection'
+    ;;
   *) echo 'Unknown D33 acceptance shard' >&2; exit 2 ;;
 esac
 
