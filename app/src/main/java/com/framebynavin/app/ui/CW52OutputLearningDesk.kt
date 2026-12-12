@@ -43,11 +43,11 @@ internal fun CW52OutputLearningDesk(
     onDiscardDraft: (String, Long) -> Boolean = { _, _ -> true },
     saving: Boolean = false,
     initialSelectedOutputId: String = "",
+    generation: Long? = null,
+    onSessionChanged: (ScopedOutputEditorSession<CreatorOutputLearningDraft>?) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val journal = remember(task.id) {
-        CreatorOutputLearningDraftStore(context.applicationContext)
-    }
+    val epoch = generation ?: remember(task.id) { CreatorDataGate.generation(context.applicationContext) }
     val workspace = task.workspace
     val outputs = workspace.deliverables
     val revision = workspace.revision
@@ -63,9 +63,31 @@ internal fun CW52OutputLearningDesk(
     val allowedToWrite = selected?.let { output ->
         output.status == CreatorDeliverableStatus.PUBLISHED && output.publishedAtMillis > 0L
     } == true && task.archivedAtMillis == 0L && task.status != TaskStatus.SKIPPED
-    val recovered = remember(task.id, activeId, revision, allowedToWrite) {
-        if (!allowedToWrite || activeId.isBlank()) null else journal.load(task.id, activeId, revision)
+    var opened by remember(task.id, activeId, revision, allowedToWrite, epoch) {
+        mutableStateOf<Result<ScopedOutputEditorSession<CreatorOutputLearningDraft>>?>(null)
     }
+    LaunchedEffect(task.id, activeId, revision, allowedToWrite, epoch) {
+        if (allowedToWrite && activeId.isNotBlank()) opened = withContext(Dispatchers.IO) {
+            runCatching { ScopedOutputEditorSession.learning(context.applicationContext, task, activeId, epoch) }
+        }
+    }
+    val session = opened?.getOrNull()
+    DisposableEffect(session) {
+        onSessionChanged(session)
+        onDispose { onSessionChanged(null) }
+    }
+    if (allowedToWrite && activeId.isNotBlank() && session == null) {
+        WorkspaceAdaptiveFrame {
+            Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("OUTPUT LEARNING", color = ProjectorIvory, fontSize = 19.sp)
+                if (opened == null) CircularProgressIndicator()
+                else Text(opened?.exceptionOrNull()?.message ?: "Could not open this reflection safely.", color = RecRed)
+                TextButton(onClick = { onBack(activeId, revision) }) { Text("BACK TO PROJECT") }
+            }
+        }
+        return
+    }
+    val recovered = session?.recovered
     var draftWarning by remember(task.id, activeId, revision) { mutableStateOf(false) }
     var showOutputMenu by remember { mutableStateOf(false) }
     var requestedSwitch by remember { mutableStateOf<String?>(null) }
@@ -111,16 +133,12 @@ internal fun CW52OutputLearningDesk(
 
     // Journal only when this selected output is actually editable.
     // Never treat a local draft as a publication or a canonical learning.
-    LaunchedEffect(task.id, activeId, revision, currentDraft, allowedToWrite, saving) {
-        if (!allowedToWrite || activeId.isBlank() || saving) return@LaunchedEffect
+    LaunchedEffect(session, currentDraft, saving) {
+        if (session == null || saving) return@LaunchedEffect
         delay(350)
         val failure = withContext(Dispatchers.IO) {
             runCatching {
-                if (currentDraft.hasContent()) {
-                    journal.save(task.id, activeId, revision, currentDraft)
-                } else if (journal.load(task.id, activeId, revision) != null) {
-                    journal.clear(task.id, activeId, revision)
-                }
+                session.autosave(currentDraft, currentDraft.hasContent())
             }.exceptionOrNull()
         }
         if (failure != null) draftWarning = true
@@ -140,7 +158,11 @@ internal fun CW52OutputLearningDesk(
         if (!allowedToWrite) return true
         // One Activity-owned discard path also handles system Back, so every
         // explicit discard follows the same generation/revision safety check.
-        val result = runCatching { onDiscardDraft(activeId, revision) }
+        val result = runCatching {
+            // Close the live claim before invoking the existing navigation callback.
+            // The Activity validates the same identity; a standalone fixture may veto.
+            onDiscardDraft(activeId, revision) && (session?.tryDiscard() ?: false)
+        }
         if (result.isFailure || result.getOrDefault(false) != true) {
             draftWarning = true
             return false
@@ -307,6 +329,7 @@ internal fun CW52OutputLearningDesk(
                                     Button(
                                         onClick = {
                                             val now = System.currentTimeMillis()
+                                            session?.submit(currentDraft)
                                             onSave(
                                                 revision,
                                                 CreatorOutputLearning(
