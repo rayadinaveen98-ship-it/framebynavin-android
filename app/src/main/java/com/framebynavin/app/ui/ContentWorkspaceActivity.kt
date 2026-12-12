@@ -1120,6 +1120,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     check(!(isPlan || requireEditableBrief) || !AdaptiveCreativeBrief.readOnly(current)) {
                         "This project is now read only. Reopen its saved project."
                     }
+                    if (isPlan && draft == current.workspace) return@updateTask current
                     // Existing Plan/Publish editors are not stage-work writers. Reattach
                     // the authoritative stage records rather than accepting an old local draft.
                     // Validate checklist edits before generic normalization can drop blank/duplicate records.
