@@ -92,6 +92,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var selectedOutputCraftId by mutableStateOf("")
     private var selectedLearningOutputId by mutableStateOf("")
     private var learningSaveInFlight by mutableStateOf(false)
+    private var outputSaveInFlight by mutableStateOf(false)
+    private var outputSession: ScopedOutputEditorSession<CreatorOutputCraftDraft>? = null
+    private var learningSession: ScopedOutputEditorSession<CreatorOutputLearningDraft>? = null
     private var error by mutableStateOf<String?>(null)
     private var confirmEditorClose by mutableStateOf(false)
     private var draftBlocker by mutableStateOf<WorkspaceDraftConflictPolicy.Blocked?>(null)
@@ -211,8 +214,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 }
                 // The editors are Activity-owned screens now. Keep the same unsaved-draft
                 // confirmation on system Back that the previous Dialog window provided.
-                BackHandler(enabled = publishSaveInFlight || scriptSaveInFlight || researchSwitchInFlight || stageSwitchSaveInFlight) { /* Keep the current script session until the operation finishes. */ }
-                BackHandler(enabled = !publishSaveInFlight && !scriptSaveInFlight && !researchSwitchInFlight && !stageSwitchSaveInFlight && !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
+                BackHandler(enabled = outputSaveInFlight || learningSaveInFlight || publishSaveInFlight || scriptSaveInFlight || researchSwitchInFlight || stageSwitchSaveInFlight) { /* Keep the current script session until the operation finishes. */ }
+                BackHandler(enabled = !outputSaveInFlight && !learningSaveInFlight && !publishSaveInFlight && !scriptSaveInFlight && !researchSwitchInFlight && !stageSwitchSaveInFlight && !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
                     if (mode == Alpha6WorkspaceMode.PROJECT && task?.let { current ->
                             AdaptiveCreativeBrief.readOnly(current) || planSession == null
                         } == true) {
@@ -320,6 +323,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 discardLearningDraft(task!!.id, outputId, expectedRevision)
                             },
                             saving = learningSaveInFlight,
+                            generation = loadedGeneration,
+                            onSessionChanged = { learningSession = it },
                             initialSelectedOutputId = selectedLearningOutputId,
                             onOpenPlanOutputs = {
                                 planOpenBrief = false
@@ -349,8 +354,11 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         )
                         mode == Alpha6WorkspaceMode.OUTPUT -> CW4OutputCraftDesk(
                             task = task!!,
-                            onBack = { confirmEditorClose = true },
-                            onOpenMainScript = { openScriptStudio(task!!) },
+                            onBack = { if (!outputSaveInFlight) confirmEditorClose = true },
+                            onOpenMainScript = { if (!outputSaveInFlight) openScriptStudio(task!!) },
+                            saving = outputSaveInFlight,
+                            generation = loadedGeneration,
+                            onSessionChanged = { outputSession = it },
                             onSelectedOutput = { selectedOutputCraftId = it },
                             initialSelectedOutputId = selectedOutputCraftId,
                             onSaveDerivativeScript = { expectedRev, script ->
@@ -641,8 +649,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     }
 
                     draftBlocker?.let { blocker ->
-                        val busy = researchSwitchInFlight || stageSwitchSaveInFlight || publishSaveInFlight
-                        val canHoldDraft = mode == Alpha6WorkspaceMode.PROJECT || mode == Alpha6WorkspaceMode.STAGE || mode == Alpha6WorkspaceMode.PUBLISH
+                        val busy = researchSwitchInFlight || stageSwitchSaveInFlight || publishSaveInFlight || outputSaveInFlight || learningSaveInFlight
+                        val canHoldDraft = mode == Alpha6WorkspaceMode.PROJECT || mode == Alpha6WorkspaceMode.STAGE || mode == Alpha6WorkspaceMode.PUBLISH || mode == Alpha6WorkspaceMode.OUTPUT || mode == Alpha6WorkspaceMode.LEARN
                         AlertDialog(
                             onDismissRequest = { if (!busy) draftBlocker = null },
                             title = { Text("Review other unsaved work") },
@@ -706,7 +714,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         } == true
                         AlertDialog(
                             onDismissRequest = {
-                                if (!stageSwitchSaveInFlight && !scriptSaveInFlight && !publishSaveInFlight) {
+                                if (!stageSwitchSaveInFlight && !scriptSaveInFlight && !publishSaveInFlight && !outputSaveInFlight && !learningSaveInFlight) {
                                     confirmEditorClose = false
                                     pendingStageToolMode = null
                                     pendingStageToolDraft = null
@@ -766,13 +774,11 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                             Alpha6WorkspaceMode.OUTPUT -> {
                                                 stageDraftClearFailure = runCatching {
                                                     val current = checkNotNull(task)
-                                                    if (!AdaptiveCreativeBrief.readOnly(current)) {
-                                                        val id = selectedOutputCraftId.ifBlank {
-                                                            current.workspace.deliverables.firstOrNull()?.id.orEmpty()
+                                                    val session = outputSession
+                                                    if (session != null) {
+                                                        check(session.matches(current, selectedOutputCraftId, loadedGeneration) && session.tryDiscard()) {
+                                                            "Output draft changed or autosave is busy. Retry before leaving."
                                                         }
-                                                        if (id.isNotBlank()) CreatorOutputCraftDraftStore(
-                                                            applicationContext, loadedGeneration,
-                                                        ).clearExact(projectId, id, current.workspace.revision)
                                                     }
                                                 }.exceptionOrNull()
                                             }
@@ -815,7 +821,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                     } else {
                                         mode = nextMode ?: Alpha6WorkspaceMode.HUB
                                     }
-                                }, enabled = !stageSwitchSaveInFlight && !learningSaveInFlight && !scriptSaveInFlight && !publishSaveInFlight) {
+                                }, enabled = !stageSwitchSaveInFlight && !learningSaveInFlight && !scriptSaveInFlight && !publishSaveInFlight && !outputSaveInFlight) {
                                     Text(
                                         if (stageSwitch && !unsavedStageSwitch) "OPEN"
                                         else if (pendingStageToolMode != null) "DISCARD & OPEN"
@@ -891,6 +897,9 @@ class ContentWorkspaceActivity : ComponentActivity() {
         planOpenSection = ""
         stageSwitchSaveInFlight = false
         learningSaveInFlight = false
+        outputSaveInFlight = false
+        outputSession = null
+        learningSession = null
         heldDraftReviews = null
         pendingHeldField = null
         planRecoveredField = null
@@ -1524,18 +1533,26 @@ class ContentWorkspaceActivity : ComponentActivity() {
      * canonical save rejected for an independent draft. Never silently rebase. */
     private fun leaveBlockedEditor(holdDraft: Boolean) {
         val current = task ?: return
-        if (draftBlocker == null || researchSwitchInFlight || stageSwitchSaveInFlight || publishSaveInFlight) return
+        if (draftBlocker == null || researchSwitchInFlight || stageSwitchSaveInFlight || publishSaveInFlight || outputSaveInFlight || learningSaveInFlight) return
         val plan = planSession.takeIf { mode == Alpha6WorkspaceMode.PROJECT }
         val stage = stageSession.takeIf { mode == Alpha6WorkspaceMode.STAGE }
         val publish = publishSession.takeIf { mode == Alpha6WorkspaceMode.PUBLISH }
-        if (plan == null && stage == null && publish == null) return
+        val scoped: ScopedOutputEditorSession<*>? = when (mode) {
+            Alpha6WorkspaceMode.OUTPUT -> outputSession
+            Alpha6WorkspaceMode.LEARN -> learningSession
+            else -> null
+        }
+        if (plan == null && stage == null && publish == null && scoped == null) return
+        if (scoped != null && !scoped.matches(current, scoped.outputId, loadedGeneration)) return
         if (publish != null && !publish.matches(current, loadedGeneration)) return
         if (plan != null && !plan.matches(current, loadedGeneration)) return
         if (stage != null && !stage.matches(current, selectedStageId, loadedGeneration)) return
         if (!saveGate.tryBegin()) return
         if (plan != null) researchSwitchInFlight = true
         else if (publish != null) publishSaveInFlight = true
-        else stageSwitchSaveInFlight = true
+        else if (scoped != null) {
+            if (mode == Alpha6WorkspaceMode.OUTPUT) outputSaveInFlight = true else learningSaveInFlight = true
+        } else stageSwitchSaveInFlight = true
         lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -1546,6 +1563,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         } else if (publish != null) publish.finish {
                             if (holdDraft) publish.journal.holdClaimedPublish(publish.projectId, publish.revision)
                             else publish.journal.requireClaimedPublish(publish.projectId, publish.revision)
+                        } else if (scoped != null) scoped.finish {
+                            if (holdDraft) scoped.holdSubmitted() else scoped.requireSubmitted()
                         } else checkNotNull(stage).finish {
                             if (holdDraft) stage.journal.holdClaimed(stage.projectId, stage.revision, stage.templateId, stage.stageId)
                             else stage.journal.requireClaimed(stage.projectId, stage.revision, stage.templateId, stage.stageId)
@@ -1570,6 +1589,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 researchSwitchInFlight = false
                 stageSwitchSaveInFlight = false
                 publishSaveInFlight = false
+                outputSaveInFlight = false
+                learningSaveInFlight = false
                 saveGate.end()
             }
         }
