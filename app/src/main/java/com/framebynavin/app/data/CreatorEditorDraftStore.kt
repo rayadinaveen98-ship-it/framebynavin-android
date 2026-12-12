@@ -20,6 +20,9 @@ class CreatorEditorDraftStore(context: Context) {
     private data class ScriptClaim(val raw: String?, val mutation: String?, var conflictKey: String? = null)
     // Accessed only inside CreatorDataGate.withGeneration, along with the active journal.
     private val scriptClaims = mutableMapOf<ScriptBase, ScriptClaim>()
+    private data class PlanBase(val key: String, val revision: Long)
+    private data class PlanClaim(val raw: String?, val mutation: String?, var conflictKey: String? = null)
+    private val planClaims = mutableMapOf<PlanBase, PlanClaim>()
     /** Bound to the editor instance, not recomputed after a backup restore. */
     val openedGeneration: Long = CreatorDataGate.generation(appContext)
 
@@ -41,6 +44,102 @@ class CreatorEditorDraftStore(context: Context) {
         }?.optJSONObject("payload")?.let { decodeWorkspace(projectId, it) }
 
     fun clearProject(projectId: String) = remove(projectKey(projectId))
+
+    /** D33: establish one editor's exact claim under the restore generation lock.
+     * Do not call on saved-only routes. An incompatible earlier record is held
+     * byte-for-byte; a newer revision is never taken over by an old editor. */
+    fun prepareProjectJournal(projectId: String, revision: Long): CreatorContentWorkspace? {
+        require(projectId.isNotBlank() && revision >= 0L)
+        val key = projectKey(projectId)
+        val base = PlanBase(key, revision)
+        return CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            val raw = prefs.getString(key, null)
+            val record = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (raw == null) {
+                planClaims[base] = PlanClaim(null, prefs.getString(scriptMutationKey(key), null))
+                return@withGeneration null
+            }
+            val matching = record != null && matchesPlanBase(record, projectId, revision)
+            val decoded = if (matching) runCatching {
+                decodeWorkspace(projectId, requireNotNull(record?.optJSONObject("payload")))
+            }.getOrNull() else null
+            if (decoded != null) {
+                planClaims[base] = PlanClaim(raw, prefs.getString(scriptMutationKey(key), null))
+                return@withGeneration decoded
+            }
+            if (record != null && matchesGeneration(record) && record.optString("projectId") == projectId) {
+                check(record.optLong("baseWorkspaceRevision", -1L) <= revision) {
+                    "A newer Plan draft exists. Reopen the latest project."
+                }
+            }
+            val mutation = UUID.randomUUID().toString()
+            check(prefs.edit().putString("held:$key:${UUID.randomUUID()}", raw).remove(key)
+                .putString(scriptMutationKey(key), mutation).commit()) {
+                "Could not preserve the earlier Plan draft."
+            }
+            planClaims[base] = PlanClaim(null, mutation)
+            null
+        }
+    }
+
+    /** The caller must prepare once per independent editor session, not re-claim
+     * before saving. Conflicting submitted content is kept, and the write fails. */
+    fun saveClaimedProject(projectId: String, revision: Long, draft: CreatorContentWorkspace) {
+        require(draft.revision == revision) { "Plan draft revision changed." }
+        val key = projectKey(projectId)
+        val base = PlanBase(key, revision)
+        val root = JSONObject().put("version", VERSION).put("projectId", projectId)
+            .put("baseWorkspaceRevision", revision).put("payload", encodeWorkspace(draft))
+            .put("updatedAtMillis", System.currentTimeMillis()).put("restoreGeneration", openedGeneration)
+        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            val claim = checkNotNull(planClaims[base]) { "Open the exact Plan journal before editing." }
+            val raw = prefs.getString(key, null)
+            val marker = prefs.getString(scriptMutationKey(key), null)
+            if (claim.raw != raw || claim.mutation != marker) {
+                val conflict = claim.conflictKey ?: "held:$key:conflict-${UUID.randomUUID()}"
+                check(prefs.edit().putString(conflict, root.toString()).commit()) {
+                    "Could not retain your conflicting Plan draft. Keep this editor open."
+                }
+                claim.conflictKey = conflict
+                error("Another editor changed this Plan draft. Your submitted draft was kept in Earlier drafts.")
+            }
+            val mutation = UUID.randomUUID().toString()
+            val submitted = root.toString()
+            check(prefs.edit().putString(key, submitted).putString(scriptMutationKey(key), mutation).commit()) {
+                "Could not retain the Plan draft."
+            }
+            planClaims[base] = PlanClaim(submitted, mutation)
+        }
+    }
+
+    /** Strict cleanup: a stale caller cannot clear a newer or independent claim,
+     * including a write-then-clear that appears empty again. */
+    fun clearClaimedProject(projectId: String, revision: Long) {
+        val key = projectKey(projectId)
+        val base = PlanBase(key, revision)
+        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            val claim = checkNotNull(planClaims[base]) { "Open the exact Plan journal before clearing it." }
+            val raw = prefs.getString(key, null)
+            val marker = prefs.getString(scriptMutationKey(key), null)
+            check(claim.raw == raw && claim.mutation == marker) {
+                "Another editor changed this Plan draft. Reopen the latest project."
+            }
+            if (raw != null) {
+                val record = JSONObject(raw)
+                check(matchesPlanBase(record, projectId, revision)) { "Plan draft identity changed." }
+            }
+            val mutation = UUID.randomUUID().toString()
+            check(prefs.edit().remove(key).putString(scriptMutationKey(key), mutation).commit()) {
+                "Could not clear the Plan draft."
+            }
+            planClaims[base] = PlanClaim(null, mutation)
+        }
+    }
+
+    private fun matchesPlanBase(record: JSONObject, projectId: String, revision: Long): Boolean =
+        matchesGeneration(record) && record.optInt("version", -1) == VERSION &&
+            record.optString("projectId") == projectId && record.optLong("baseWorkspaceRevision", -1L) == revision
+
 
     fun savePublish(projectId: String, baseWorkspaceRevision: Long, deliverables: List<CreatorDeliverable>) {
         put(
@@ -499,7 +598,8 @@ class CreatorEditorDraftStore(context: Context) {
                 editor.putString("held:$key:${System.nanoTime()}", existing)
             }
             val raw = root.toString()
-            val mutation = if (scriptBase == null) null else UUID.randomUUID().toString()
+            // Legacy Plan writers also advance the marker so a claimed editor detects their writes.
+            val mutation = if (scriptBase != null || key.startsWith("project:")) UUID.randomUUID().toString() else null
             if (mutation != null) editor.putString(scriptMutationKey(key), mutation)
             check(editor.putString(key, raw).commit()) {
                 "Could not preserve editor draft"
@@ -524,7 +624,7 @@ class CreatorEditorDraftStore(context: Context) {
                 // Preserve incompatible or undecodable journal payloads.
                 if (record == null || !matchesGeneration(record)) return@withGeneration
                 val edit = prefs.edit().remove(key)
-                if (key.startsWith("script:")) edit.putString(scriptMutationKey(key), UUID.randomUUID().toString())
+                if (key.startsWith("script:") || key.startsWith("project:")) edit.putString(scriptMutationKey(key), UUID.randomUUID().toString())
                 check(edit.commit()) { "Could not clear editor draft" }
             }
         } catch (_: CreatorWriteConflict) {
