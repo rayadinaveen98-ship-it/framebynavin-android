@@ -133,6 +133,54 @@ class CreatorStageDraftStore(context: Context) {
         }
     }
 
+    /** Explicit owner choice: retain exact submitted bytes and release the active claim. */
+    fun holdClaimed(projectId: String, revision: Long, templateId: String, stageId: String) {
+        val key = key(projectId, templateId, stageId)
+        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+            requireClaimed(projectId, revision, templateId, stageId)
+            val raw = checkNotNull(prefs.getString(key, null))
+            val marker = UUID.randomUUID().toString()
+            check(prefs.edit().putString("held:$key:owner-${UUID.randomUUID()}", raw)
+                .remove(key).putString(mutation(key), marker).commit()) {
+                "Could not retain this stage draft. Keep the editor open."
+            }
+            claims[Base(key, revision)] = Claim(null, marker)
+        }
+    }
+
+    data class HeldStagePreview(
+        val sourceId: String, val revision: Long, val generation: Long,
+        val work: CreatorStageWork?,
+    )
+
+    private fun heldRoot(projectId: String, templateId: String, stageId: String,
+        sourceId: String): Pair<String, JSONObject>? {
+        if (!sourceId.startsWith("held:" + key(projectId, templateId, stageId) + ":")) return null
+        val raw = prefs.getString(sourceId, null) ?: return null
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (root.optString("projectId") != projectId || root.optString("templateId") != templateId ||
+            root.optString("stageId") != stageId) return null
+        return raw to root
+    }
+
+    /** No active journal, cross-project or cross-stage preview. Malformed owner
+     * records are counted but not rendered or applied. */
+    fun heldPreviews(projectId: String, templateId: String, stageId: String): List<HeldStagePreview> =
+        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+            prefs.all.keys.sorted().mapNotNull { sourceId ->
+                val (_, root) = heldRoot(projectId, templateId, stageId, sourceId) ?: return@mapNotNull null
+                HeldStagePreview(sourceId, root.optLong("revision", -1L), root.optLong("generation", -1L),
+                    runCatching { decode(root, templateId, stageId) }.getOrNull())
+            }
+        }
+
+    /** Obtain original bytes only for an explicitly selected, owner-verified
+     * held record. Export is non-destructive; never clear or rebase on export. */
+    fun heldRawForExport(projectId: String, templateId: String, stageId: String, sourceId: String): String? =
+        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+            heldRoot(projectId, templateId, stageId, sourceId)?.first
+        }
+
     /** Evidence of retained earlier content, not a recovery or rebase operation. */
     fun heldCount(projectId: String, templateId: String, stageId: String): Int =
         CreatorDataGate.withGeneration(appContext, generationAtOpen) {
