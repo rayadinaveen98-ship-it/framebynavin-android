@@ -74,6 +74,42 @@ internal object PreparationDeskPolicy {
         }
     }
 
+    /** Only actual preparation-focus stages may be edited from this route.
+     * Related and historical records remain saved context, not alternate editors. */
+    fun canEditStage(task: CreatorTask, key: ResearchDeskPolicy.StageKey): Boolean =
+        !AdaptiveCreativeBrief.readOnly(task) &&
+            stages(task).count { it.key == key && it.preparationFocus && !it.ambiguous } == 1
+
+    data class Guidance(val heading: String, val prompt: String, val tasks: List<String>)
+
+    fun guidance(task: CreatorTask, key: ResearchDeskPolicy.StageKey): Guidance? {
+        if (!canEditStage(task, key)) return null
+        return when (key.stageId) {
+            "structure" -> Guidance("Argument preparation", "Order the claims and examples before writing or recording.", listOf("Outline the argument and evidence order", "Identify gaps in the planned sequence"))
+            "spoiler_plan" -> Guidance("Spoiler boundaries", "Decide which examples can be discussed without revealing the story.", listOf("Mark spoiler boundaries", "Prepare a clear spoiler warning"))
+            "select", "sequence" -> Guidance("Selection and sequence", "Plan usable material, order and transitions before the cut.", listOf("Review material usage permissions", "Identify essential moments and sequence"))
+            "session_plan" -> Guidance("Session preparation", "Set the objective, capture settings and moments worth recording.", listOf("Confirm session objective", "Check capture and audio settings"))
+            "steps" -> Guidance("Guide preparation", "Order the verified steps and decide what proof each needs.", listOf("Outline verified steps", "Plan supporting demonstrations"))
+            "test_plan", "setup" -> if (key.templateId == "v150_music_performance")
+                Guidance("Performance setup", "Prepare monitoring, sound and performance conditions.", listOf("Check monitoring and levels", "Confirm the performance setup"))
+                else Guidance("Test preparation", "Define the baseline, conditions and repeatable measurement method.", listOf("Record comparison baseline", "Prepare repeatable test conditions"))
+            "prerequisites", "example" -> Guidance("Lesson preparation", "Identify what learners need and examples that demonstrate the outcome.", listOf("Check learner prerequisites", "Prepare a worked example"))
+            "arrange" -> Guidance("Arrangement desk", "Plan musical structure, instrumentation and dynamics before recording.", listOf("Outline arrangement sections", "Confirm instruments or sound sources"))
+            "rehearse" -> Guidance("Rehearsal plan", "Identify difficult passages, timing and performance choices.", listOf("Identify rehearsal priorities", "Check timing and transitions"))
+            "outline" -> if (key.templateId in setOf("v150_podcast", "podcast_episode"))
+                Guidance("Run of show", "Plan episode segments, prompts and transitions.", listOf("Prepare conversation prompts", "Outline opening and closing"))
+                else Guidance("Editorial outline", "Order the written argument, examples and supporting references.", listOf("Prepare section order", "Identify missing supporting references"))
+            "ingredients", "method" -> Guidance("Recipe preparation", "Confirm quantities, tools, sequence and relevant safety conditions.", listOf("Confirm ingredient quantities", "Review method and timings"))
+            "shot_plan" -> Guidance("Capture preparation", "Identify the essential shots before capture, not completed takes.", listOf("Plan essential shots", "Check capture constraints"))
+            "trip_plan", "locations", "route" -> Guidance("Route and location plan", "Confirm access, practical constraints and essential locations.", listOf("Review route and access", "Check applicable location permissions"))
+            "safety", "plan" -> if (key.templateId == "v150_fitness")
+                Guidance("Demonstration preparation", "Review suitability, technique, limitations and safe demonstration conditions.", listOf("Review suitability and limitations", "Prepare demonstration space"))
+                else Guidance("Story preparation", "Identify key moments and practical constraints without forcing a script.", listOf("Identify essential story moments", "Review privacy and availability"))
+            "framework", "criteria" -> Guidance("Evaluation preparation", "Define the evidence, comparison criteria and assumptions before drawing conclusions.", listOf("Define evaluation criteria", "Identify evidence still needed"))
+            else -> null
+        }
+    }
+
     fun historical(task: CreatorTask): List<CreatorStageWork> {
         val template = CreatorWorkflowEngine.templateFor(task)
         return task.workspace.stageWork.filter { work ->
