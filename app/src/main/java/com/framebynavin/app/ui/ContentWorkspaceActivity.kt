@@ -1256,6 +1256,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     var normalized = normalizeWorkspace(draft, expectedRevision + 1L)
                         .copy(
                             checklist = preparedChecklist,
+                            assets = if (isPlan) PreparationMaterialPolicy.prepareAssets(current, draft.assets)
+                                else current.workspace.assets,
                             stageWork = current.workspace.stageWork,
                             outputScripts = current.workspace.outputScripts,
                             editVersions = current.workspace.editVersions,
