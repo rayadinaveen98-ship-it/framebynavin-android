@@ -8,6 +8,35 @@ internal object PreparationMaterialPolicy {
     data class StageConnections(val owner: ResearchDeskPolicy.StageKey,
         val connections: List<Connection>, val ambiguousOwner: Boolean)
 
+    /** Existing Plan remains the asset owner. Preserve unchanged legacy data,
+     * reject lossy new edits before the old normalizer can drop a record. */
+    fun prepareAssets(current: CreatorTask, proposed: List<CreatorProjectAsset>): List<CreatorProjectAsset> {
+        val saved = current.workspace.assets
+        if (proposed == saved) return saved
+        require(!AdaptiveCreativeBrief.readOnly(current)) { "This project is read only." }
+        require(saved.all { it.id.isNotBlank() } && saved.distinctBy { it.id }.size == saved.size &&
+            proposed.all { it.id.isNotBlank() && it.id == it.id.trim() } &&
+            proposed.distinctBy { it.id }.size == proposed.size) {
+            "Asset identities are ambiguous. Review the original collection first."
+        }
+        val byId = saved.associateBy { it.id }
+        return proposed.map { candidate ->
+            val old = byId[candidate.id]
+            if (old == candidate) candidate
+            else {
+                val normalized = candidate.copy(label = candidate.label.trim(),
+                    location = candidate.location.trim(), notes = candidate.notes.trim())
+                // Metadata-only edits may retain an existing legacy location;
+                // changing or creating a location must use the supported opener contract.
+                require(old?.location == candidate.location || CreatorWorkspaceLinkRules.isAssetLocation(normalized.location)) {
+                    "Use a valid web link or attached document. Remove a material explicitly if it is no longer needed."
+                }
+                if (old?.location == candidate.location) normalized.copy(location = candidate.location)
+                else normalized
+            }
+        }
+    }
+
     fun resolve(workspace: CreatorContentWorkspace, pointer: Pointer): Connection {
         val id = pointer.id
         val labels = when (pointer.kind) {
