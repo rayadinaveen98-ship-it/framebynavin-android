@@ -22,7 +22,8 @@ import com.framebynavin.app.ui.theme.*
 /** First D33 increment: saved records only. No editable journal is mounted. */
 @Composable
 internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
-    onEditTasks: (() -> Unit)? = null, initialSection: Int = 0) {
+    onEditTasks: (() -> Unit)? = null, initialSection: Int = 0,
+    onEditStage: ((ResearchDeskPolicy.StageKey) -> Unit)? = null) {
     val workspace = task.workspace
     val stages = PreparationDeskPolicy.stages(task)
     val historical = PreparationDeskPolicy.historical(task)
@@ -48,7 +49,7 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
             }
             Text(task.title, color = ProjectorIvory, fontSize = 17.sp)
             Text(if (AdaptiveCreativeBrief.readOnly(task)) "Read only · closed project"
-                else "Saved overview · edit tasks in the shared Plan",
+                else "Saved overview · edit in the existing working tools",
                 color = MutedText, fontSize = 13.sp)
             Spacer(Modifier.height(12.dp))
             TabRow(selectedTabIndex = section, containerColor = CinemaSurface, contentColor = ProjectorIvory) {
@@ -107,6 +108,10 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
                                         Text(if (open) "HIDE SAVED DETAILS" else "VIEW SAVED DETAILS", color = MutedGold)
                                     }
                                     if (open) D33StageDetails(workspace, stage.work)
+                                }
+                                if (onEditStage != null && PreparationDeskPolicy.canEditStage(task, stage.key)) {
+                                    TextButton(onClick = { onEditStage(stage.key) }, modifier = Modifier.heightIn(min = 48.dp)
+                                        .testTag("d33-edit-stage-" + stage.key.stageId)) { Text("OPEN PREPARATION STAGE", color = MutedGold) }
                                 }
                             }
                         }
