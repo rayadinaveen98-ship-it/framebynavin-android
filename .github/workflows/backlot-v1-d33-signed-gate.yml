@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: backlot-v1-d33-signed-${{ github.ref }}
@@ -29,9 +30,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=07068a6a85037d316476c611394989ab73324472
+          baseline=4fe62799d84be5409d8d5d4465d3685cba63c588
           git diff --exit-code "$baseline" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase tools/qa/backlot_d33_signed_lab_runtime.sh
           bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
+          # Reuse JVM evidence only if production and JVM test inputs are byte-identical.
+          git diff --exit-code 32ca66027aa230f91939c6da42c5bf90427b27f9 HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase ':!app/src/androidTest/java/com/framebynavin/app/ui/V196PlanScriptHandoffUiTest.kt' ':!app/src/androidTest/java/com/framebynavin/app/ui/V196ResearchAssetUiTest.kt' ':!app/src/androidTest/java/com/framebynavin/app/ui/V197AdaptiveWorkspaceUiTest.kt'
           git rev-parse HEAD
           grep -Fq 'applicationId = if (backlotLabMode) "com.framebynavin.app.lab"' app/build.gradle.kts
           grep -Fq 'versionCode = 337' app/build.gradle.kts
@@ -60,64 +63,22 @@ jobs:
           (( kib >= 13*1024*1024 ))
           cap="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)"
           if [[ "$cap" =~ ^[0-9]+$ ]]; then (( cap >= 13*1024*1024*1024 )); fi
-      - name: Compile signed Lab and run targeted JVM regression
-        id: jvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-D33-signed-build-evidence
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 48934846016
+          path: output/d33/prior-jvm/
+      - name: Verify retained JVM evidence for unchanged application source
         shell: bash
         run: |
           set -euo pipefail
-          classes=(AdaptiveCreativeBriefTest ProjectWorkflowEditPolicyTest V171ProjectEditSafetyTest AdaptiveResearchGuidanceTest ResearchDeskPolicyTest WritingStudioPolicyTest WritingFocusPolicyTest WritingReviewPolicyTest WritingContextPolicyTest ScriptEditorSessionTest P3SignatureTimelineTest P4ContinuityTimelineTest P4SignInMotionTest P4StudioIdentityPolicyTest P5LivingStudioPolicyTest P6CreatorEntryPolicyTest P6OpeningMotionTest P6StudioTourInvitationPolicyTest P4AccountEntryPolicyTest V151LaunchPolicyTest V151LaunchGateTest PreparationDeskPolicyTest PreparationMaterialPolicyTest PreparationTaskPolicyTest CreatorStageWorkPolicyTest)
-          for name in "${classes[@]}"; do
-            mapfile -t matches < <(grep -rEl --include='*.kt' "^[[:space:]]*(public[[:space:]]+|internal[[:space:]]+)?class[[:space:]]+$name([[:space:]:({]|$)" app/src/test)
-            test "${#matches[@]}" = 1 || { echo "Expected one source file for $name"; exit 1; }
-            pkg="$(sed -nE 's/^package ([[:alnum:]_.]+)[[:space:]]*$/\1/p' "${matches[0]}" | head -n 1)"
-            test -n "$pkg"
-            printf '%s.%s\n' "$pkg" "$name"
-          done | tee output/d33/build/unit-selectors.txt
-          mapfile -t selectors < output/d33/build/unit-selectors.txt
-          test "${#selectors[@]}" = "${#classes[@]}"
-          filters=()
-          for selector in "${selectors[@]}"; do filters+=(--tests "$selector"); done
-          # Diagnostic probes never decide whether Gradle is allowed to run.
-          coord=com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.1.20-2.0.1/com.google.devtools.ksp.gradle.plugin-2.1.20-2.0.1.pom
-          for upstream in https://repo.maven.apache.org/maven2 https://plugins.gradle.org/m2 https://dl.google.com/dl/android/maven2; do
-            printf '%s ' "$upstream"
-            curl -LsS --max-time 12 -o /dev/null -w '%{http_code}\n' "$upstream/$coord" || true
-          done | tee output/d33/build/repository-probe.txt
-          for attempt in 1 2 3; do
-            # Use only the declared, official repositories and unchanged pinned versions.
-            # Cache restoration is opportunistic; never assume a warm cache exists.
-            mode=(--info)
-            if [[ "$attempt" == 2 ]]; then sleep 60; fi
-            if [[ "$attempt" == 3 ]]; then sleep 120; fi
-            if gradle :app:compilePersonalStableKotlin :app:compilePersonalStableUnitTestKotlin :app:testPersonalStableUnitTest \
-            -PbacklotLab=true -PbacklotSignedOwnerTest=true \
-            --no-daemon --no-parallel --max-workers=1 --console=plain "${mode[@]}" --stacktrace \
-            -Pkotlin.compiler.execution.strategy=daemon \
-            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
-            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
-            "${filters[@]}" 2>&1 | tee "output/d33/build/unit-$attempt.log"; then
-              exit 0
-            fi
-            if [[ "$attempt" == 3 ]]; then exit 1; fi
-            # Do not retry actual Kotlin/compiler or unit-test failures.
-            grep -Eiq 'Could not resolve plugin artifact|Could not resolve all (files|artifacts|dependencies)|Could not (GET|HEAD)|status code (429|50[0234])|Read timed out|Connect timed out|Connection reset' "output/d33/build/unit-$attempt.log" || exit 1
-            if grep -Eq '^e: |There were failing tests|Compilation error' "output/d33/build/unit-$attempt.log"; then exit 1; fi
-          done
-      - name: Preserve and audit JVM test XML
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
+          test "$(cat output/d33/prior-jvm/source-sha.txt)" = 32ca66027aa230f91939c6da42c5bf90427b27f9
           mkdir -p output/d33/build/junit
-          shopt -s nullglob
-          results=(app/build/test-results/testPersonalStableUnitTest/TEST-*.xml)
-          if (( ${#results[@]} > 0 )); then
-            cp "${results[@]}" output/d33/build/junit/
-          fi
-          if [[ "${{ steps.jvm.outcome }}" != success ]]; then
-            echo 'JVM gate failed before acceptance; any partial XML is evidence only.' | tee output/d33/build/jvm-results.txt
-            exit 0
-          fi
+          cp output/d33/prior-jvm/junit/TEST-*.xml output/d33/build/junit/
+          cp output/d33/prior-jvm/unit-selectors.txt output/d33/build/
+          cp output/d33/prior-jvm/source-sha.txt output/d33/build/jvm-tested-source-sha.txt
           python3 - <<'PY' | tee output/d33/build/jvm-results.txt
           import pathlib, xml.etree.ElementTree as ET
           base = pathlib.Path("output/d33/build")
@@ -142,6 +103,7 @@ jobs:
                           "elapsedCustomReminderMayBeKeptOnlyWhenOriginalScheduleIsUnchanged"} <= methods, methods
               print(f"{name}: {count} passed")
               total += count
+          assert total == 144, total
           print(f"TOTAL: {total} passed across {len(selectors)} suites; D33 and inherited regression scope")
           PY
       - name: Compile signed Lab Android test Kotlin
