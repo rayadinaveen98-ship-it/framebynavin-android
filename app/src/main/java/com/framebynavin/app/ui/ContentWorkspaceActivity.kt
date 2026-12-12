@@ -78,6 +78,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var scriptStudio by mutableStateOf<CreatorScriptStudio?>(null)
     private var scriptSession by mutableStateOf(ScriptEditorSession())
     private var planSession by mutableStateOf<PlanEditorSession?>(null)
+    private var stageSession by mutableStateOf<StageEditorSession?>(null)
     private var scriptSaveInFlight by mutableStateOf(false)
     private var mode by mutableStateOf(Alpha6WorkspaceMode.HUB)
     private var selectedStageId by mutableStateOf("")
@@ -150,13 +151,33 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         }
                     }
                 }
+                val stageTask = task?.takeIf { mode == Alpha6WorkspaceMode.STAGE && !AdaptiveCreativeBrief.readOnly(it) }
+                LaunchedEffect(stageTask?.id, stageTask?.workspace?.revision, selectedStageId, loadedGeneration) {
+                    if (stageTask == null) stageSession = null
+                    else if (stageSession?.matches(stageTask, selectedStageId, loadedGeneration) != true) {
+                        val stageId = selectedStageId
+                        val generation = loadedGeneration
+                        val opened = withContext(Dispatchers.IO) {
+                            runCatching { StageEditorSession.open(applicationContext, stageTask, stageId, generation) }
+                        }
+                        if (mode == Alpha6WorkspaceMode.STAGE && task?.id == stageTask.id &&
+                            task?.workspace?.revision == stageTask.workspace.revision &&
+                            selectedStageId == stageId && loadedGeneration == generation) {
+                            opened.onSuccess { stageSession = it }.onFailure {
+                                error = it.message ?: "Could not safely open this stage draft."
+                            }
+                        }
+                    }
+                }
                 // The editors are Activity-owned screens now. Keep the same unsaved-draft
                 // confirmation on system Back that the previous Dialog window provided.
-                BackHandler(enabled = scriptSaveInFlight || researchSwitchInFlight) { /* Keep the current script session until the operation finishes. */ }
-                BackHandler(enabled = !scriptSaveInFlight && !researchSwitchInFlight && !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
+                BackHandler(enabled = scriptSaveInFlight || researchSwitchInFlight || stageSwitchSaveInFlight) { /* Keep the current script session until the operation finishes. */ }
+                BackHandler(enabled = !scriptSaveInFlight && !researchSwitchInFlight && !stageSwitchSaveInFlight && !confirmEditorClose && error == null && mode != Alpha6WorkspaceMode.HUB) {
                     if (mode == Alpha6WorkspaceMode.PROJECT && task?.let { current ->
                             AdaptiveCreativeBrief.readOnly(current) || planSession == null
                         } == true) {
+                        mode = Alpha6WorkspaceMode.HUB
+                    } else if (mode == Alpha6WorkspaceMode.STAGE && (stageSession == null || task?.let { AdaptiveCreativeBrief.readOnly(it) } == true)) {
                         mode = Alpha6WorkspaceMode.HUB
                     } else if (mode == Alpha6WorkspaceMode.SCRIPT &&
                         task?.let { !WritingStudioPolicy.editable(it) } == true) {
@@ -288,19 +309,26 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                 reviewOutputCut(task!!.id, expectedRev, versionId, status)
                             },
                         )
+                        mode == Alpha6WorkspaceMode.STAGE && !AdaptiveCreativeBrief.readOnly(task!!) &&
+                            stageSession?.matches(task!!, selectedStageId, loadedGeneration) != true ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() }
                         mode == Alpha6WorkspaceMode.STAGE -> CW3StageDesk(
                             task = task!!,
                             stage = CreatorWorkflowEngine.templateFor(task!!).stages.firstOrNull {
                                 it.id == selectedStageId
                             } ?: CreatorWorkflowEngine.currentStage(task!!),
+                            session = stageSession,
                             onBack = {
+                                if (AdaptiveCreativeBrief.readOnly(task!!)) mode = Alpha6WorkspaceMode.HUB
+                                else {
                                 pendingStageToolMode = null
                                 pendingStageToolDraft = null
                                 confirmEditorClose = true
+                                }
                             },
                             requestedObservationId = selectedObservationId,
                             researchOrigin = selectedResearchTemplate.isNotBlank(),
-                            researchNavigationPending = selectedResearchTemplate.isNotBlank() && (confirmEditorClose || stageSwitchSaveInFlight),
+                            researchNavigationPending = confirmEditorClose || stageSwitchSaveInFlight,
                             onReturnResearch = { revision, edited ->
                                 pendingStageToolDraft = revision to edited
                                 pendingStageToolMode = Alpha6WorkspaceMode.PROJECT
@@ -592,6 +620,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                         discardPlanEditor()
                                         return@TextButton
                                     }
+                                    if (mode == Alpha6WorkspaceMode.STAGE) {
+                                        discardStageEditor()
+                                        return@TextButton
+                                    }
                                     if (CreatorDataGate.generation(applicationContext) != loadedGeneration) {
                                         confirmEditorClose = false
                                         pendingStageToolMode = null
@@ -612,15 +644,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                                     )
                                                 }
                                             }
-                                            Alpha6WorkspaceMode.STAGE -> {
-                                                val templateId = CreatorWorkflowEngine.templateFor(task!!).id
-                                                stageDraftClearFailure = runCatching {
-                                                    CreatorStageDraftStore(applicationContext).clear(
-                                                        projectId, templateId, selectedStageId,
-                                                        explicitDiscard = true,
-                                                    )
-                                                }.exceptionOrNull()
-                                            }
+                                            Alpha6WorkspaceMode.STAGE -> Unit // handled by discardStageEditor
                                             Alpha6WorkspaceMode.LEARN -> {
                                                 stageDraftClearFailure = runCatching {
                                                     val id = selectedLearningOutputId.ifBlank {
@@ -720,6 +744,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         error = null
         scriptStudio = null
         planSession = null
+        stageSession = null
         mode = Alpha6WorkspaceMode.HUB
         confirmEditorClose = false
         pendingStageToolMode = null
@@ -1384,10 +1409,58 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private fun openStage(stageId: String) {
         val current = task ?: return
         val exists = CreatorWorkflowEngine.templateFor(current).stages.any { it.id == stageId }
-        selectedStageId = if (exists) stageId else CreatorWorkflowEngine.currentStage(current).id
+        if (!exists) {
+            android.widget.Toast.makeText(applicationContext, "The selected stage is unavailable.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        selectedStageId = stageId
         selectedObservationId = ""
         selectedResearchTemplate = ""
         mode = Alpha6WorkspaceMode.STAGE
+    }
+
+    private fun finishStageNavigation(nextMode: Alpha6WorkspaceMode, current: CreatorTask) {
+        stageSession = null
+        confirmEditorClose = false
+        pendingStageToolMode = null
+        pendingStageToolDraft = null
+        if (nextMode == Alpha6WorkspaceMode.PROJECT && selectedResearchTemplate.isNotBlank()) returnToResearch()
+        else if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(current)
+        else mode = nextMode
+    }
+
+    private fun discardStageEditor() {
+        val current = task ?: return
+        val next = pendingStageToolMode ?: Alpha6WorkspaceMode.HUB
+        if (AdaptiveCreativeBrief.readOnly(current)) {
+            finishStageNavigation(next, current)
+            return
+        }
+        val session = stageSession ?: return
+        if (stageSwitchSaveInFlight || !session.matches(current, selectedStageId, loadedGeneration) || !saveGate.tryBegin()) return
+        stageSwitchSaveInFlight = true
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        session.finish {
+                            session.journal.clearClaimed(session.projectId, session.revision, session.templateId, session.stageId)
+                        }
+                    }
+                }
+                if (stageSession === session) result.onSuccess {
+                    finishStageNavigation(next, current)
+                }.onFailure {
+                    confirmEditorClose = false
+                    pendingStageToolMode = null
+                    pendingStageToolDraft = null
+                    android.widget.Toast.makeText(applicationContext, it.message ?: "Could not discard stage draft. Your editor remains open.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                stageSwitchSaveInFlight = false
+                saveGate.end()
+            }
+        }
     }
 
     private fun saveStageWork(
@@ -1396,54 +1469,44 @@ class ContentWorkspaceActivity : ComponentActivity() {
         edited: CreatorStageWork,
         nextMode: Alpha6WorkspaceMode = Alpha6WorkspaceMode.HUB,
     ) {
-        if (!saveGate.tryBegin()) {
-            android.widget.Toast.makeText(
-                applicationContext, "A workspace save is already in progress.",
-                android.widget.Toast.LENGTH_SHORT,
-            ).show()
-            return
-        }
-        if (nextMode != Alpha6WorkspaceMode.HUB) stageSwitchSaveInFlight = true
-        lifecycleScope.launch(Dispatchers.IO) {
+        val current = task ?: return
+        val session = stageSession ?: return
+        if (stageSwitchSaveInFlight || projectId != session.projectId || expectedWorkspaceRevision != session.revision ||
+            edited.workflowTemplateId != session.templateId || edited.stageId != session.stageId ||
+            !session.matches(current, selectedStageId, loadedGeneration) || !saveGate.tryBegin()) return
+        val expectedEpoch = loadedGeneration
+        stageSwitchSaveInFlight = true
+        lifecycleScope.launch {
             try {
-                val result = runCatching {
-                    val expectedEpoch = loadedGeneration
-                    CreatorDataGate.checkGeneration(applicationContext, expectedEpoch)
-                    require(edited.stageId == selectedStageId) {
-                        "The selected stage changed. Reopen the latest stage before saving."
-                    }
-                    store.saveStageWork(
-                        projectId = projectId,
-                        expectedGeneration = expectedEpoch,
-                        expectedWorkspaceRevision = expectedWorkspaceRevision,
-                        stage = edited,
-                    ) ?: error("The project no longer exists")
-                }
-                withContext(Dispatchers.Main) {
-                    stageSwitchSaveInFlight = false
-                    result.onSuccess { saved ->
-                        task = saved
-                        confirmEditorClose = false
-                        pendingStageToolMode = null
-                        pendingStageToolDraft = null
-                        runCatching {
-                            CreatorStageDraftStore(applicationContext).clear(
-                                projectId, edited.workflowTemplateId, edited.stageId,
-                            )
-                        }.onFailure {
-                            android.util.Log.w("BacklotWorkspace", "Stage draft cleanup deferred", it)
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        session.finish {
+                            CreatorDataGate.checkGeneration(applicationContext, expectedEpoch)
+                            session.journal.saveClaimed(projectId, expectedWorkspaceRevision, edited)
+                            val saved = store.saveStageWork(
+                                projectId = projectId, expectedGeneration = expectedEpoch,
+                                expectedWorkspaceRevision = expectedWorkspaceRevision, stage = edited,
+                            ) ?: error("The project no longer exists")
+                            runCatching {
+                                session.journal.clearClaimed(projectId, expectedWorkspaceRevision, edited.workflowTemplateId, edited.stageId)
+                            }.onFailure {
+                                android.util.Log.w("BacklotWorkspace", "Stage draft cleanup deferred", it)
+                            }
+                            saved
                         }
-                        // Transition only after the canonical project save completed.
-                        if (nextMode == Alpha6WorkspaceMode.PROJECT && selectedResearchTemplate.isNotBlank()) returnToResearch()
-                        else if (nextMode == Alpha6WorkspaceMode.SCRIPT) openScriptStudio(saved)
-                        else mode = nextMode
-                    }.onFailure {
-                        if (selectedResearchTemplate.isNotBlank()) android.widget.Toast.makeText(applicationContext,
-                            it.message ?: "Could not save the stage. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
-                        else error = it.message ?: "Could not save this stage. The prior project data is safe."
                     }
+                }
+                if (stageSession === session) result.onSuccess { saved ->
+                    task = saved
+                    finishStageNavigation(nextMode, saved)
+                }.onFailure {
+                    confirmEditorClose = false
+                    pendingStageToolMode = null
+                    pendingStageToolDraft = null
+                    android.widget.Toast.makeText(applicationContext, it.message ?: "Could not save the stage. Your draft is kept.", android.widget.Toast.LENGTH_LONG).show()
                 }
             } finally {
+                stageSwitchSaveInFlight = false
                 saveGate.end()
             }
         }
