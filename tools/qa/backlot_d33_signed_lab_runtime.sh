@@ -144,6 +144,10 @@ case "${1:-}" in
     run_one staleDraftIsNotRecoveredOrRewrittenAfterGenerationChange 'com.framebynavin.app.data.V184QuickCaptureDraftTest#staleDraftIsNotRecoveredOrRewrittenAfterGenerationChange'
     run_one discardNeverDeletesAnAlreadySavedTakeOrExternalFile 'com.framebynavin.app.data.V184QuickCaptureDraftTest#discardNeverDeletesAnAlreadySavedTakeOrExternalFile'
     ;;
+  d33-native-final)
+    run_one taskDiscardAndNoOpSavePreserveCanonicalWorkspace 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#taskDiscardAndNoOpSavePreserveCanonicalWorkspace'
+    run_one stageConflictRetainsBothDraftsAndEarlierStageReviewIsNonDestructive 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#stageConflictRetainsBothDraftsAndEarlierStageReviewIsNonDestructive'
+    ;;
   d33-native-recreation)
     run_one dirtyTaskEditorRecoversAfterRecreationAndSavesExactlyOnce 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#dirtyTaskEditorRecoversAfterRecreationAndSavesExactlyOnce'
     run_one dirtyPreparationStageRecoversExactOwnerAfterRecreation 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#dirtyPreparationStageRecoversExactOwnerAfterRecreation'
