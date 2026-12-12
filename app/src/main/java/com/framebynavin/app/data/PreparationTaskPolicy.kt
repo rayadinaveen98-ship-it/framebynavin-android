@@ -52,6 +52,27 @@ internal object PreparationTaskPolicy {
         return existing + additions
     }
 
+    /** Compare only fields owned by Plan, not missing non-Plan records in
+     * the journal codec. A task-only route must never discard a mixed draft. */
+    fun taskOnly(current: CreatorContentWorkspace, draft: CreatorContentWorkspace): Boolean =
+        current.revision == draft.revision &&
+            current.audience == draft.audience && current.viewerProblem == draft.viewerProblem &&
+            current.promise == draft.promise && current.angle == draft.angle &&
+            current.objective == draft.objective && current.successCriteria == draft.successCriteria &&
+            current.constraints == draft.constraints && current.references == draft.references &&
+            current.assets == draft.assets && current.deliverables == draft.deliverables &&
+            current.learnings == draft.learnings
+
+    fun commitTasks(current: CreatorTask, draft: CreatorContentWorkspace): CreatorTask {
+        require(!AdaptiveCreativeBrief.readOnly(current)) { "This project is read only." }
+        require(taskOnly(current.workspace, draft)) { "This Plan draft also contains other changes. Open full Plan to review them." }
+        val tasks = prepare(current, draft.checklist)
+        if (tasks == current.workspace.checklist) return current
+        return current.copy(workspace = current.workspace.copy(
+            revision = current.workspace.revision + 1L, checklist = tasks,
+        ))
+    }
+
     /** Validate before the legacy normalizer can silently drop records. Unchanged
      * historical records are not rewritten here; decoded invalid IDs are blocked
      * on edits, and raw codec limitations remain outside this policy. */
