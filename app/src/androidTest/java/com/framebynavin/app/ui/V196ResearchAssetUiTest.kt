@@ -1,7 +1,9 @@
 package com.framebynavin.app.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.compose.setContent
+import com.framebynavin.app.MainActivity
 import com.framebynavin.app.data.*
 import com.framebynavin.app.ui.theme.FrameByNavinTheme
 import androidx.test.platform.app.InstrumentationRegistry
@@ -9,7 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class V196ResearchAssetUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
     private fun project(url: String, location: String) = CreatorTask(
         id = "project-link-ui", title = "Research project",
@@ -24,12 +26,14 @@ class V196ResearchAssetUiTest {
     private fun render(task: CreatorTask) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val planSession = PlanEditorSession.open(context, task, CreatorDataGate.generation(context))
-        rule.setContent {
-            FrameByNavinTheme {
-                V19ContentWorkspaceAlpha3Dialog(
-                    task = task, session = planSession, onDismiss = {},
-                    onSave = { _, _, _ -> }, onSaveAndScript = { _, _, _ -> },
-                )
+        rule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                FrameByNavinTheme {
+                    V19ContentWorkspaceAlpha3Dialog(
+                        task = task, session = planSession, onDismiss = {},
+                        onSave = { _, _, _ -> }, onSaveAndScript = { _, _, _ -> },
+                    )
+                }
             }
         }
     }
