@@ -42,7 +42,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-          cache-disabled: true
+          cache-read-only: true
       - name: Measure available standard-runner memory
         shell: bash
         run: |
@@ -61,6 +61,7 @@ jobs:
           cap="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)"
           if [[ "$cap" =~ ^[0-9]+$ ]]; then (( cap >= 13*1024*1024*1024 )); fi
       - name: Compile signed Lab and run targeted JVM regression
+        id: jvm
         shell: bash
         run: |
           set -euo pipefail
@@ -76,13 +77,18 @@ jobs:
           test "${#selectors[@]}" = "${#classes[@]}"
           filters=()
           for selector in "${selectors[@]}"; do filters+=(--tests "$selector"); done
-          for attempt in 1 2; do
-            mode=(--offline)
-            if [[ "$attempt" == 2 ]]; then
-              coord=com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.1.20-2.0.1/com.google.devtools.ksp.gradle.plugin-2.1.20-2.0.1.pom
-              curl -fLsS --retry 3 --retry-delay 20 --retry-max-time 100 --max-time 10 -o /dev/null "https://repo.maven.apache.org/maven2/$coord"
-              mode=(--info)
-            fi
+          # Diagnostic probes never decide whether Gradle is allowed to run.
+          coord=com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.1.20-2.0.1/com.google.devtools.ksp.gradle.plugin-2.1.20-2.0.1.pom
+          for upstream in https://repo.maven.apache.org/maven2 https://plugins.gradle.org/m2 https://dl.google.com/dl/android/maven2; do
+            printf '%s ' "$upstream"
+            curl -LsS --max-time 12 -o /dev/null -w '%{http_code}\n' "$upstream/$coord" || true
+          done | tee output/d33/build/repository-probe.txt
+          for attempt in 1 2 3; do
+            # Use only the declared, official repositories and unchanged pinned versions.
+            # Cache restoration is opportunistic; never assume a warm cache exists.
+            mode=(--info)
+            if [[ "$attempt" == 2 ]]; then sleep 60; fi
+            if [[ "$attempt" == 3 ]]; then sleep 120; fi
             if gradle :app:compilePersonalStableKotlin :app:compilePersonalStableUnitTestKotlin :app:testPersonalStableUnitTest \
             -PbacklotLab=true -PbacklotSignedOwnerTest=true \
             --no-daemon --no-parallel --max-workers=1 --console=plain "${mode[@]}" --stacktrace \
@@ -92,8 +98,10 @@ jobs:
             "${filters[@]}" 2>&1 | tee "output/d33/build/unit-$attempt.log"; then
               exit 0
             fi
-            if [[ "$attempt" == 2 ]]; then exit 1; fi
-            grep -Eq 'No cached version|available for offline mode|could not resolve plugin artifact' "output/d33/build/unit-$attempt.log" || exit 1
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            # Do not retry actual Kotlin/compiler or unit-test failures.
+            grep -Eiq 'Could not resolve plugin artifact|Could not resolve all (files|artifacts|dependencies)|Could not (GET|HEAD)|status code (429|50[0234])|Read timed out|Connect timed out|Connection reset' "output/d33/build/unit-$attempt.log" || exit 1
+            if grep -Eq '^e: |There were failing tests|Compilation error' "output/d33/build/unit-$attempt.log"; then exit 1; fi
           done
       - name: Preserve and audit JVM test XML
         if: always()
@@ -101,8 +109,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output/d33/build/junit
-          if [[ -d app/build/test-results/testPersonalStableUnitTest ]]; then
-            cp app/build/test-results/testPersonalStableUnitTest/TEST-*.xml output/d33/build/junit/
+          shopt -s nullglob
+          results=(app/build/test-results/testPersonalStableUnitTest/TEST-*.xml)
+          if (( ${#results[@]} > 0 )); then
+            cp "${results[@]}" output/d33/build/junit/
+          fi
+          if [[ "${{ steps.jvm.outcome }}" != success ]]; then
+            echo 'JVM gate failed before acceptance; any partial XML is evidence only.' | tee output/d33/build/jvm-results.txt
+            exit 0
           fi
           python3 - <<'PY' | tee output/d33/build/jvm-results.txt
           import pathlib, xml.etree.ElementTree as ET
