@@ -116,6 +116,23 @@ class ScopedOutputJournalSafetyTest {
         assertTrue(runCatching { a.requireClaimed(project, output, rev) }.isFailure)
     }
 
+    @Test fun sessionFinishFailureRetainsSubmissionAndSuccessfulFinishFencesLateAutosave() = kotlinx.coroutines.runBlocking {
+        val task = CreatorTask(id = project, title = "QA", platform = "YouTube", contentType = "Long video",
+            dueLabel = "Later", status = TaskStatus.WORKING,
+            workspace = CreatorContentWorkspace(revision = rev, deliverables = listOf(
+                CreatorDeliverable(id = output, platform = "YouTube", format = "Long video", title = "QA output"))))
+        val session = ScopedOutputEditorSession.craft(app, task, output, CreatorDataGate.generation(app))
+        val submitted = CreatorOutputCraftDraft(versionLabel = "submitted")
+        session.submit(submitted)
+        assertTrue(runCatching { session.finish { session.flushSubmitted(); error("Simulated commit failure") } }.isFailure)
+        assertEquals(submitted, craft().load(project, output, rev))
+        assertTrue(session.autosave(CreatorOutputCraftDraft(versionLabel = "retry"), true))
+        session.submit(submitted)
+        session.finish { session.flushSubmitted(); session.requireSubmitted(); session.clearSubmitted() }
+        assertFalse(session.autosave(CreatorOutputCraftDraft(versionLabel = "late"), true))
+        assertNull(craft().load(project, output, rev))
+    }
+
     @Test fun outputConflictExemptionIsLimitedToExactOutputAndOwner() {
         val c = craft()
         c.save(project, output, rev, CreatorOutputCraftDraft(hook = "own"))
