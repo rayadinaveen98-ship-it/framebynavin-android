@@ -64,6 +64,7 @@ internal data class V211PlanFieldRecovery(
 @Composable
 internal fun V19ContentWorkspaceAlpha3Dialog(
     task: CreatorTask,
+    session: PlanEditorSession,
     onDismiss: () -> Unit,
     onSave: (String, Long, CreatorContentWorkspace) -> Unit,
     onSaveAndScript: (String, Long, CreatorContentWorkspace) -> Unit,
@@ -82,10 +83,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     val originalRevision = task.workspace.revision
     val briefReadOnly = AdaptiveCreativeBrief.readOnly(task)
     val guidance = remember(task.contentDna) { AdaptiveCreativeBrief.forTask(task) }
-    val draftStore = remember { CreatorEditorDraftStore(context.applicationContext) }
-    val recovered = remember(task.id, originalRevision) {
-        draftStore.loadProject(task.id, originalRevision)
-    }
+    val recovered = session.recovered
     val initial = recovered ?: task.workspace
     var section by rememberSaveable(task.id, originalRevision, startOnBrief, startSectionName) {
         mutableStateOf(
@@ -216,7 +214,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
 
     var draftWarningShown by remember(task.id, originalRevision) { mutableStateOf(false) }
     LaunchedEffect(
-        audience, viewerProblem, promise, angle, objective, successCriteria,
+        session, audience, viewerProblem, promise, angle, objective, successCriteria,
         constraints, references, checklist, assets, deliverables, learnings,
         dispatchingResearch, researchSwitchInFlight,
     ) {
@@ -227,8 +225,7 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
             if (dispatchingResearch || researchSwitchInFlight) return@withLock null
             withContext(Dispatchers.IO) {
                 runCatching {
-                    if (snapshot == task.workspace) draftStore.clearProject(task.id)
-                    else draftStore.saveProject(task.id, originalRevision, snapshot)
+                    session.autosave(snapshot, task.workspace)
                 }.exceptionOrNull()
             }
         }
@@ -530,7 +527,21 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                 }
     }
 
-    if (showPreparationSuggestions && !briefReadOnly) {
+    if (researchSwitchInFlight) {
+        Dialog(onDismissRequest = {}, properties = DialogProperties(
+            dismissOnBackPress = false, dismissOnClickOutside = false,
+        )) {
+            Surface(shape = RoundedCornerShape(18.dp), color = CinemaSurfaceRaised) {
+                Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    CircularProgressIndicator()
+                    Text("Finishing Plan changes…", color = ProjectorIvory)
+                }
+            }
+        }
+    }
+
+    if (showPreparationSuggestions && !briefReadOnly && !researchSwitchInFlight) {
         val options = PreparationTaskPolicy.available(task, checklist)
         var selected by remember(task.id, originalRevision) { mutableStateOf(emptySet<String>()) }
         AlertDialog(
