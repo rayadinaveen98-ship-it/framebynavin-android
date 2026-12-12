@@ -124,10 +124,11 @@ class CreatorEditorDraftStore(context: Context) {
             check(claim.raw == raw && claim.mutation == marker) {
                 "Another editor changed this Plan draft. Reopen the latest project."
             }
-            if (raw != null) {
-                val record = JSONObject(raw)
-                check(matchesPlanBase(record, projectId, revision)) { "Plan draft identity changed." }
-            }
+            // An unchanged empty journal needs no mutation. Merely opening a clean
+            // editor must not invalidate an independent clean editor's claim.
+            if (raw == null) return@withGeneration
+            val record = JSONObject(raw)
+            check(matchesPlanBase(record, projectId, revision)) { "Plan draft identity changed." }
             val mutation = UUID.randomUUID().toString()
             check(prefs.edit().remove(key).putString(scriptMutationKey(key), mutation).commit()) {
                 "Could not clear the Plan draft."
