@@ -137,6 +137,20 @@ class CreatorEditorDraftStore(context: Context) {
         }
     }
 
+    /** Recheck the submitted claim at the canonical transaction boundary. */
+    fun requireClaimedProject(projectId: String, revision: Long) {
+        val key = projectKey(projectId)
+        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            val claim = checkNotNull(planClaims[PlanBase(key, revision)]) { "Plan claim is unavailable." }
+            val raw = prefs.getString(key, null)
+            check(raw != null && raw == claim.raw &&
+                prefs.getString(scriptMutationKey(key), null) == claim.mutation &&
+                matchesPlanBase(JSONObject(raw), projectId, revision)) {
+                "The submitted Plan draft changed. Reopen the latest project."
+            }
+        }
+    }
+
     private fun matchesPlanBase(record: JSONObject, projectId: String, revision: Long): Boolean =
         matchesGeneration(record) && record.optInt("version", -1) == VERSION &&
             record.optString("projectId") == projectId && record.optLong("baseWorkspaceRevision", -1L) == revision
