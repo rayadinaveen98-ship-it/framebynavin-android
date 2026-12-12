@@ -1087,8 +1087,14 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     }
                     // Existing Plan/Publish editors are not stage-work writers. Reattach
                     // the authoritative stage records rather than accepting an old local draft.
+                    // Validate checklist edits before generic normalization can drop blank/duplicate records.
+                    // Publish does not own the project checklist.
+                    val preparedChecklist = if (editorMode == Alpha6WorkspaceMode.PROJECT)
+                        PreparationTaskPolicy.prepare(current, draft.checklist)
+                    else current.workspace.checklist
                     var normalized = normalizeWorkspace(draft, expectedRevision + 1L)
                         .copy(
+                            checklist = preparedChecklist,
                             stageWork = current.workspace.stageWork,
                             outputScripts = current.workspace.outputScripts,
                             editVersions = current.workspace.editVersions,
