@@ -118,4 +118,53 @@ class D33StageJournalTest {
         }.isFailure)
         assertEquals(work("Other editor"), journal().load(projectId, 4, template.id, stageId))
     }
+
+    @Test fun explicitHoldReleasesActiveClaimAndRetainsOriginalBytesForReview() {
+        val a = journal()
+        a.prepare(projectId, 4, template.id, stageId)
+        val submitted = work("Retain stage work")
+        a.saveClaimed(projectId, 4, submitted)
+        val raw = prefs.getString(key, null)
+        a.holdClaimed(projectId, 4, template.id, stageId)
+        assertNull(journal().load(projectId, 4, template.id, stageId))
+        val retained = a.heldPreviews(projectId, template.id, stageId).single()
+        assertEquals(4L, retained.revision)
+        assertEquals(submitted, retained.work)
+        assertEquals(raw, a.heldRawForExport(projectId, template.id, stageId, retained.sourceId))
+        assertEquals(1, a.heldCount(projectId, template.id, stageId))
+    }
+
+    @Test fun staleClaimCannotHoldIndependentActiveStageDraft() {
+        val a = journal()
+        val b = journal()
+        a.prepare(projectId, 4, template.id, stageId)
+        b.prepare(projectId, 4, template.id, stageId)
+        a.saveClaimed(projectId, 4, work("Active"))
+        assertTrue(runCatching { b.holdClaimed(projectId, 4, template.id, stageId) }.isFailure)
+        assertEquals(work("Active"), a.load(projectId, 4, template.id, stageId))
+        assertTrue(b.heldPreviews(projectId, template.id, stageId).isEmpty())
+    }
+
+    @Test fun exportNeverReturnsActiveOrOtherOwnerRecords() {
+        val a = journal()
+        a.prepare(projectId, 4, template.id, stageId)
+        a.saveClaimed(projectId, 4, work("Private stage notes"))
+        assertNull(a.heldRawForExport(projectId, template.id, stageId, key))
+        a.holdClaimed(projectId, 4, template.id, stageId)
+        val selected = a.heldPreviews(projectId, template.id, stageId).single()
+        assertNull(a.heldRawForExport("different-project", template.id, stageId, selected.sourceId))
+        assertNull(a.heldRawForExport(projectId, "different-template", stageId, selected.sourceId))
+        assertNull(a.heldRawForExport(projectId, template.id, "different-stage", selected.sourceId))
+        assertEquals(1, a.heldCount(projectId, template.id, stageId))
+    }
+
+    @Test fun malformedHeldIdentityCannotBeExposedByPreviewOrExport() {
+        val malformed = "held:$key:invalid-test"
+        assertTrue(prefs.edit().putString(malformed, "unreadable").commit())
+        val a = journal()
+        assertEquals(1, a.heldCount(projectId, template.id, stageId))
+        assertTrue(a.heldPreviews(projectId, template.id, stageId).isEmpty())
+        assertNull(a.heldRawForExport(projectId, template.id, stageId, malformed))
+        assertEquals("unreadable", prefs.getString(malformed, null))
+    }
 }
