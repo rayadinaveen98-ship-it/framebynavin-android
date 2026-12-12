@@ -42,64 +42,68 @@ class CreatorOutputCraftDraftStore(
                 CreatorDataGate.generation(appContext) != openedGeneration
             ) return@runCatching null
             val payload = root.getJSONObject("payload")
-            CreatorOutputCraftDraft(
-                hook = payload.optString("hook"), narration = payload.optString("narration"),
-                visualNotes = payload.optString("visualNotes"),
-                creatorNotes = payload.optString("creatorNotes"),
-                startingParentRevision = payload.optLong("startingParentRevision", 0L),
-                usedParentSource = payload.optBoolean("usedParentSource", false),
-                versionLabel = payload.optString("versionLabel"),
-                versionUrl = payload.optString("versionUrl"),
-                versionNotes = payload.optString("versionNotes"),
-            )
+            decode(payload)
         }.getOrNull()
     }
 
-    fun save(projectId: String, outputId: String, revision: Long, draft: CreatorOutputCraftDraft) {
-        val payload = JSONObject()
+    private val claims = ScopedOutputDraftJournal(appContext, "creator_output_craft_drafts_cw4", "cw4", openedGeneration)
+
+    private fun decode(payload: JSONObject): CreatorOutputCraftDraft =
+        CreatorOutputCraftDraft(
+            hook = payload.optString("hook"), narration = payload.optString("narration"),
+            visualNotes = payload.optString("visualNotes"),
+            creatorNotes = payload.optString("creatorNotes"),
+            startingParentRevision = payload.optLong("startingParentRevision", 0L),
+            usedParentSource = payload.optBoolean("usedParentSource", false),
+            versionLabel = payload.optString("versionLabel"),
+            versionUrl = payload.optString("versionUrl"),
+            versionNotes = payload.optString("versionNotes"),
+        )
+
+    private fun encode(draft: CreatorOutputCraftDraft): JSONObject =
+        JSONObject()
             .put("hook", draft.hook).put("narration", draft.narration)
             .put("visualNotes", draft.visualNotes).put("creatorNotes", draft.creatorNotes)
             .put("startingParentRevision", draft.startingParentRevision)
             .put("usedParentSource", draft.usedParentSource)
             .put("versionLabel", draft.versionLabel).put("versionUrl", draft.versionUrl)
             .put("versionNotes", draft.versionNotes)
-        val root = JSONObject()
+
+    private fun root(projectId: String, outputId: String, revision: Long, draft: CreatorOutputCraftDraft): JSONObject =
+        JSONObject()
             .put("projectId", projectId).put("outputId", outputId)
             .put("revision", revision).put("generation", openedGeneration)
-            .put("payload", payload)
-        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
-            check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
-                "Could not retain the Output Craft draft"
-            }
-        }
-    }
+            .put("payload", encode(draft))
 
-    /** Only clear an exact owner/revision. An incompatible earlier or newer
-     * record is not the draft the current screen is discarding or saving. */
-    fun clearExact(projectId: String, outputId: String, revision: Long) {
-        require(projectId.isNotBlank() && outputId.isNotBlank() && revision >= 0L)
-        val storageKey = key(projectId, outputId)
-        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
-            val raw = prefs.getString(storageKey, null) ?: return@withGeneration
-            val root = JSONObject(raw)
-            check(root.optString("projectId") == projectId && root.optString("outputId") == outputId) {
-                "Output draft identity changed. Keep the existing record."
-            }
-            if (root.optLong("revision", -1L) != revision ||
-                root.optLong("generation", -1L) != openedGeneration) return@withGeneration
-            check(prefs.edit().remove(storageKey).commit()) { "Could not clear the exact Output Craft draft" }
+    /** Exact claim opened only by a writable editor. Non-round-tripping records
+     * are retained intact for explicit review, not silently normalized. */
+    fun prepare(projectId: String, outputId: String, revision: Long): CreatorOutputCraftDraft? =
+        claims.prepare(projectId, outputId, revision) { payload ->
+            decode(payload).takeIf { encode(it).toString() == payload.toString() }
         }
-    }
 
-    fun clear(projectId: String, outputId: String, explicitDiscard: Boolean = false) {
-        val key = key(projectId, outputId)
-        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
-            if (!explicitDiscard) {
-                val root = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-                    ?: return@withGeneration
-                if (root.optLong("generation", -1L) != openedGeneration) return@withGeneration
-            }
-            check(prefs.edit().remove(key).commit()) { "Could not clear Output Craft draft" }
-        }
-    }
+    fun saveClaimed(projectId: String, outputId: String, revision: Long, draft: CreatorOutputCraftDraft) =
+        claims.save(projectId, outputId, revision, root(projectId, outputId, revision, draft), claimed = true)
+
+    fun requireClaimed(projectId: String, outputId: String, revision: Long) =
+        claims.requireClaimed(projectId, outputId, revision)
+
+    fun clearClaimed(projectId: String, outputId: String, revision: Long) =
+        claims.clearClaimed(projectId, outputId, revision)
+
+    fun holdClaimed(projectId: String, outputId: String, revision: Long) =
+        claims.clearClaimed(projectId, outputId, revision, hold = true)
+
+    fun heldRecords(projectId: String, outputId: String): Map<String, String> =
+        claims.heldRecords(projectId, outputId)
+
+    fun save(projectId: String, outputId: String, revision: Long, draft: CreatorOutputCraftDraft) =
+        claims.save(projectId, outputId, revision, root(projectId, outputId, revision, draft), claimed = false)
+
+    fun clearExact(projectId: String, outputId: String, revision: Long) =
+        claims.clearLegacy(projectId, outputId, revision)
+
+    @Suppress("UNUSED_PARAMETER")
+    fun clear(projectId: String, outputId: String, explicitDiscard: Boolean = false) =
+        claims.clearLegacy(projectId, outputId)
 }
