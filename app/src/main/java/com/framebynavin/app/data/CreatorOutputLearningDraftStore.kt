@@ -51,22 +51,26 @@ class CreatorOutputLearningDraftStore(
             ) return@runCatching null
 
             val value = root.getJSONObject("payload")
-            CreatorOutputLearningDraft(
-                expectation = value.optString("expectation"),
-                observedOutcome = value.optString("observedOutcome"),
-                whatWorked = value.optString("whatWorked"),
-                improveNext = value.optString("improveNext"),
-                nextAction = value.optString("nextAction"),
-                metricLabel = value.optString("metricLabel"),
-                metricValue = value.optString("metricValue"),
-                metricSource = value.optString("metricSource"),
-            )
+            decode(value)
         }.getOrNull()
     }
 
-    fun save(projectId: String, outputId: String, revision: Long, draft: CreatorOutputLearningDraft) {
-        require(projectId.isNotBlank() && outputId.isNotBlank() && revision >= 0L)
-        val payload = JSONObject()
+    private val claims = ScopedOutputDraftJournal(app, "creator_output_learning_drafts_ux051e", "learning", openedGeneration)
+
+    private fun decode(value: JSONObject): CreatorOutputLearningDraft =
+        CreatorOutputLearningDraft(
+            expectation = value.optString("expectation"),
+            observedOutcome = value.optString("observedOutcome"),
+            whatWorked = value.optString("whatWorked"),
+            improveNext = value.optString("improveNext"),
+            nextAction = value.optString("nextAction"),
+            metricLabel = value.optString("metricLabel"),
+            metricValue = value.optString("metricValue"),
+            metricSource = value.optString("metricSource"),
+        )
+
+    private fun encode(draft: CreatorOutputLearningDraft): JSONObject =
+        JSONObject()
             .put("expectation", draft.expectation)
             .put("observedOutcome", draft.observedOutcome)
             .put("whatWorked", draft.whatWorked)
@@ -75,39 +79,43 @@ class CreatorOutputLearningDraftStore(
             .put("metricLabel", draft.metricLabel)
             .put("metricValue", draft.metricValue)
             .put("metricSource", draft.metricSource)
-        val root = JSONObject()
+
+    private fun root(projectId: String, outputId: String, revision: Long, draft: CreatorOutputLearningDraft): JSONObject =
+        JSONObject()
             .put("projectId", projectId)
             .put("outputId", outputId)
             .put("revision", revision)
             .put("generation", openedGeneration)
-            .put("payload", payload)
-        CreatorDataGate.withGeneration(app, openedGeneration, projectId) {
-            check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
-                "Could not journal your unfinished output reflection"
-            }
-        }
-    }
+            .put("payload", encode(draft))
 
-    /** Discard is accepted only if the exact draft belongs to the current epoch/revision. */
-    fun clear(projectId: String, outputId: String, revision: Long) {
-        val storageKey = key(projectId, outputId)
-        CreatorDataGate.withGeneration(app, openedGeneration, projectId) {
-            val source = prefs.getString(storageKey, null) ?: return@withGeneration
-            val root = JSONObject(source)
-            check(root.optString("projectId") == projectId &&
-                root.optString("outputId") == outputId &&
-                root.optLong("revision", -1L) == revision &&
-                root.optLong("generation", -1L) == openedGeneration) {
-                "The draft changed or belongs to another workspace revision"
-            }
-            check(prefs.edit().remove(storageKey).commit()) {
-                "Could not clear your unfinished output reflection"
-            }
+    /** Exact claim opened only by a writable editor. Non-round-tripping records
+     * are retained intact for explicit review, not silently normalized. */
+    fun prepare(projectId: String, outputId: String, revision: Long): CreatorOutputLearningDraft? =
+        claims.prepare(projectId, outputId, revision) { payload ->
+            decode(payload).takeIf { encode(it).toString() == payload.toString() }
         }
-    }
 
-    /** Clear an earlier revision after canonical save, but never clear a new-epoch draft. */
-    fun clearSaved(projectId: String, outputId: String, savedFromRevision: Long) {
+    fun saveClaimed(projectId: String, outputId: String, revision: Long, draft: CreatorOutputLearningDraft) =
+        claims.save(projectId, outputId, revision, root(projectId, outputId, revision, draft), claimed = true)
+
+    fun requireClaimed(projectId: String, outputId: String, revision: Long) =
+        claims.requireClaimed(projectId, outputId, revision)
+
+    fun clearClaimed(projectId: String, outputId: String, revision: Long) =
+        claims.clearClaimed(projectId, outputId, revision)
+
+    fun holdClaimed(projectId: String, outputId: String, revision: Long) =
+        claims.clearClaimed(projectId, outputId, revision, hold = true)
+
+    fun heldRecords(projectId: String, outputId: String): Map<String, String> =
+        claims.heldRecords(projectId, outputId)
+
+    fun save(projectId: String, outputId: String, revision: Long, draft: CreatorOutputLearningDraft) =
+        claims.save(projectId, outputId, revision, root(projectId, outputId, revision, draft), claimed = false)
+
+    fun clear(projectId: String, outputId: String, revision: Long) =
+        claims.clearLegacy(projectId, outputId, revision, strict = true)
+
+    fun clearSaved(projectId: String, outputId: String, savedFromRevision: Long) =
         clear(projectId, outputId, savedFromRevision)
-    }
 }
