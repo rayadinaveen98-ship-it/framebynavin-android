@@ -32,9 +32,11 @@ class D33NativePreparationJourneyTest {
         compose.waitUntil(12_000L) { compose.onAllNodes(node).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun click(node: SemanticsMatcher) {
+    private fun click(node: SemanticsMatcher, scroll: Boolean = true) {
         await(node)
-        compose.onNode(node).performScrollTo().performClick()
+        val target = compose.onNode(node)
+        if (scroll) target.performScrollTo()
+        target.assertIsDisplayed().performClick()
     }
 
     private fun stored(id: String) = runBlocking { TaskStore(context).load().single { it.id == id } }
@@ -57,11 +59,11 @@ class D33NativePreparationJourneyTest {
         val before = stored(task.id)
         open(task) {
             await(hasText("Original QA intention"))
-            click(hasText("Tasks") and hasClickAction())
+            click(hasText("Tasks") and hasClickAction(), scroll = false)
             click(hasTestTag("d33-edit-tasks"))
             await(hasTestTag("d33-save-tasks"))
             click(hasText("Status: To do · change") and hasClickAction())
-            click(hasTestTag("d33-save-tasks"))
+            click(hasTestTag("d33-save-tasks"), scroll = false)
             await(hasTestTag("d33-preparation-desk"))
             await(hasText("Saved project-wide tasks"))
             await(hasText("0 to do · 1 done · 0 skipped"))
@@ -76,6 +78,34 @@ class D33NativePreparationJourneyTest {
         assertEquals(before.publishedAtMillis, after.publishedAtMillis)
     }
 
+    @Test fun preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(TaskStatus.WORKING).let { it.copy(
+            contentDna = it.contentDna.copy(archetypeId = "analysis")) }
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        val template = CreatorWorkflowEngine.templateFor(before)
+        val key = ResearchDeskPolicy.StageKey(template.id, "structure")
+        assertTrue(PreparationDeskPolicy.canEditStage(before, key))
+        val notes = "QA exact preparation notes"
+        open(task) {
+            click(hasTestTag("d33-edit-stage-structure"))
+            await(hasTestTag("cw3-stage-desk"))
+            await(hasText("PREPARATION DESK · STAGE WORK"))
+            compose.onNodeWithTag("cw3-stage-notes").performScrollTo().performTextReplacement(notes)
+            click(hasTestTag("cw3-save-stage"))
+            await(hasTestTag("d33-preparation-desk"))
+        }
+        val after = stored(task.id)
+        val work = checkNotNull(CreatorStageWorkPolicy.find(after.workspace, template.id, "structure"))
+        assertEquals(notes, work.notes)
+        assertEquals(before.workspace.revision + 1, after.workspace.revision)
+        assertEquals(before.workspace, after.workspace.copy(revision = before.workspace.revision,
+            stageWork = before.workspace.stageWork))
+        assertEquals(before.workflowStageIndex, after.workflowStageIndex)
+        assertEquals(before.publishedAtMillis, after.publishedAtMillis)
+    }
+
     @Test fun closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation() {
         HardeningTestEnvironment.requireCiEmulator()
         val task = project(TaskStatus.DONE)
@@ -86,10 +116,10 @@ class D33NativePreparationJourneyTest {
         open(task) { scenario ->
             await(hasText("Read only · closed project"))
             compose.onAllNodes(hasText("OPEN PREPARATION STAGE")).assertCountEquals(0)
-            click(hasText("Tasks") and hasClickAction())
+            click(hasText("Tasks") and hasClickAction(), scroll = false)
             await(hasText("Review the footage"))
             compose.onNodeWithTag("d33-edit-tasks").assertDoesNotExist()
-            click(hasText("Materials") and hasClickAction())
+            click(hasText("Materials") and hasClickAction(), scroll = false)
             await(hasText("QA reference"))
             compose.onNodeWithText("OPEN SOURCE").assertExists()
             scenario.recreate()
