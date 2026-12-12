@@ -16,6 +16,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -304,7 +308,9 @@ internal fun V19PublishStudioAlpha5Dialog(
         Alpha5PublicationActionDialog(
             action = action!!,
             deliverable = actionDeliverable,
-            onDismiss = { action = null },
+            validationError = actionError,
+            onClearError = { actionError = null },
+            onDismiss = { action = null; actionError = null },
             onConfirm = { atMillis, url, note ->
                 val now = System.currentTimeMillis()
                 actionError = when {
@@ -628,6 +634,8 @@ private fun Alpha5HistoryCard(event: CreatorPublicationEvent) {
 private fun Alpha5PublicationActionDialog(
     action: Alpha5PublicationAction,
     deliverable: CreatorDeliverable,
+    validationError: String?,
+    onClearError: () -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (Long, String, String) -> Unit,
 ) {
@@ -645,7 +653,11 @@ private fun Alpha5PublicationActionDialog(
         containerColor = CinemaSurfaceRaised,
         title = { Text(title, color = ProjectorIvory, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                validationError?.let { message ->
+                    Text(message, color = RecRed, modifier = Modifier.testTag("publish-action-error")
+                        .semantics { liveRegion = LiveRegionMode.Polite })
+                }
                 Text("${deliverable.platform} · ${deliverable.format}", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow)
                 if (action != Alpha5PublicationAction.REOPEN) {
                     OutlinedButton(onClick = {
@@ -657,16 +669,17 @@ private fun Alpha5PublicationActionDialog(
                                 date.set(Calendar.MINUTE, minute)
                                 date.set(Calendar.SECOND, 0)
                                 at = date.timeInMillis
+                                onClearError()
                             }, date.get(Calendar.HOUR_OF_DAY), date.get(Calendar.MINUTE), false).show()
                         }, date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH)).show()
                     }, modifier = Modifier.fillMaxWidth()) {
                         Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at)))
                     }
-                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Live URL (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(value = url, onValueChange = { url = it; onClearError() }, label = { Text("Live URL (optional)") }, modifier = Modifier.fillMaxWidth().testTag("publish-action-url"), singleLine = true)
                 }
                 OutlinedTextField(
                     value = note,
-                    onValueChange = { note = it },
+                    onValueChange = { note = it; onClearError() },
                     label = { Text(if (action == Alpha5PublicationAction.REOPEN) "Reason / note" else "History note (optional)") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
