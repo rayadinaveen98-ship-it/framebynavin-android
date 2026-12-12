@@ -48,6 +48,30 @@ class D33OutputDraftEpochTest {
         assertNull(current.load("project", "output", 4L))
     }
 
+    @Test fun exactOutputCleanupPreservesOlderAndNewerRevisionDrafts() {
+        val journal = CreatorOutputCraftDraftStore(isolated)
+        val expected = CreatorOutputCraftDraft(hook = "retained")
+        journal.save("project", "output", 4L, expected)
+        journal.clearExact("project", "output", 5L)
+        assertEquals(expected, journal.load("project", "output", 4L))
+        journal.clearExact("project", "output", 3L)
+        assertEquals(expected, journal.load("project", "output", 4L))
+        journal.clearExact("project", "output", 4L)
+        assertNull(journal.load("project", "output", 4L))
+    }
+
+    @Test fun exactOutputCleanupWithCapturedEpochRejectsPostRestoreRecord() {
+        val oldEpoch = CreatorDataGate.generation(isolated)
+        CreatorDataGate.invalidate(isolated)
+        val current = CreatorOutputCraftDraftStore(isolated)
+        val expected = CreatorOutputCraftDraft(hook = "new epoch")
+        current.save("project", "output", 4L, expected)
+        assertTrue(runCatching {
+            CreatorOutputCraftDraftStore(isolated, oldEpoch).clearExact("project", "output", 4L)
+        }.exceptionOrNull() is CreatorWriteConflict)
+        assertEquals(expected, current.load("project", "output", 4L))
+    }
+
     @Test fun staleLearningCannotSaveOrClearNewEpochDraft() {
         val old = CreatorOutputLearningDraftStore(isolated)
         old.save("project", "output", 4L, CreatorOutputLearningDraft(expectation = "old"))
