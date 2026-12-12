@@ -13,7 +13,7 @@ internal object WorkspaceDraftConflictPolicy {
         STAGE("Stage Desk"), OUTPUT("Output Craft"), LEARNING("Learning & Reflection")
     }
 
-    data class Editor(val owner: Owner, val templateId: String = "", val stageId: String = "")
+    data class Editor(val owner: Owner, val templateId: String = "", val stageId: String = "", val outputId: String = "")
     data class Conflict(val owner: Owner, val detail: String)
     internal data class Record(val owner: Owner, val key: String, val raw: Any?)
 
@@ -40,7 +40,10 @@ internal object WorkspaceDraftConflictPolicy {
         record.owner == editor.owner && when (record.owner) {
             Owner.PLAN, Owner.SCRIPT, Owner.PUBLISH -> true
             Owner.STAGE -> record.key == stageKey(projectId, editor.templateId, editor.stageId)
-            else -> false
+            Owner.OUTPUT -> editor.outputId.isNotBlank() &&
+                record.key == outputKey("cw4", projectId, editor.outputId)
+            Owner.LEARNING -> editor.outputId.isNotBlank() &&
+                record.key == outputKey("learning", projectId, editor.outputId)
         }
 
     internal fun inspectRecords(projectId: String, revision: Long, generation: Long,
