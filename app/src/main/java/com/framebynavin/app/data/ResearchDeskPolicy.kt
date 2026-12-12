@@ -136,12 +136,14 @@ internal object ResearchDeskPolicy {
     /** A missing historical pointer may survive only on the exact evidence that owned it. */
     fun validateEvidenceLinks(workspace: CreatorContentWorkspace, previous: CreatorStageWork?, next: CreatorStageWork) {
         val oldById = previous?.evidence.orEmpty().associateBy { it.id }
-        val sourceIds = workspace.references.map { it.id }.toSet()
-        val assetIds = workspace.assets.map { it.id }.toSet()
-        val beatIds = workspace.scriptStudio?.beats.orEmpty().map { it.id }.toSet()
+        fun uniqueIds(ids: List<String>) = ids.groupingBy { it }.eachCount()
+            .filter { (id, count) -> id.isNotBlank() && count == 1 }.keys
+        val sourceIds = uniqueIds(workspace.references.map { it.id })
+        val assetIds = uniqueIds(workspace.assets.map { it.id })
+        val beatIds = uniqueIds(workspace.scriptStudio?.beats.orEmpty().map { it.id })
         fun checkLink(id: String, allowed: Set<String>, old: String?, label: String) {
             require(id.isBlank() || id in allowed || id == old) {
-                "Observation references an unavailable $label. Keep its original link or choose saved project material."
+                "Observation references an unavailable or ambiguous $label. Keep its original link or choose saved project material."
             }
         }
         next.evidence.forEach { item ->
