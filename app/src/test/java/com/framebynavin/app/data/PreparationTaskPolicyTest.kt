@@ -72,4 +72,24 @@ class PreparationTaskPolicyTest {
         assertEquals("New", next.last().title)
         assertEquals(listOf("a", "c"), next.map { it.id })
     }
+
+    @Test fun taskOnlyCommitChangesOnlyChecklistAndRevision() {
+        val current = project().copy(workspace = CreatorContentWorkspace(
+            revision = 4, audience = "Audience", promise = "Saved direction",
+            assets = listOf(CreatorProjectAsset(id = "asset", location = "content://test/item")),
+            deliverables = listOf(CreatorDeliverable(id = "output", platform = "YouTube", format = "Long-form")),
+            stageWork = listOf(CreatorStageWork("template", "stage", notes = "Stage notes")),
+            learnings = "Saved learning"))
+        val item = CreatorChecklistItem(id = "new", title = "Prepare")
+        val saved = PreparationTaskPolicy.commitTasks(current, current.workspace.copy(checklist = listOf(item)))
+        assertEquals(current.copy(workspace = current.workspace.copy(revision = 5, checklist = listOf(item))), saved)
+        assertEquals(current, PreparationTaskPolicy.commitTasks(current, current.workspace))
+    }
+
+    @Test fun taskOnlyRouteRejectsMixedPlanAndStaleRevision() {
+        val current = project().copy(workspace = CreatorContentWorkspace(revision = 4, promise = "Saved"))
+        assertFalse(PreparationTaskPolicy.taskOnly(current.workspace, current.workspace.copy(promise = "Unsaved")))
+        assertTrue(runCatching { PreparationTaskPolicy.commitTasks(current, current.workspace.copy(promise = "Unsaved")) }.isFailure)
+        assertTrue(runCatching { PreparationTaskPolicy.commitTasks(current, current.workspace.copy(revision = 3)) }.isFailure)
+    }
 }
