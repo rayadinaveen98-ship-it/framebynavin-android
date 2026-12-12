@@ -271,7 +271,13 @@ case "${1:-}" in
     run_one malformedNestedRecordIsHeldInsteadOfSilentlyDropped 'com.framebynavin.app.data.PublishJournalSafetyTest#malformedNestedRecordIsHeldInsteadOfSilentlyDropped'
     run_one sessionFinishFencesLateAutosaveAndFailureKeepsEditorOpen 'com.framebynavin.app.data.PublishJournalSafetyTest#sessionFinishFencesLateAutosaveAndFailureKeepsEditorOpen'
     ;;
+  studio-output-cleanup)
+    run_one exactOutputCleanupPreservesOlderAndNewerRevisionDrafts 'com.framebynavin.app.data.D33OutputDraftEpochTest#exactOutputCleanupPreservesOlderAndNewerRevisionDrafts'
+    run_one exactOutputCleanupWithCapturedEpochRejectsPostRestoreRecord 'com.framebynavin.app.data.D33OutputDraftEpochTest#exactOutputCleanupWithCapturedEpochRejectsPostRestoreRecord'
+    run_one learningCleanupWithCapturedEpochCannotClearPostRestoreDraft 'com.framebynavin.app.data.D33OutputDraftEpochTest#learningCleanupWithCapturedEpochCannotClearPostRestoreDraft'
+    ;;
   studio-native)
+    run_one skippedLearningReaderClosesWithoutClearingRetainedReflection 'com.framebynavin.app.ui.PublishNativeJourneyTest#skippedLearningReaderClosesWithoutClearingRetainedReflection'
     run_one actualHubRetainsAllToolsAndOpensExactWorkflowStageWithoutAdvancing 'com.framebynavin.app.ui.WorkingStudioHubJourneyTest#actualHubRetainsAllToolsAndOpensExactWorkflowStageWithoutAdvancing'
     run_one skippedHubShowsSavedStageAndBriefRatherThanActiveInstructions 'com.framebynavin.app.ui.WorkingStudioHubJourneyTest#skippedHubShowsSavedStageAndBriefRatherThanActiveInstructions'
     run_one dirtyPublishDraftRecoversAndSaveChangesOnlyOutputRecords 'com.framebynavin.app.ui.PublishNativeJourneyTest#dirtyPublishDraftRecoversAndSaveChangesOnlyOutputRecords'
