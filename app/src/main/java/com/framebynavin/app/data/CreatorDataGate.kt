@@ -532,6 +532,41 @@ object CreatorDataGate {
             block()
         }
 
+    // A reviewed deletion is distinct from a global restore. Keep its fence
+    // durable for the current epoch; never invalidate unrelated editor sessions.
+    private const val DELETED_DRAFT_PREFIX = "reviewed_deleted_draft:"
+
+    private fun deletedDraftKey(projectId: String): String =
+        DELETED_DRAFT_PREFIX + java.security.MessageDigest.getInstance("SHA-256")
+            .digest(projectId.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+    /** Journal mutations share the lock with reviewed deletion fencing/cleanup. */
+    internal fun <T> withGeneration(context: Context, expected: Long, projectId: String,
+        block: () -> T): T = withGeneration(context, expected) {
+        val prefs = context.applicationContext
+            .getSharedPreferences("creator_data_gate_v181", Context.MODE_PRIVATE)
+        if (prefs.getLong(deletedDraftKey(projectId), -1L) == expected) {
+            throw CreatorWriteConflict("This project was deleted. Its editor can no longer save drafts.")
+        }
+        block()
+    }
+
+    /** Caller must already hold the canonical Creator transaction and prove
+     * these IDs are pending an owner-reviewed deletion and are no longer live.
+     * Persist the fence BEFORE cleanup; a failed cleanup can safely replay. */
+    internal fun fenceReviewedDeletedDrafts(context: Context, ids: Set<String>,
+        cleanup: () -> Unit) = synchronized(epochLock) {
+        require(ids.isNotEmpty() && ids.all { it.isNotBlank() && it.length <= 128 })
+        val prefs = context.applicationContext
+            .getSharedPreferences("creator_data_gate_v181", Context.MODE_PRIVATE)
+        val epoch = prefs.getLong("generation", 0L)
+        val edit = prefs.edit()
+        ids.forEach { edit.putLong(deletedDraftKey(it), epoch) }
+        check(edit.commit()) { "Could not fence deleted project drafts" }
+        cleanup()
+    }
+
     fun checkGeneration(context: Context, expected: Long) {
         if (generation(context) != expected)
             throw CreatorWriteConflict("This edit predates a restore. Review the latest data before editing again.")
@@ -540,7 +575,11 @@ object CreatorDataGate {
     fun invalidate(context: Context): Long = synchronized(epochLock) {
         val prefs = context.applicationContext.getSharedPreferences("creator_data_gate_v181", Context.MODE_PRIVATE)
         val next = prefs.getLong("generation", 0L) + 1L
-        check(prefs.edit().putLong("generation", next).commit()) { "Could not invalidate pending edits" }
+        val edit = prefs.edit().putLong("generation", next)
+        // Old sessions remain blocked by their epoch; a deliberately restored
+        // project with the same ID may start a fresh editor in the new epoch.
+        prefs.all.keys.filter { it.startsWith(DELETED_DRAFT_PREFIX) }.forEach { edit.remove(it) }
+        check(edit.commit()) { "Could not invalidate pending edits" }
         next
     }
 }
