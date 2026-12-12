@@ -199,6 +199,81 @@ class D33NativePreparationJourneyTest {
         assertEquals(before.workflowStageIndex, stored(task.id).workflowStageIndex)
     }
 
+    @Test fun taskDiscardAndNoOpSavePreserveCanonicalWorkspace() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(TaskStatus.WORKING)
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        val drafts = CreatorEditorDraftStore(context)
+        open(task) {
+            click(hasText("Tasks") and hasClickAction(), scroll = false)
+            click(hasTestTag("d33-edit-tasks"))
+            await(hasTestTag("d33-save-tasks"))
+            click(hasText("Status: To do · change") and hasClickAction())
+            compose.waitUntil(15_000L) {
+                drafts.loadProject(task.id, before.workspace.revision)?.checklist
+                    ?.singleOrNull()?.status == CreatorChecklistStatus.DONE
+            }
+            click(hasContentDescription("Close") and hasClickAction(), scroll = false)
+            click(hasText("KEEP EDITING") and hasClickAction(), scroll = false)
+            await(hasText("Status: Done · change"))
+            click(hasContentDescription("Close") and hasClickAction(), scroll = false)
+            click(hasText("DISCARD & CLOSE") and hasClickAction(), scroll = false)
+            await(hasTestTag("d33-preparation-desk"))
+            await(hasText("1 to do · 0 done · 0 skipped"))
+            assertEquals(before.workspace, stored(task.id).workspace)
+            assertNull(drafts.loadProject(task.id, before.workspace.revision))
+            click(hasTestTag("d33-edit-tasks"))
+            click(hasTestTag("d33-save-tasks"), scroll = false)
+            await(hasTestTag("d33-preparation-desk"))
+            await(hasText("1 to do · 0 done · 0 skipped"))
+        }
+        assertEquals(before.workspace, stored(task.id).workspace)
+        assertEquals(before.workflowStageIndex, stored(task.id).workflowStageIndex)
+        assertNull(drafts.loadProject(task.id, before.workspace.revision))
+    }
+
+    @Test fun stageConflictRetainsBothDraftsAndEarlierStageReviewIsNonDestructive() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(TaskStatus.WORKING).let { it.copy(
+            contentDna = it.contentDna.copy(archetypeId = "analysis")) }
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        val template = CreatorWorkflowEngine.templateFor(before)
+        val plan = CreatorEditorDraftStore(context)
+        val stage = CreatorStageDraftStore(context)
+        val independent = before.workspace.copy(promise = "Independent Plan draft")
+        val notes = "QA retained conflicting stage notes"
+        plan.saveProject(task.id, before.workspace.revision, independent)
+        open(task) {
+            click(hasTestTag("d33-edit-stage-structure"))
+            await(hasTestTag("cw3-stage-desk"))
+            compose.onNodeWithTag("cw3-stage-notes").performScrollTo().performTextReplacement(notes)
+            click(hasTestTag("cw3-save-stage"))
+            await(hasText("Review other unsaved work"))
+            await(hasText("Plan & Produce · Pending draft at this project revision"))
+            assertEquals(before.workspace, stored(task.id).workspace)
+            assertEquals(independent, plan.loadProject(task.id, before.workspace.revision))
+            assertEquals(notes, stage.load(task.id, before.workspace.revision, template.id, "structure")?.notes)
+            click(hasText("MOVE TO EARLIER DRAFTS & CLOSE") and hasClickAction(), scroll = false)
+            await(hasTestTag("d33-preparation-entry"))
+            assertNull(stage.load(task.id, before.workspace.revision, template.id, "structure"))
+            val held = stage.heldPreviews(task.id, template.id, "structure").single { it.work?.notes == notes }
+            val raw = checkNotNull(stage.heldRawForExport(task.id, template.id, "structure", held.sourceId))
+            click(hasTestTag("d33-preparation-entry"))
+            click(hasTestTag("d33-edit-stage-structure"))
+            await(hasTestTag("cw3-stage-desk"))
+            click(hasTestTag("d33-review-earlier-stage"))
+            await(hasText(notes))
+            compose.onNodeWithText("EXPORT ORIGINAL JSON").assertExists()
+            click(hasText("CLOSE") and hasClickAction(), scroll = false)
+            assertEquals(raw, stage.heldRawForExport(task.id, template.id, "structure", held.sourceId))
+        }
+        assertEquals(before.workspace, stored(task.id).workspace)
+        assertEquals(independent, plan.loadProject(task.id, before.workspace.revision))
+        assertTrue(stage.heldPreviews(task.id, template.id, "structure").any { it.work?.notes == notes })
+    }
+
     @Test fun closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation() {
         HardeningTestEnvironment.requireCiEmulator()
         val task = project(TaskStatus.DONE)
