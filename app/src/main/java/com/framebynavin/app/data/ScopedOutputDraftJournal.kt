@@ -138,6 +138,11 @@ internal class ScopedOutputDraftJournal(
         CreatorDataGate.withGeneration(app, generation, project) {
             val raw = prefs.getString(key, null) ?: return@withGeneration
             val root = parse(raw)
+            if (revision != null) {
+                check(root != null && identity(root, project, output)) {
+                    "Output draft identity changed. Keep the existing record."
+                }
+            }
             val same = root != null && identity(root, project, output) &&
                 root.optLong("generation", -1L) == generation &&
                 (revision == null || matches(root, project, output, revision))
