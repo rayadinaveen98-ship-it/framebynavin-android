@@ -218,6 +218,7 @@ internal fun CW3StageDesk(
         timecode.isNotEmpty() || evidenceNotes.isNotEmpty() || evidenceSourceId.isNotBlank() ||
         evidenceAssetId.isNotBlank() || evidenceBeatId.isNotBlank() || newTask.isNotEmpty() || decisionText.isNotEmpty())
     var pendingClose by rememberSaveable(task.id, stage.id, revision) { mutableStateOf(false) }
+    var removeStageTask by remember(task.id, stage.id, revision) { mutableStateOf<CreatorStageChecklistItem?>(null) }
     fun clearPendingInput() {
         claim = ""; timecode = ""; evidenceNotes = ""; evidenceSourceId = ""
         evidenceAssetId = ""; evidenceBeatId = ""; editingEvidenceId = ""; newTask = ""; decisionText = ""
@@ -272,6 +273,15 @@ internal fun CW3StageDesk(
             observationAnchor.bringIntoView()
             didScrollToObservation = true
         }
+    }
+    removeStageTask?.let { item ->
+        AlertDialog(onDismissRequest = { removeStageTask = null }, title = { Text("Remove stage task?") },
+            text = { Text("Remove ${item.title} from this stage draft? Save Stage Work to commit the change.") },
+            confirmButton = { TextButton(onClick = {
+                if (checklist.count { it.id == item.id } == 1 && checklist.single { it.id == item.id } == item)
+                    checklist = checklist.filterNot { it.id == item.id }
+                removeStageTask = null
+            }) { Text("REMOVE") } }, dismissButton = { TextButton(onClick = { removeStageTask = null }) { Text("CANCEL") } })
     }
     WorkspaceAdaptiveFrame {
         Column(
@@ -358,13 +368,14 @@ internal fun CW3StageDesk(
                                 lineHeight = 18.sp, modifier = Modifier.padding(vertical = 2.dp))
                         }
                         val missingSuggestions = module.suggestedTasks.filter { proposed ->
-                            checklist.none { it.title.equals(proposed, ignoreCase = true) }
+                            checklist.none { it.title.trim().equals(proposed.trim(), ignoreCase = true) }
                         }
                         if (editable && missingSuggestions.isNotEmpty()) {
                             Spacer(Modifier.height(9.dp))
                             OutlinedButton(
                                 onClick = {
-                                    checklist = checklist + missingSuggestions.map { suggestion ->
+                                    checklist = checklist + missingSuggestions.distinctBy { it.trim().lowercase(java.util.Locale.ROOT) }
+                                        .filter { suggestion -> checklist.none { it.title.trim().equals(suggestion.trim(), ignoreCase = true) } }.map { suggestion ->
                                         CreatorStageChecklistItem(
                                             id = UUID.randomUUID().toString(),
                                             title = suggestion,
@@ -413,11 +424,24 @@ internal fun CW3StageDesk(
                             }
                         }, enabled = editable,
                     )
-                    Text(item.title, color = ProjectorIvory, modifier = Modifier.weight(1f),
-                        fontSize = 13.sp)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title, color = ProjectorIvory, fontSize = 13.sp)
+                        Text(when (item.status) {
+                            CreatorChecklistStatus.TODO -> "To do"
+                            CreatorChecklistStatus.DONE -> "Done"
+                            CreatorChecklistStatus.SKIPPED -> "Skipped"
+                        }, color = MutedGold, fontSize = 12.sp)
+                    }
                     if (editable) TextButton(onClick = {
-                        checklist = checklist.filterNot { it.id == item.id }
-                    }) { Text("REMOVE", color = MutedText, fontSize = 10.sp) }
+                        checklist = checklist.map { old -> if (old.id == item.id) old.copy(status =
+                            if (old.status == CreatorChecklistStatus.SKIPPED) CreatorChecklistStatus.TODO
+                            else CreatorChecklistStatus.SKIPPED) else old }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(if (item.status == CreatorChecklistStatus.SKIPPED) "RESET" else "SKIP", fontSize = 11.sp)
+                    }
+                    if (editable) IconButton(onClick = { removeStageTask = item }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove stage task", tint = MutedText)
+                    }
                 }
             }
             if (editable) {
@@ -436,14 +460,15 @@ internal fun CW3StageDesk(
                         }
                     }, enabled = newTask.isNotBlank()) { Text("ADD") }
                 }
-                experience.suggestedTasks.filter { suggestion ->
+                experience.suggestedTasks.distinctBy { it.trim().lowercase(java.util.Locale.ROOT) }.filter { suggestion ->
                     checklist.none { it.title.trim().equals(suggestion.trim(), ignoreCase = true) } &&
-                        contextualModule?.suggestedTasks.orEmpty().none { it.equals(suggestion, ignoreCase = true) }
+                        contextualModule?.suggestedTasks.orEmpty().none { it.trim().equals(suggestion.trim(), ignoreCase = true) }
                 }.forEach { suggestion ->
                     TextButton(onClick = {
-                        checklist = checklist + CreatorStageChecklistItem(
-                            id = UUID.randomUUID().toString(), title = suggestion,
-                        )
+                        if (checklist.none { it.title.trim().equals(suggestion.trim(), ignoreCase = true) })
+                            checklist = checklist + CreatorStageChecklistItem(
+                                id = UUID.randomUUID().toString(), title = suggestion.trim(),
+                            )
                     }) { Text("+ $suggestion", color = RecRed, fontSize = 12.sp) }
                 }
             }
@@ -779,7 +804,7 @@ internal fun CW3StageDesk(
             }
             Spacer(Modifier.height(22.dp))
 
-            if ((session?.earlierDraftCount ?: 0) > 0) Text("Earlier stage draft records are retained separately. They have not been applied to this stage.", color = MutedGold, fontSize = 12.sp)
+            if (session != null && editable) D33EarlierStageDrafts(session)
             if (journalWarning) Text("Local draft write needs attention. Keep this editor open; save may require reopening the latest project.",
                 color = RecRed, fontSize = 12.sp)
             if (editable) {
