@@ -129,6 +129,7 @@ internal object CW3StageExperiencePolicy {
 internal fun CW3StageDesk(
     task: CreatorTask,
     stage: WorkflowStage,
+    session: StageEditorSession? = null,
     onSave: (Long, CreatorStageWork) -> Unit,
     onBack: () -> Unit,
     onOpenMainTool: (StageWorkspaceDestination, Long, CreatorStageWork) -> Unit,
@@ -142,7 +143,6 @@ internal fun CW3StageDesk(
     val template = CreatorWorkflowEngine.templateFor(task)
     val stageIndex = template.stages.indexOfFirst { it.id == stage.id }
     val revision = task.workspace.revision
-    val journal = remember(task.id) { CreatorStageDraftStore(context.applicationContext) }
     val persisted = CreatorStageWorkPolicy.find(task.workspace, template.id, stage.id)
         ?: CreatorStageWork(workflowTemplateId = template.id, stageId = stage.id)
     // Planned projects can prepare stage materials before the first workflow step begins.
@@ -151,7 +151,7 @@ internal fun CW3StageDesk(
     val initial = remember(task.id, template.id, stage.id, revision, editable) {
         // Never show noncanonical unsaved drafts as the official record of a
         // completed or archived project.
-        if (editable) journal.load(task.id, revision, template.id, stage.id) ?: persisted
+        if (editable) session?.recovered ?: persisted
         else persisted
     }
     val researchGuidance = AdaptiveResearchGuidance.forStage(task, stage)
@@ -221,7 +221,6 @@ internal fun CW3StageDesk(
     val switchScope = rememberCoroutineScope()
     var dispatchingStage by remember(task.id, stage.id, revision) { mutableStateOf(false) }
     fun dispatchStage(action: () -> Unit) {
-        if (!researchOrigin) { action(); return }
         if (dispatchingStage || researchNavigationPending) return
         dispatchingStage = true
         switchScope.launch {
@@ -246,15 +245,14 @@ internal fun CW3StageDesk(
 
     // The draft journal is not a project write. It can be recovered only while
     // the exact project revision and restore generation still match.
-    LaunchedEffect(task.id, revision, stage.id, draft, editable, researchNavigationPending, dispatchingStage) {
-        if (!editable || (researchOrigin && (researchNavigationPending || dispatchingStage))) return@LaunchedEffect
+    LaunchedEffect(session, task.id, revision, stage.id, draft, editable, researchNavigationPending, dispatchingStage) {
+        if (!editable || session == null || researchNavigationPending || dispatchingStage) return@LaunchedEffect
         delay(400)
         val failure = journalLock.withLock {
-            if (researchOrigin && (researchNavigationPending || dispatchingStage)) return@withLock null
+            if (researchNavigationPending || dispatchingStage) return@withLock null
             withContext(Dispatchers.IO) {
                 runCatching {
-                    if (draft != persisted) journal.save(task.id, revision, draft)
-                    else journal.clear(task.id, template.id, stage.id)
+                    session.autosave(draft, persisted)
                 }.exceptionOrNull()
             }
         }
@@ -775,7 +773,8 @@ internal fun CW3StageDesk(
             }
             Spacer(Modifier.height(22.dp))
 
-            if (journalWarning) Text("Local draft recovery is unavailable. Use SAVE STAGE WORK before leaving.",
+            if ((session?.earlierDraftCount ?: 0) > 0) Text("Earlier stage draft records are retained separately. They have not been applied to this stage.", color = MutedGold, fontSize = 12.sp)
+            if (journalWarning) Text("Local draft write needs attention. Keep this editor open; save may require reopening the latest project.",
                 color = RecRed, fontSize = 12.sp)
             if (editable) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
