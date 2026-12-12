@@ -1,5 +1,6 @@
 package com.framebynavin.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,11 +28,18 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
     val workspace = task.workspace
     val stages = PreparationDeskPolicy.stages(task)
     val historical = PreparationDeskPolicy.historical(task)
+    val connections = PreparationMaterialPolicy.stages(workspace)
+    val unresolved = connections.sumOf { row -> row.connections.count { it.state != PreparationDeskPolicy.LinkState.RESOLVED } }
     val counts = PreparationDeskPolicy.counts(workspace.checklist.map { it.status })
     val context = LocalContext.current
     var section by rememberSaveable(task.id, initialSection) { mutableStateOf(initialSection.coerceIn(0, 2)) }
     var expandedStage by rememberSaveable(task.id) { mutableStateOf("") }
     var openError by remember(task.id) { mutableStateOf<String?>(null) }
+    var reader by rememberSaveable(task.id) { mutableStateOf("") }
+    var materialQuery by rememberSaveable(task.id) { mutableStateOf("") }
+    BackHandler(enabled = reader.isNotBlank()) { reader = "" }
+    if (reader == "brief") { D30SavedCreativeBrief(task, onClose = { reader = "" }); return }
+    if (reader == "script") { D32SavedScriptReader(task, onClose = { reader = "" }); return }
     val scroll = rememberScrollState()
     LaunchedEffect(section) { scroll.scrollTo(0) }
     WorkspaceAdaptiveFrame {
@@ -68,6 +76,8 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
                             D33Value("Objective", workspace.objective.takeUnless { it == intention }.orEmpty())
                             D33Value("Constraints", workspace.constraints)
                             D33Value("Success criteria", workspace.successCriteria)
+                            TextButton(onClick = { reader = "brief" }) { Text("READ SAVED BRIEF", color = MutedGold) }
+                            TextButton(onClick = { reader = "script" }) { Text("READ SAVED SCRIPT", color = MutedGold) }
                             if (workspace.deliverables.isNotEmpty()) {
                                 Text("Intended outputs", color = MutedGold, fontSize = 12.sp)
                                 workspace.deliverables.forEach { output ->
@@ -127,6 +137,8 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
                         D33Panel("Materials") {
                             Text("${workspace.references.size} sources · ${workspace.assets.size} assets",
                                 color = ProjectorIvory)
+                            if (unresolved > 0) Text("$unresolved unresolved saved stage connections", color = MutedGold, fontSize = 13.sp)
+                            if (connections.any { it.ambiguousOwner }) Text("Ambiguous stage records need review.", color = RecRed, fontSize = 13.sp)
                             TextButton(onClick = { section = 2 }) { Text("VIEW MATERIALS", color = MutedGold) }
                         }
                     }
@@ -147,14 +159,19 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
                     }
                     2 -> {
                         openError?.let { Text(it, color = RecRed, fontSize = 13.sp) }
+                        OutlinedTextField(value = materialQuery, onValueChange = { materialQuery = it },
+                            modifier = Modifier.fillMaxWidth().testTag("d33-material-search"), label = { Text("Find saved sources and assets") }, singleLine = true)
+                        val sources = ResearchDeskPolicy.searchSources(workspace.references, materialQuery)
+                        val assets = ResearchDeskPolicy.searchMaterials(workspace.assets, materialQuery)
                         D33Panel("Saved sources") {
-                            if (workspace.references.isEmpty()) Text("No saved sources.", color = MutedText)
-                            workspace.references.forEach { source ->
+                            if (sources.isEmpty()) Text(if (materialQuery.isBlank()) "No saved sources." else "No matching sources.", color = MutedText)
+                            sources.forEach { source ->
                                 HorizontalDivider(color = CinemaLine)
                                 val state = PreparationDeskPolicy.sourceState(workspace, source.id)
                                 Text(source.label.ifBlank { "Untitled source" }, color = ProjectorIvory)
                                 Text(source.url, color = MutedText, fontSize = 12.sp)
                                 Text(stateLabel(state), color = MutedGold, fontSize = 12.sp)
+                                D33Usage(task, PreparationMaterialPolicy.Pointer(PreparationMaterialPolicy.Kind.SOURCE, source.id))
                                 if (state == PreparationDeskPolicy.LinkState.RESOLVED)
                                     TextButton(onClick = { openError = CreatorWorkspaceExternalOpen.openSource(context, source.url) }) {
                                         Text("OPEN SOURCE", color = MutedGold)
@@ -162,20 +179,34 @@ internal fun D33PreparationDesk(task: CreatorTask, onClose: () -> Unit,
                             }
                         }
                         D33Panel("Saved assets") {
-                            if (workspace.assets.isEmpty()) Text("No saved assets.", color = MutedText)
-                            workspace.assets.forEach { asset ->
+                            if (assets.isEmpty()) Text(if (materialQuery.isBlank()) "No saved assets." else "No matching assets.", color = MutedText)
+                            assets.forEach { asset ->
                                 HorizontalDivider(color = CinemaLine)
                                 val state = PreparationDeskPolicy.assetState(workspace, asset.id)
                                 Text(asset.label.ifBlank { "Untitled material" }, color = ProjectorIvory)
                                 Text(asset.kind.name, color = MutedText, fontSize = 12.sp)
                                 D33Value("Notes", asset.notes)
                                 Text(stateLabel(state), color = MutedGold, fontSize = 12.sp)
+                                D33Usage(task, PreparationMaterialPolicy.Pointer(PreparationMaterialPolicy.Kind.ASSET, asset.id))
                                 if (state == PreparationDeskPolicy.LinkState.RESOLVED)
                                     TextButton(onClick = { openError = CreatorWorkspaceExternalOpen.openAsset(context, asset.location) }) {
                                         Text("OPEN MATERIAL", color = MutedGold)
                                     }
                             }
                         }
+                        D33Panel("Stage connections") {
+                            Text("All saved connections · independent of the search above", color = MutedText, fontSize = 12.sp)
+                            if (connections.isEmpty()) Text("No saved stage connections.", color = MutedText)
+                            connections.forEach { row ->
+                                HorizontalDivider(color = CinemaLine)
+                                Text(D33OwnerLabel(task, row.owner), color = ProjectorIvory, fontWeight = FontWeight.SemiBold)
+                                if (row.ambiguousOwner) Text("Ambiguous owner records · no stage selected", color = RecRed, fontSize = 12.sp)
+                                row.connections.forEach { link ->
+                                    D33Connection(workspace, link, allowOpen = !row.ambiguousOwner) { openError = it }
+                                }
+                            }
+                        }
+                        Text("Manage source and asset records in the existing Research and Plan tools from the project hub.", color = MutedText, fontSize = 13.sp)
                         Text("Saved references do not establish file availability or usage permissions.",
                             color = MutedText, fontSize = 13.sp)
                     }
@@ -234,16 +265,48 @@ private fun D33StageDetails(workspace: CreatorContentWorkspace, work: CreatorSta
     work.checklist.forEach { D33Task(it.title, it.status) }
     work.decisions.forEach { D33Value("Decision", it.text) }
     if (work.reviewedAtMillis > 0L) Text("Creator reviewed saved stage work", color = MutedGold, fontSize = 12.sp)
-    work.linkedReferenceIds.forEach { id ->
-        val state = PreparationDeskPolicy.sourceState(workspace, id)
-        val label = workspace.references.singleOrNull { it.id == id }?.label.orEmpty()
-        Text("Source: " + label.ifBlank { id.ifBlank { "No identity" } } + " · " + stateLabel(state),
-            color = MutedText, fontSize = 13.sp)
+    work.evidence.forEach { item ->
+        D33Value("Observation", item.claim)
+        D33Value("Locator", item.timecode)
+        D33Value("Observation notes", item.notes)
     }
-    work.linkedAssetIds.forEach { id ->
-        val state = PreparationDeskPolicy.assetState(workspace, id)
-        val label = workspace.assets.singleOrNull { it.id == id }?.label.orEmpty()
-        Text("Asset: " + label.ifBlank { id.ifBlank { "No identity" } } + " · " + stateLabel(state),
-            color = MutedText, fontSize = 13.sp)
+    PreparationMaterialPolicy.pointers(work).forEach { pointer ->
+        val link = PreparationMaterialPolicy.resolve(workspace, pointer)
+        D33Connection(workspace, link, allowOpen = false, onError = {})
     }
+}
+
+private fun D33OwnerLabel(task: CreatorTask, owner: ResearchDeskPolicy.StageKey): String {
+    val template = CreatorWorkflowEngine.templateFor(task)
+    val stage = if (template.id == owner.templateId) template.stages.singleOrNull { it.id == owner.stageId } else null
+    return stage?.label ?: "Historical · " + owner.templateId + " / " + owner.stageId
+}
+
+@Composable
+private fun D33Usage(task: CreatorTask, pointer: PreparationMaterialPolicy.Pointer) {
+    val owners = PreparationMaterialPolicy.usage(task.workspace, pointer)
+    if (owners.isNotEmpty()) Text("Saved stage links: " + owners.joinToString(" · ") { D33OwnerLabel(task, it) },
+        color = MutedText, fontSize = 12.sp)
+}
+
+@Composable
+private fun D33Connection(workspace: CreatorContentWorkspace, link: PreparationMaterialPolicy.Connection,
+    allowOpen: Boolean, onError: (String?) -> Unit) {
+    val context = LocalContext.current
+    val kind = when (link.pointer.kind) {
+        PreparationMaterialPolicy.Kind.SOURCE -> "Source"
+        PreparationMaterialPolicy.Kind.ASSET -> "Asset"
+        PreparationMaterialPolicy.Kind.OUTPUT -> "Output"
+        PreparationMaterialPolicy.Kind.SCRIPT_SECTION -> "Script section"
+    }
+    Text(kind + ": " + link.label.ifBlank { link.pointer.id.ifBlank { "No identity" } }, color = ProjectorIvory, fontSize = 13.sp)
+    Text(if (link.state == PreparationDeskPolicy.LinkState.RESOLVED &&
+            link.pointer.kind in setOf(PreparationMaterialPolicy.Kind.OUTPUT, PreparationMaterialPolicy.Kind.SCRIPT_SECTION))
+        "Saved record" else stateLabel(link.state), color = MutedGold, fontSize = 12.sp)
+    val location = if (allowOpen) PreparationMaterialPolicy.openLocation(workspace, link.pointer) else null
+    if (location != null) TextButton(onClick = {
+        onError(if (link.pointer.kind == PreparationMaterialPolicy.Kind.SOURCE)
+            CreatorWorkspaceExternalOpen.openSource(context, location)
+        else CreatorWorkspaceExternalOpen.openAsset(context, location))
+    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("OPEN $kind", color = MutedGold) }
 }
