@@ -151,6 +151,24 @@ class CreatorEditorDraftStore(context: Context) {
         }
     }
 
+    /** Explicit owner choice only: preserve the exact submitted primary record
+     * as an Earlier draft and release its active claim in a single prefs commit.
+     * Never rebase, apply or delete historical records. */
+    fun holdClaimedProject(projectId: String, revision: Long) {
+        val key = projectKey(projectId)
+        val base = PlanBase(key, revision)
+        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+            requireClaimedProject(projectId, revision)
+            val raw = checkNotNull(prefs.getString(key, null))
+            val marker = UUID.randomUUID().toString()
+            check(prefs.edit().putString("held:$key:owner-${UUID.randomUUID()}", raw)
+                .remove(key).putString(scriptMutationKey(key), marker).commit()) {
+                "Could not preserve this Plan draft. Keep the editor open."
+            }
+            planClaims[base] = PlanClaim(null, marker)
+        }
+    }
+
     private fun matchesPlanBase(record: JSONObject, projectId: String, revision: Long): Boolean =
         matchesGeneration(record) && record.optInt("version", -1) == VERSION &&
             record.optString("projectId") == projectId && record.optLong("baseWorkspaceRevision", -1L) == revision
