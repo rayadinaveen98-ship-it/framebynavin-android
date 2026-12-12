@@ -136,6 +136,8 @@ internal fun CW3StageDesk(
     onOpenOutputCraft: (Long, CreatorStageWork) -> Unit,
     requestedObservationId: String = "",
     researchOrigin: Boolean = false,
+    preparationOrigin: Boolean = false,
+    onReturnPreparation: (Long, CreatorStageWork) -> Unit = { _, _ -> onBack() },
     researchNavigationPending: Boolean = false,
     onReturnResearch: (Long, CreatorStageWork) -> Unit = { _, _ -> onBack() },
 ) {
@@ -156,11 +158,14 @@ internal fun CW3StageDesk(
     }
     val researchGuidance = AdaptiveResearchGuidance.forStage(task, stage)
     val baseExperience = CW3StageExperiencePolicy.forStage(stage)
-    val experience = if (researchGuidance != null && baseExperience.heading == "Evidence desk") {
+    val preparation = if (preparationOrigin) PreparationDeskPolicy.guidance(task, ResearchDeskPolicy.StageKey(template.id, stage.id)) else null
+    val experience = if (preparation != null) CW3StageExperience(preparation.heading, preparation.prompt,
+        "Preparation observation or supporting material", preparation.tasks)
+    else if (researchGuidance != null && baseExperience.heading == "Evidence desk") {
         baseExperience.copy(heading = researchGuidance.heading, notePrompt = researchGuidance.prompt,
             evidencePrompt = researchGuidance.prompt, suggestedTasks = researchGuidance.suggestions)
     } else baseExperience
-    val contextualModule = CW51StageModulePolicy.forStage(task, stage)
+    val contextualModule = if (preparation != null) null else CW51StageModulePolicy.forStage(task, stage)
     val canonicalDestination = StageWorkspaceRoutingPolicy.destination(stage)
     val hasOutputs = task.workspace.deliverables.isNotEmpty()
     val isProductionStage = stage.id in setOf(
@@ -230,9 +235,9 @@ internal fun CW3StageDesk(
     }
     fun requestClose() {
         val captured = snapshot()
-        dispatchStage { if (researchOrigin) onReturnResearch(revision, captured) else onBack() }
+        dispatchStage { if (preparationOrigin) onReturnPreparation(revision, captured) else if (researchOrigin) onReturnResearch(revision, captured) else onBack() }
     }
-    BackHandler(enabled = (pendingInput || researchOrigin) && !pendingClose && !researchNavigationPending && !dispatchingStage) {
+    BackHandler(enabled = (pendingInput || researchOrigin || preparationOrigin) && !pendingClose && !researchNavigationPending && !dispatchingStage) {
         if (pendingInput) pendingClose = true else requestClose()
     }
     if (pendingClose) AlertDialog(
@@ -281,7 +286,8 @@ internal fun CW3StageDesk(
                 Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (CreatorWorkflowEngine.currentStage(task).id == stage.id)
+                        if (preparationOrigin) "PREPARATION DESK · STAGE WORK"
+                        else if (CreatorWorkflowEngine.currentStage(task).id == stage.id)
                             "CURRENT PROJECT STAGE" else "EARLIER / OTHER PROJECT STAGE",
                         color = MutedText, fontSize = 11.sp,
                     )
@@ -311,13 +317,13 @@ internal fun CW3StageDesk(
                         StageWorkspaceDestination.PLAN -> "OPEN SHARED PLAN"
                         StageWorkspaceDestination.HUB -> "OPEN SHARED PLAN"
                     }
-                    OutlinedButton(
+                    if (!preparationOrigin) OutlinedButton(
                         onClick = { val captured = snapshot(); dispatchStage { onOpenMainTool(canonicalDestination, revision, captured) } },
                         enabled = !pendingInput && !researchNavigationPending && !dispatchingStage,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .testTag("ux05-open-canonical-tool"),
                     ) { Text(routeLabel) }
-                    if (isProductionStage && hasOutputs) {
+                    if (!preparationOrigin && isProductionStage && hasOutputs) {
                         TextButton(
                             onClick = { val captured = snapshot(); dispatchStage { onOpenOutputCraft(revision, captured) } },
                             enabled = !pendingInput && !researchNavigationPending && !dispatchingStage,
@@ -326,7 +332,7 @@ internal fun CW3StageDesk(
                         ) { Text("VIEW OUTPUT CUTS & SCRIPTS", color = MutedGold) }
                     }
                     Text(
-                        "Opening another tool requires closing this draft first. " +
+                        if (preparationOrigin) "Save stage work to return to Preparation Desk. No workflow stage advances." else "Opening another tool requires closing this draft first. " +
                             "Save stage work to preserve changes, or explicitly discard them.",
                         color = MutedText, fontSize = 11.sp, lineHeight = 16.sp,
                     )
@@ -431,7 +437,7 @@ internal fun CW3StageDesk(
                     }, enabled = newTask.isNotBlank()) { Text("ADD") }
                 }
                 experience.suggestedTasks.filter { suggestion ->
-                    checklist.none { it.title.equals(suggestion, ignoreCase = true) } &&
+                    checklist.none { it.title.trim().equals(suggestion.trim(), ignoreCase = true) } &&
                         contextualModule?.suggestedTasks.orEmpty().none { it.equals(suggestion, ignoreCase = true) }
                 }.forEach { suggestion ->
                     TextButton(onClick = {
@@ -443,9 +449,9 @@ internal fun CW3StageDesk(
             }
             Spacer(Modifier.height(20.dp))
 
-            Text(researchGuidance?.heading ?: "EVIDENCE & TIMECODES", color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(if (preparation != null) "PREPARATION EVIDENCE" else researchGuidance?.heading ?: "EVIDENCE & TIMECODES", color = ProjectorIvory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(5.dp))
-            Text(researchGuidance?.prompt ?: experience.evidencePrompt, color = MutedText, fontSize = 12.sp)
+            Text(if (preparation != null) experience.evidencePrompt else researchGuidance?.prompt ?: experience.evidencePrompt, color = MutedText, fontSize = 12.sp)
             evidence.forEachIndexed { index, item ->
                 Surface(modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
                     shape = RoundedCornerShape(12.dp), color = CinemaSurface,
