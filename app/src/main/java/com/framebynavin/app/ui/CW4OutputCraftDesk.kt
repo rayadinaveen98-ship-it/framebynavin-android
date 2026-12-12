@@ -41,6 +41,7 @@ internal fun CW4OutputCraftDesk(
     onAddEditVersion: (Long, String, String, String, String) -> Unit,
     onReviewEditVersion: (Long, String, CreatorEditReviewStatus) -> Unit,
     onSelectedOutput: (String) -> Unit = {},
+    initialSelectedOutputId: String = "",
 ) {
     val context = LocalContext.current
     val workspace = task.workspace
@@ -49,7 +50,10 @@ internal fun CW4OutputCraftDesk(
     val editable = task.status != TaskStatus.DONE && task.status != TaskStatus.SKIPPED &&
         task.archivedAtMillis == 0L
     val journal = remember(task.id) { CreatorOutputCraftDraftStore(context.applicationContext) }
-    var selectedId by rememberSaveable(task.id) { mutableStateOf(outputs.firstOrNull()?.id.orEmpty()) }
+    var selectedId by rememberSaveable(task.id) {
+        mutableStateOf(outputs.firstOrNull { it.id == initialSelectedOutputId }?.id
+            ?: outputs.firstOrNull()?.id.orEmpty())
+    }
     val selected = outputs.firstOrNull { it.id == selectedId } ?: outputs.firstOrNull()
     val outputId = selected?.id.orEmpty()
     var pendingSwitchId by remember { mutableStateOf<String?>(null) }
@@ -122,10 +126,11 @@ internal fun CW4OutputCraftDesk(
             text = { Text("This output has unsaved work. Switching will discard that draft; saved revisions remain protected.") },
             confirmButton = {
                 TextButton(onClick = {
-                    runCatching {
-                        journal.clear(task.id, outputId, explicitDiscard = true)
-                    }.onFailure { draftWarning = true }
-                    if (!draftWarning) {
+                    val discarded = runCatching {
+                        journal.clearExact(task.id, outputId, revision)
+                    }
+                    discarded.onFailure { draftWarning = true }
+                    if (discarded.isSuccess) {
                         selectedId = pendingSwitchId.orEmpty()
                         pendingSwitchId = null
                     }
@@ -149,7 +154,7 @@ internal fun CW4OutputCraftDesk(
                         usedParentSource = false
                     )
                 ) journal.save(task.id, outputId, revision, draft)
-                else journal.clear(task.id, outputId)
+                else journal.clearExact(task.id, outputId, revision)
             }.exceptionOrNull()
         }
         if (error != null) draftWarning = true
