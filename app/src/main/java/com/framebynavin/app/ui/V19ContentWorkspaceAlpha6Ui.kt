@@ -122,7 +122,12 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                 ) {
                     Column(Modifier.padding(18.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (completed) "FINISHED" else "CURRENT STEP", color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(when {
+                                completed -> "FINISHED"
+                                task.archivedAtMillis != 0L -> "ARCHIVED · SAVED STEP"
+                                task.status == TaskStatus.SKIPPED -> "SKIPPED · SAVED STEP"
+                                else -> "CURRENT STEP"
+                            }, color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.weight(1f))
                             Text(
                                 (if (completed) template.stages.size else stageIndex + 1).toString() + "/" + template.stages.size,
@@ -140,7 +145,7 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                             if (completed) "Project complete" else currentStage.label,
                             color = ProjectorIvory, fontSize = 27.sp, fontWeight = FontWeight.Bold,
                         )
-                        if (!completed && nextAction.isNotBlank()) {
+                        if (!readOnly && nextAction.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Text(nextAction, color = MutedText, fontSize = 13.sp, lineHeight = 18.sp)
                         }
@@ -178,7 +183,7 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                             Spacer(Modifier.width(8.dp))
                             Icon(Icons.Outlined.ArrowForward, null, modifier = Modifier.size(18.dp))
                         }
-                        if (!completed && stageDestination == StageWorkspaceDestination.HUB) {
+                        if (!readOnly && stageDestination == StageWorkspaceDestination.HUB) {
                             Spacer(Modifier.height(9.dp))
                             Text(
                                 "Stage notes, evidence and tasks are available. Video/audio editing remains in your external tools.",
@@ -254,8 +259,8 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                                         }
                                     }
                                     TextButton(onClick = { onOpenStage(stage.id) },
-                                        modifier = Modifier.heightIn(min = 48.dp)) {
-                                        Text("NOTES", color = RecRed, fontSize = 11.sp)
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("working-studio-stage-" + stage.id)) {
+                                        Text("NOTES", color = RecRed, fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -327,7 +332,7 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                                 onClick = onOpenBrief,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .testTag("ux051-edit-brief"),
-                            ) { Text("EDIT BRIEF", color = RecRed) }
+                            ) { Text(if (readOnly) "VIEW SAVED BRIEF" else "EDIT BRIEF", color = RecRed) }
                         }
                     }
                 }
