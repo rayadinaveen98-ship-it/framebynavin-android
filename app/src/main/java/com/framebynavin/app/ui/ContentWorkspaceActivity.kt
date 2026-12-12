@@ -352,6 +352,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             onBack = { confirmEditorClose = true },
                             onOpenMainScript = { openScriptStudio(task!!) },
                             onSelectedOutput = { selectedOutputCraftId = it },
+                            initialSelectedOutputId = selectedOutputCraftId,
                             onSaveDerivativeScript = { expectedRev, script ->
                                 saveOutputScript(task!!.id, expectedRev, script)
                             },
@@ -763,11 +764,17 @@ class ContentWorkspaceActivity : ComponentActivity() {
                                             Alpha6WorkspaceMode.SCRIPT -> Unit // handled by discardScriptEditor above
                                             Alpha6WorkspaceMode.PUBLISH -> Unit // handled by discardPublishEditor
                                             Alpha6WorkspaceMode.OUTPUT -> {
-                                                runCatching {
-                                                    CreatorOutputCraftDraftStore(applicationContext).clear(
-                                                        projectId, selectedOutputCraftId, explicitDiscard = true,
-                                                    )
-                                                }
+                                                stageDraftClearFailure = runCatching {
+                                                    val current = checkNotNull(task)
+                                                    if (!AdaptiveCreativeBrief.readOnly(current)) {
+                                                        val id = selectedOutputCraftId.ifBlank {
+                                                            current.workspace.deliverables.firstOrNull()?.id.orEmpty()
+                                                        }
+                                                        if (id.isNotBlank()) CreatorOutputCraftDraftStore(
+                                                            applicationContext, loadedGeneration,
+                                                        ).clearExact(projectId, id, current.workspace.revision)
+                                                    }
+                                                }.exceptionOrNull()
                                             }
                                             Alpha6WorkspaceMode.STAGE -> Unit // handled by discardStageEditor
                                             Alpha6WorkspaceMode.LEARN -> {
@@ -1855,7 +1862,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         confirmEditorClose = false
                         mode = Alpha6WorkspaceMode.OUTPUT
                         runCatching {
-                            CreatorOutputCraftDraftStore(applicationContext).clear(projectId, outputId)
+                            CreatorOutputCraftDraftStore(applicationContext, loadedGeneration)
+                                .clearExact(projectId, outputId, expectedRevision)
                         }.onFailure {
                             android.util.Log.w("BacklotOutputCraft", "Draft cleanup deferred", it)
                         }
