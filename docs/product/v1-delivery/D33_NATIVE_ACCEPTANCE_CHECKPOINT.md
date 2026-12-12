@@ -1,6 +1,6 @@
 # D33 native acceptance checkpoint — December 12, 2026
 
-Status: ENGINEERING GATE PARTIAL PASS / NATIVE ACCEPTANCE OPEN. This checklist does not add a product phase or a new feature. It closes the original D33 milestone 11 and carries device-wide items to the existing Phase 4/5 acceptance gates.
+Status: ORIGINAL REGRESSION PASS / NATIVE CORE PASS / REMAINING NATIVE ACCEPTANCE OPEN. This checklist does not add a product phase or a new feature. It closes the original D33 milestone 11 and carries device-wide items to the existing Phase 4/5 acceptance gates.
 
 ## Exact candidate and current evidence
 - Application source signed at 7619dde057f5626efa1575574797349112db0213; app SHA-256 a6fc7124cb324b22525ec2abd20506e3719efd0d35c4b33f884f276b53b08f6c. Lab package com.framebynavin.app.lab, version code 337.
@@ -25,3 +25,6 @@ D33PreparationDesk.kt: d33-preparation-desk, d33-edit-tasks, d33-edit-stage-<sta
 
 ## Decision
 Do not promote stable or claim D33 complete yet. Finish the two-test recovery on the exact signed app, then use the existing native acceptance scope; prefer test-only probes on the same binary if no production defect is confirmed. If a product defect is reproduced, fix only its owner and rerun affected tests. No new feature, cloud service, payment, deadline or production change.
+
+## Dec 12 IST — Native core pass; remaining recreation evidence active
+Run 48952395713 fully passed; job 150570211073 explicitly passed preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow, actualPreparationTaskSaveReturnsAndChangesOnlyChecklist, closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation on original app SHA a6fc7124cb324b22525ec2abd20506e3719efd0d35c4b33f884f276b53b08f6c, corrected test SHA 07cdef76092fecbd3c4d74bb00db22cbca60db4f8267da30cc6dbde55869145e; runtime artifact 16608836940. Original 13 groups reconciled; 144 JVM and 38 dedicated D33 Android methods now passed (35 earlier plus 3 actual native). N01/N02/N03 core film/closed navigation and owner-scoped saves passed; closed mode recreation passed, not selected tab restoration. N04/N06 further three native probes staged in 4699f2ae26ff5dd4f876c11fa71db3cde3474f33: dirty Task and Stage journal recovery across Activity recreation and exact single save, Materials search/unsafe link filtering and section/query continuity across recreation. Selector b867f1336bb6b6805e45b4baaffac202914736d6, CI 567eb5ef45fa7989fb4f19810f4d776bc4d953c2, run 48956056430 in progress; only these three methods, same app bytes. D33 inventory 70 methods (29 JVM additions + 41 Android; 67 passed, 3 unexecuted). N01 variant breadth, N02/N03 discard/no-op and N05 native conflict/export remain incomplete; underlying policy/journal evidence is not complete native proof. N07/N08 remain existing release/stabilization gates. No production source, stable, backend or paid changes. Milestone 11 still active, no new scope.
