@@ -4,6 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.framebynavin.app.data.*
 import com.framebynavin.app.ui.theme.FrameByNavinTheme
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 
@@ -21,10 +22,12 @@ class V196ResearchAssetUiTest {
     )
 
     private fun render(task: CreatorTask) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val planSession = PlanEditorSession.open(context, task, CreatorDataGate.generation(context))
         rule.setContent {
             FrameByNavinTheme {
                 V19ContentWorkspaceAlpha3Dialog(
-                    task = task, onDismiss = {},
+                    task = task, session = planSession, onDismiss = {},
                     onSave = { _, _, _ -> }, onSaveAndScript = { _, _, _ -> },
                 )
             }
