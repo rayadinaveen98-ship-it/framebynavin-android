@@ -93,4 +93,26 @@ class D33PlanJournalTest {
         assertNull(prefs.getString(key, null))
         assertEquals(malformed, prefs.all.filterKeys { it.startsWith("held:$key:") }.values.single())
     }
+
+    @Test fun explicitHoldRetainsExactSubmittedBytesAndReleasesActiveDraft() {
+        val a = journal()
+        a.prepareProjectJournal(projectId, 4)
+        a.saveClaimedProject(projectId, 4, draft(4, "Retain this"))
+        val raw = prefs.getString(key, null)
+        a.holdClaimedProject(projectId, 4)
+        assertNull(journal().loadProject(projectId, 4))
+        assertEquals(raw, prefs.all.filterKeys { it.startsWith("held:$key:") }.values.single())
+        assertTrue(a.heldDrafts(projectId, "project").single().fields.any { it.value == "Retain this" })
+    }
+
+    @Test fun staleClaimCannotHoldIndependentActiveDraft() {
+        val a = journal()
+        val b = journal()
+        a.prepareProjectJournal(projectId, 4)
+        b.prepareProjectJournal(projectId, 4)
+        a.saveClaimedProject(projectId, 4, draft(4, "Active"))
+        assertTrue(runCatching { b.holdClaimedProject(projectId, 4) }.isFailure)
+        assertEquals(draft(4, "Active"), journal().loadProject(projectId, 4))
+        assertTrue(b.heldDrafts(projectId, "project").isEmpty())
+    }
 }
