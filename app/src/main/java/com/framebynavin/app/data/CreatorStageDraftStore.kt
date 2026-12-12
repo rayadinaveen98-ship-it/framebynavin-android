@@ -42,7 +42,7 @@ class CreatorStageDraftStore(context: Context) {
     /** Read-only exact-base lookup; never moves or deletes a journal. */
     fun load(projectId: String, revision: Long, templateId: String, stageId: String): CreatorStageWork? =
         runCatching {
-            CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+            CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
                 val raw = prefs.getString(key(projectId, templateId, stageId), null)
                     ?: return@withGeneration null
                 val root = JSONObject(raw)
@@ -57,7 +57,7 @@ class CreatorStageDraftStore(context: Context) {
         require(projectId.isNotBlank() && templateId.isNotBlank() && stageId.isNotBlank() && revision >= 0)
         val key = key(projectId, templateId, stageId)
         val base = Base(key, revision)
-        return CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        return CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             val raw = prefs.getString(key, null)
             if (raw == null) {
                 claims[base] = Claim(null, prefs.getString(mutation(key), null))
@@ -87,7 +87,7 @@ class CreatorStageDraftStore(context: Context) {
         val key = key(projectId, stage.workflowTemplateId, stage.stageId)
         val base = Base(key, revision)
         val submitted = encode(projectId, revision, stage)
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             val claim = checkNotNull(claims[base]) { "Open the exact stage journal before editing." }
             val raw = prefs.getString(key, null)
             val marker = prefs.getString(mutation(key), null)
@@ -108,7 +108,7 @@ class CreatorStageDraftStore(context: Context) {
     fun clearClaimed(projectId: String, revision: Long, templateId: String, stageId: String) {
         val key = key(projectId, templateId, stageId)
         val base = Base(key, revision)
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             val claim = checkNotNull(claims[base]) { "Open the exact stage journal before clearing it." }
             val raw = prefs.getString(key, null)
             val marker = prefs.getString(mutation(key), null)
@@ -123,7 +123,7 @@ class CreatorStageDraftStore(context: Context) {
 
     fun requireClaimed(projectId: String, revision: Long, templateId: String, stageId: String) {
         val key = key(projectId, templateId, stageId)
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             val claim = checkNotNull(claims[Base(key, revision)]) { "Stage claim is unavailable." }
             val raw = prefs.getString(key, null)
             check(raw != null && raw == claim.raw && prefs.getString(mutation(key), null) == claim.mutation &&
@@ -136,7 +136,7 @@ class CreatorStageDraftStore(context: Context) {
     /** Explicit owner choice: retain exact submitted bytes and release the active claim. */
     fun holdClaimed(projectId: String, revision: Long, templateId: String, stageId: String) {
         val key = key(projectId, templateId, stageId)
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             requireClaimed(projectId, revision, templateId, stageId)
             val raw = checkNotNull(prefs.getString(key, null))
             val marker = UUID.randomUUID().toString()
@@ -166,7 +166,7 @@ class CreatorStageDraftStore(context: Context) {
     /** No active journal, cross-project or cross-stage preview. Malformed owner
      * records are counted but not rendered or applied. */
     fun heldPreviews(projectId: String, templateId: String, stageId: String): List<HeldStagePreview> =
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             prefs.all.keys.sorted().mapNotNull { sourceId ->
                 val (_, root) = heldRoot(projectId, templateId, stageId, sourceId) ?: return@mapNotNull null
                 HeldStagePreview(sourceId, root.optLong("revision", -1L), root.optLong("generation", -1L),
@@ -177,13 +177,13 @@ class CreatorStageDraftStore(context: Context) {
     /** Obtain original bytes only for an explicitly selected, owner-verified
      * held record. Export is non-destructive; never clear or rebase on export. */
     fun heldRawForExport(projectId: String, templateId: String, stageId: String, sourceId: String): String? =
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             heldRoot(projectId, templateId, stageId, sourceId)?.first
         }
 
     /** Evidence of retained earlier content, not a recovery or rebase operation. */
     fun heldCount(projectId: String, templateId: String, stageId: String): Int =
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             val prefix = "held:" + key(projectId, templateId, stageId) + ":"
             prefs.all.keys.count { it.startsWith(prefix) }
         }
@@ -193,7 +193,7 @@ class CreatorStageDraftStore(context: Context) {
     fun save(projectId: String, revision: Long, stage: CreatorStageWork) {
         val key = key(projectId, stage.workflowTemplateId, stage.stageId)
         val submitted = encode(projectId, revision, stage)
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             val raw = prefs.getString(key, null)
             val root = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             val edit = prefs.edit()
@@ -215,7 +215,7 @@ class CreatorStageDraftStore(context: Context) {
      * even on explicit discard. New editor routes must use clearClaimed. */
     fun clear(projectId: String, templateId: String, stageId: String, explicitDiscard: Boolean = false) {
         val key = key(projectId, templateId, stageId)
-        CreatorDataGate.withGeneration(appContext, generationAtOpen) {
+        CreatorDataGate.withGeneration(appContext, generationAtOpen, projectId) {
             val raw = prefs.getString(key, null) ?: return@withGeneration
             val root = runCatching { JSONObject(raw) }.getOrNull() ?: return@withGeneration
             if (root.optLong("generation", -1L) != generationAtOpen ||
