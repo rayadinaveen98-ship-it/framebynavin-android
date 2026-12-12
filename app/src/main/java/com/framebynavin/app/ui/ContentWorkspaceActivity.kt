@@ -1293,9 +1293,27 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         }
                         WorkspaceDraftConflictPolicy.requireClear(applicationContext, current, expectedGeneration,
                             WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.PUBLISH))
+                        val savedById = current.workspace.deliverables.associateBy { it.id }
+                        draft.deliverables.forEach { output ->
+                            val earlier = savedById[output.id]?.publicationHistory.orEmpty()
+                            check(output.publicationHistory.take(earlier.size) == earlier) {
+                                "Existing publication history cannot be changed. Your draft is retained."
+                            }
+                            val appended = output.publicationHistory.drop(earlier.size)
+                            check(appended.all { it.id.isNotBlank() && it.atMillis > 0L } &&
+                                appended.map { it.id }.distinct().size == appended.size &&
+                                appended.none { event -> earlier.any { it.id == event.id } }) {
+                                "New publication history has an invalid identity. Your draft is retained."
+                            }
+                        }
                         val outputs = CreatorContentStabilization.sanitizeDeliverableGraph(
                             normalizeWorkspace(current.workspace.copy(deliverables = draft.deliverables),
                                 expectedRevision + 1L).deliverables)
+                            .map { normalized ->
+                                val submitted = draft.deliverables.single { it.id == normalized.id }
+                                // A publication event is an immutable historical snapshot, not an editable field.
+                                normalized.copy(publicationHistory = submitted.publicationHistory)
+                            }
                         check(outputs.map { it.id } == draft.deliverables.map { it.id }) {
                             "Publication output normalization would lose a record. Your draft is retained."
                         }
