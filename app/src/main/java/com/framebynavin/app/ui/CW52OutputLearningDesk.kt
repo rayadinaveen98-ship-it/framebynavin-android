@@ -93,28 +93,28 @@ internal fun CW52OutputLearningDesk(
     var requestedSwitch by remember { mutableStateOf<String?>(null) }
     var pendingPublishNavigation by remember { mutableStateOf(false) }
 
-    var expectation by rememberSaveable(task.id, activeId, revision) {
+    var expectation by remember(session, task.id, activeId, revision) {
         mutableStateOf(recovered?.expectation.orEmpty())
     }
-    var observed by rememberSaveable(task.id, activeId, revision) {
+    var observed by remember(session, task.id, activeId, revision) {
         mutableStateOf(recovered?.observedOutcome.orEmpty())
     }
-    var worked by rememberSaveable(task.id, activeId, revision) {
+    var worked by remember(session, task.id, activeId, revision) {
         mutableStateOf(recovered?.whatWorked.orEmpty())
     }
-    var improve by rememberSaveable(task.id, activeId, revision) {
+    var improve by remember(session, task.id, activeId, revision) {
         mutableStateOf(recovered?.improveNext.orEmpty())
     }
-    var nextAction by rememberSaveable(task.id, activeId, revision) {
+    var nextAction by remember(session, task.id, activeId, revision) {
         mutableStateOf(recovered?.nextAction.orEmpty())
     }
-    var metricLabel by rememberSaveable(task.id, activeId, revision) {
+    var metricLabel by remember(session, task.id, activeId, revision) {
         mutableStateOf(recovered?.metricLabel.orEmpty())
     }
-    var metricValue by rememberSaveable(task.id, activeId, revision) {
+    var metricValue by remember(session, task.id, activeId, revision) {
         mutableStateOf(recovered?.metricValue.orEmpty())
     }
-    var metricSource by rememberSaveable(task.id, activeId, revision) {
+    var metricSource by remember(session, task.id, activeId, revision) {
         mutableStateOf(recovered?.metricSource.orEmpty())
     }
 
@@ -215,6 +215,7 @@ internal fun CW52OutputLearningDesk(
                         color = MutedText, fontSize = 12.sp, lineHeight = 18.sp,
                     )
                 }
+                if (session != null) item { EarlierOutputDrafts(session, enabled = !saving) }
                 if (outputs.isEmpty()) {
                     item {
                         Text("This project has no planned outputs yet.",
