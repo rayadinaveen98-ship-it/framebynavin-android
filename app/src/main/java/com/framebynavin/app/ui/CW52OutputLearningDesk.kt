@@ -60,8 +60,11 @@ internal fun CW52OutputLearningDesk(
     val selected = outputs.firstOrNull { it.id == selectedId } ?: outputs.firstOrNull()
     val activeId = selected?.id.orEmpty()
     LaunchedEffect(task.id, activeId) { onSelectedOutput(activeId) }
-    val recovered = remember(task.id, activeId, revision) {
-        if (activeId.isBlank()) null else journal.load(task.id, activeId, revision)
+    val allowedToWrite = selected?.let { output ->
+        output.status == CreatorDeliverableStatus.PUBLISHED && output.publishedAtMillis > 0L
+    } == true && task.archivedAtMillis == 0L && task.status != TaskStatus.SKIPPED
+    val recovered = remember(task.id, activeId, revision, allowedToWrite) {
+        if (!allowedToWrite || activeId.isBlank()) null else journal.load(task.id, activeId, revision)
     }
     var draftWarning by remember(task.id, activeId, revision) { mutableStateOf(false) }
     var showOutputMenu by remember { mutableStateOf(false) }
@@ -104,14 +107,12 @@ internal fun CW52OutputLearningDesk(
     val metricFieldsConsistent =
         metricLabel.isBlank() == metricValue.isBlank() &&
         (metricSource.isBlank() || metricValue.isNotBlank())
-    val allowedToWrite = selected?.let { output ->
-        output.status == CreatorDeliverableStatus.PUBLISHED && output.publishedAtMillis > 0L
-    } == true && task.archivedAtMillis == 0L && task.status != TaskStatus.SKIPPED
+
 
     // Journal only when this selected output is actually editable.
     // Never treat a local draft as a publication or a canonical learning.
-    LaunchedEffect(task.id, activeId, revision, currentDraft, allowedToWrite) {
-        if (!allowedToWrite || activeId.isBlank()) return@LaunchedEffect
+    LaunchedEffect(task.id, activeId, revision, currentDraft, allowedToWrite, saving) {
+        if (!allowedToWrite || activeId.isBlank() || saving) return@LaunchedEffect
         delay(350)
         val failure = withContext(Dispatchers.IO) {
             runCatching {
@@ -136,6 +137,7 @@ internal fun CW52OutputLearningDesk(
         )
 
     fun discardCurrentDraft(): Boolean {
+        if (!allowedToWrite) return true
         // One Activity-owned discard path also handles system Back, so every
         // explicit discard follows the same generation/revision safety check.
         val result = runCatching { onDiscardDraft(activeId, revision) }
