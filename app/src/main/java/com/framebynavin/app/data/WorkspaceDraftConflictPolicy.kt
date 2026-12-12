@@ -101,9 +101,11 @@ internal object WorkspaceDraftConflictPolicy {
 
     fun requireClear(context: Context, current: CreatorTask, generation: Long, editor: Editor) {
         val conflicts = conflicts(context, current.id, current.workspace.revision, generation, editor)
-        check(conflicts.isEmpty()) {
-            val names = conflicts.map { it.owner.label }.distinct().joinToString(", ")
-            "Draft attention needed in $names. Your submitted draft is retained. Review the other workspace before changing this project revision."
-        }
+        if (conflicts.isNotEmpty()) throw Blocked(conflicts)
     }
+
+    class Blocked(val conflicts: List<Conflict>) : IllegalStateException(
+        "Draft attention needed in " + conflicts.map { it.owner.label }.distinct().joinToString(", ") +
+            ". Your submitted draft is retained. Review the other workspace before changing this project revision."
+    )
 }
