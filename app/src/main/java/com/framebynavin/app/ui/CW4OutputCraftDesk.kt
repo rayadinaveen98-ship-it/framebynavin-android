@@ -88,31 +88,31 @@ internal fun CW4OutputCraftDesk(
         return
     }
     val restored = session?.recovered
-    var hook by rememberSaveable(task.id, outputId, revision) {
+    var hook by remember(session, task.id, outputId, revision) {
         mutableStateOf(restored?.hook ?: script?.hook.orEmpty())
     }
-    var narration by rememberSaveable(task.id, outputId, revision) {
+    var narration by remember(session, task.id, outputId, revision) {
         mutableStateOf(restored?.narration ?: script?.narration.orEmpty())
     }
-    var visualNotes by rememberSaveable(task.id, outputId, revision) {
+    var visualNotes by remember(session, task.id, outputId, revision) {
         mutableStateOf(restored?.visualNotes ?: script?.visualNotes.orEmpty())
     }
-    var creatorNotes by rememberSaveable(task.id, outputId, revision) {
+    var creatorNotes by remember(session, task.id, outputId, revision) {
         mutableStateOf(restored?.creatorNotes ?: script?.creatorNotes.orEmpty())
     }
-    var parentSourceRevision by rememberSaveable(task.id, outputId, revision) {
+    var parentSourceRevision by remember(session, task.id, outputId, revision) {
         mutableLongStateOf(restored?.startingParentRevision ?: script?.adaptedFromScriptRevision ?: 0L)
     }
-    var copiedParent by rememberSaveable(task.id, outputId, revision) {
+    var copiedParent by remember(session, task.id, outputId, revision) {
         mutableStateOf(restored?.usedParentSource ?: false)
     }
-    var versionLabel by rememberSaveable(task.id, outputId, revision) {
+    var versionLabel by remember(session, task.id, outputId, revision) {
         mutableStateOf(restored?.versionLabel.orEmpty())
     }
-    var versionUrl by rememberSaveable(task.id, outputId, revision) {
+    var versionUrl by remember(session, task.id, outputId, revision) {
         mutableStateOf(restored?.versionUrl.orEmpty())
     }
-    var versionNotes by rememberSaveable(task.id, outputId, revision) {
+    var versionNotes by remember(session, task.id, outputId, revision) {
         mutableStateOf(restored?.versionNotes.orEmpty())
     }
     var draftWarning by remember(task.id, outputId, revision) { mutableStateOf(false) }
@@ -205,6 +205,7 @@ internal fun CW4OutputCraftDesk(
                 color = MutedText, fontSize = 12.sp, lineHeight = 17.sp)
             Spacer(Modifier.height(18.dp))
 
+            if (session != null) EarlierOutputDrafts(session, enabled = !saving)
             if (outputs.isEmpty()) {
                 Surface(shape = RoundedCornerShape(18.dp), color = CinemaSurfaceRaised) {
                     Text("No outputs yet. Create your main video and a derivative Short/Reel in Plan first.",
@@ -275,7 +276,7 @@ internal fun CW4OutputCraftDesk(
                         Spacer(Modifier.height(5.dp))
                         Text("Your Reel/Short narration is separate. Editing it never changes the main video.",
                             color = MutedText, fontSize = 12.sp, lineHeight = 17.sp)
-                        if (script == null && hook.isBlank() && narration.isBlank() && editable && !cutDraftOpen) {
+                        if (script == null && hook.isBlank() && narration.isBlank() && editable && !saving && !cutDraftOpen) {
                             Spacer(Modifier.height(7.dp))
                             OutlinedButton(
                                 onClick = {
