@@ -42,6 +42,9 @@ internal fun CW4OutputCraftDesk(
     onReviewEditVersion: (Long, String, CreatorEditReviewStatus) -> Unit,
     onSelectedOutput: (String) -> Unit = {},
     initialSelectedOutputId: String = "",
+    generation: Long? = null,
+    saving: Boolean = false,
+    onSessionChanged: (ScopedOutputEditorSession<CreatorOutputCraftDraft>?) -> Unit = {},
 ) {
     val context = LocalContext.current
     val workspace = task.workspace
@@ -49,7 +52,7 @@ internal fun CW4OutputCraftDesk(
     val outputs = workspace.deliverables
     val editable = task.status != TaskStatus.DONE && task.status != TaskStatus.SKIPPED &&
         task.archivedAtMillis == 0L
-    val journal = remember(task.id) { CreatorOutputCraftDraftStore(context.applicationContext) }
+    val epoch = generation ?: remember(task.id) { CreatorDataGate.generation(context.applicationContext) }
     var selectedId by rememberSaveable(task.id) {
         mutableStateOf(outputs.firstOrNull { it.id == initialSelectedOutputId }?.id
             ?: outputs.firstOrNull()?.id.orEmpty())
@@ -60,9 +63,31 @@ internal fun CW4OutputCraftDesk(
     LaunchedEffect(task.id, outputId) { onSelectedOutput(outputId) }
     val script = CreatorOutputCraftPolicy.scriptFor(workspace, outputId)
 
-    val restored = remember(task.id, outputId, revision, editable) {
-        if (editable && outputId.isNotBlank()) journal.load(task.id, outputId, revision) else null
+    var opened by remember(task.id, outputId, revision, editable, epoch) {
+        mutableStateOf<Result<ScopedOutputEditorSession<CreatorOutputCraftDraft>>?>(null)
     }
+    LaunchedEffect(task.id, outputId, revision, editable, epoch) {
+        if (editable && outputId.isNotBlank()) opened = withContext(Dispatchers.IO) {
+            runCatching { ScopedOutputEditorSession.craft(context.applicationContext, task, outputId, epoch) }
+        }
+    }
+    val session = opened?.getOrNull()
+    DisposableEffect(session) {
+        onSessionChanged(session)
+        onDispose { onSessionChanged(null) }
+    }
+    if (editable && outputId.isNotBlank() && session == null) {
+        WorkspaceAdaptiveFrame {
+            Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Output Craft", color = ProjectorIvory, fontSize = 23.sp)
+                if (opened == null) CircularProgressIndicator()
+                else Text(opened?.exceptionOrNull()?.message ?: "Could not open this output safely.", color = RecRed)
+                TextButton(onClick = onBack) { Text("BACK TO PROJECT") }
+            }
+        }
+        return
+    }
+    val restored = session?.recovered
     var hook by rememberSaveable(task.id, outputId, revision) {
         mutableStateOf(restored?.hook ?: script?.hook.orEmpty())
     }
@@ -99,7 +124,7 @@ internal fun CW4OutputCraftDesk(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }.isSuccess
-            if (allowed) versionUrl = uri.toString()
+            if (allowed && !saving) versionUrl = uri.toString()
             else draftWarning = true
         }
     }
@@ -126,15 +151,12 @@ internal fun CW4OutputCraftDesk(
             text = { Text("This output has unsaved work. Switching will discard that draft; saved revisions remain protected.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val discarded = runCatching {
-                        journal.clearExact(task.id, outputId, revision)
-                    }
-                    discarded.onFailure { draftWarning = true }
-                    if (discarded.isSuccess) {
+                    val discarded = runCatching { session?.tryDiscard() ?: true }
+                    if (discarded.getOrDefault(false)) {
                         selectedId = pendingSwitchId.orEmpty()
                         pendingSwitchId = null
-                    }
-                }) { Text("DISCARD & SWITCH") }
+                    } else draftWarning = true
+                }, enabled = !saving) { Text("DISCARD & SWITCH") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingSwitchId = null }) { Text("KEEP EDITING") }
@@ -142,19 +164,17 @@ internal fun CW4OutputCraftDesk(
         )
     }
 
-    LaunchedEffect(task.id, outputId, revision, draft, editable) {
-        if (!editable || outputId.isBlank()) return@LaunchedEffect
+    LaunchedEffect(session, draft, saving) {
+        if (session == null || saving) return@LaunchedEffect
         delay(400)
         val error = withContext(Dispatchers.IO) {
             runCatching {
-                if (draft != CreatorOutputCraftDraft(
-                        hook = script?.hook.orEmpty(), narration = script?.narration.orEmpty(),
-                        visualNotes = script?.visualNotes.orEmpty(), creatorNotes = script?.creatorNotes.orEmpty(),
-                        startingParentRevision = script?.adaptedFromScriptRevision ?: 0L,
-                        usedParentSource = false
-                    )
-                ) journal.save(task.id, outputId, revision, draft)
-                else journal.clearExact(task.id, outputId, revision)
+                session.autosave(draft, draft != CreatorOutputCraftDraft(
+                    hook = script?.hook.orEmpty(), narration = script?.narration.orEmpty(),
+                    visualNotes = script?.visualNotes.orEmpty(), creatorNotes = script?.creatorNotes.orEmpty(),
+                    startingParentRevision = script?.adaptedFromScriptRevision ?: 0L,
+                    usedParentSource = false
+                ))
             }.exceptionOrNull()
         }
         if (error != null) draftWarning = true
@@ -167,7 +187,7 @@ internal fun CW4OutputCraftDesk(
         ) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onBack, enabled = !saving, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.ArrowBack, contentDescription = "Back to project", tint = ProjectorIvory)
                 }
                 Spacer(Modifier.width(6.dp))
@@ -203,9 +223,10 @@ internal fun CW4OutputCraftDesk(
                         FilterChip(
                             selected = output.id == outputId,
                             onClick = {
-                                if (output.id != outputId) {
+                                if (!saving && output.id != outputId) {
                                     if (hasUnsavedInputs) pendingSwitchId = output.id
-                                    else selectedId = output.id
+                                    else if (runCatching { session?.tryDiscard() ?: true }.getOrDefault(false)) selectedId = output.id
+                                    else draftWarning = true
                                 }
                             },
                             label = { Text(
@@ -241,8 +262,10 @@ internal fun CW4OutputCraftDesk(
                         Text("The original narration belongs in Script Studio. Derivative outputs can have independent scripts below.",
                             color = MutedText, fontSize = 12.sp)
                         Spacer(Modifier.height(9.dp))
-                        OutlinedButton(onClick = onOpenMainScript,
-                            enabled = !cutDraftOpen,
+                        OutlinedButton(onClick = {
+                            if (runCatching { session?.tryDiscard() ?: true }.getOrDefault(false)) onOpenMainScript()
+                            else draftWarning = true
+                        }, enabled = !cutDraftOpen && !saving,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text("OPEN MAIN SCRIPT STUDIO")
                         }
@@ -271,19 +294,19 @@ internal fun CW4OutputCraftDesk(
                         }
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(value = hook, onValueChange = { hook = it },
-                            enabled = editable && !cutDraftOpen, modifier = Modifier.fillMaxWidth().testTag("cw4-hook"),
+                            enabled = editable && !saving && !cutDraftOpen, modifier = Modifier.fillMaxWidth().testTag("cw4-hook"),
                             label = { Text("Hook / opening") }, minLines = 2)
                         Spacer(Modifier.height(9.dp))
                         OutlinedTextField(value = narration, onValueChange = { narration = it },
-                            enabled = editable && !cutDraftOpen, modifier = Modifier.fillMaxWidth().testTag("cw4-narration"),
+                            enabled = editable && !saving && !cutDraftOpen, modifier = Modifier.fillMaxWidth().testTag("cw4-narration"),
                             label = { Text("Independent narration") }, minLines = 5, maxLines = 16)
                         Spacer(Modifier.height(9.dp))
                         OutlinedTextField(value = visualNotes, onValueChange = { visualNotes = it },
-                            enabled = editable && !cutDraftOpen, modifier = Modifier.fillMaxWidth(),
+                            enabled = editable && !saving && !cutDraftOpen, modifier = Modifier.fillMaxWidth(),
                             label = { Text("Visual and crop notes") }, minLines = 2)
                         Spacer(Modifier.height(9.dp))
                         OutlinedTextField(value = creatorNotes, onValueChange = { creatorNotes = it },
-                            enabled = editable && !cutDraftOpen, modifier = Modifier.fillMaxWidth(),
+                            enabled = editable && !saving && !cutDraftOpen, modifier = Modifier.fillMaxWidth(),
                             label = { Text("Creative notes") }, minLines = 2)
                         Spacer(Modifier.height(10.dp))
                         if (script != null) {
@@ -298,6 +321,7 @@ internal fun CW4OutputCraftDesk(
                         if (editable) {
                             Button(
                                 onClick = {
+                                    session?.submit(draft)
                                     onSaveDerivativeScript(
                                         revision,
                                         CreatorOutputScript(
@@ -313,7 +337,7 @@ internal fun CW4OutputCraftDesk(
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cw4-save-script"),
                                 colors = ButtonDefaults.buttonColors(containerColor = RecRed),
-                                enabled = changedScript && !cutDraftOpen &&
+                                enabled = !saving && changedScript && !cutDraftOpen &&
                                     (hook.isNotBlank() || narration.isNotBlank()),
                             ) { Text("SAVE DERIVATIVE SCRIPT") }
                         }
@@ -353,7 +377,8 @@ internal fun CW4OutputCraftDesk(
                                     color = MutedText, fontSize = 11.sp,
                                 )
                                 if (editable && version.status != CreatorEditReviewStatus.APPROVED) {
-                                    TextButton(enabled = !hasUnsavedInputs, onClick = {
+                                    TextButton(enabled = !saving && !hasUnsavedInputs, onClick = {
+                                        session?.submit(draft)
                                         onReviewEditVersion(
                                             revision, version.id,
                                             if (version.status == CreatorEditReviewStatus.DRAFT)
@@ -377,16 +402,16 @@ internal fun CW4OutputCraftDesk(
                             fontWeight = FontWeight.Bold)
                         OutlinedTextField(value = versionLabel, onValueChange = { versionLabel = it },
                             modifier = Modifier.fillMaxWidth().testTag("cw4-new-cut-label"),
-                            enabled = !changedScript,
+                            enabled = !saving && !changedScript,
                             label = { Text("Version name (e.g., Rough Cut v2)") }, singleLine = true)
                         Spacer(Modifier.height(7.dp))
                         OutlinedTextField(value = versionUrl, onValueChange = { versionUrl = it },
                             modifier = Modifier.fillMaxWidth().testTag("cw4-new-cut-url"),
-                            enabled = !changedScript,
+                            enabled = !saving && !changedScript,
                             label = { Text("HTTPS reference or Android document URI (optional)") },
                             singleLine = true)
                         OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) },
-                            enabled = !changedScript,
+                            enabled = !saving && !changedScript,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text("SELECT FILE FROM THIS DEVICE")
                         }
@@ -394,14 +419,15 @@ internal fun CW4OutputCraftDesk(
                             color = MutedText, fontSize = 11.sp)
                         Spacer(Modifier.height(7.dp))
                         OutlinedTextField(value = versionNotes, onValueChange = { versionNotes = it },
-                            modifier = Modifier.fillMaxWidth(), enabled = !changedScript,
+                            modifier = Modifier.fillMaxWidth(), enabled = !saving && !changedScript,
                             label = { Text("Changes and review notes") }, minLines = 2)
                         Spacer(Modifier.height(10.dp))
                         Button(
-                            onClick = { onAddEditVersion(
-                                revision, selected.id, versionLabel, versionUrl, versionNotes
-                            ) },
-                            enabled = versionLabel.isNotBlank() && !changedScript,
+                            onClick = {
+                                session?.submit(draft)
+                                onAddEditVersion(revision, selected.id, versionLabel, versionUrl, versionNotes)
+                            },
+                            enabled = !saving && versionLabel.isNotBlank() && !changedScript,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cw4-save-cut"),
                             colors = ButtonDefaults.buttonColors(containerColor = RecRed),
                         ) { Text("SAVE NEW EDIT VERSION") }
