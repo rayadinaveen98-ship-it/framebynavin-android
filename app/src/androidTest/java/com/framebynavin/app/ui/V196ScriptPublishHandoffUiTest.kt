@@ -100,8 +100,9 @@ class V196ScriptPublishHandoffUiTest {
             id = "out", platform = "YouTube", format = "Long video",
             title = "Live title", status = CreatorDeliverableStatus.PUBLISHED,
             publishedAtMillis = 2000L,
-            publicationHistory = listOf(CreatorPublicationEvent(atMillis = 2000L)),
+            publicationHistory = listOf(CreatorPublicationEvent(atMillis = 2000L, titleSnapshot = "Live title")),
         )
+        check(!CreatorPublishWorkflow.hasUnrecordedPublishedChanges(published))
         var saved: CreatorContentWorkspace? = null
         setFixture {
             FrameByNavinTheme {
@@ -120,7 +121,7 @@ class V196ScriptPublishHandoffUiTest {
         rule.onNodeWithTag("publish-action-url").performScrollTo().performTextReplacement("https://example.org/video")
         rule.onNodeWithTag("publish-action-error").assertDoesNotExist()
         rule.onNodeWithText("CANCEL").performClick()
-        rule.onNodeWithText("SAVE PUBLISH DETAILS").performClick()
+        rule.onNodeWithText("SAVE PUBLISH DETAILS").assertIsEnabled().performClick()
         rule.runOnIdle {
             assertEquals(published.publicationHistory, saved?.deliverables?.single()?.publicationHistory)
         }
