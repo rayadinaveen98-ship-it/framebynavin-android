@@ -24,7 +24,7 @@ import com.framebynavin.app.data.*
 import com.framebynavin.app.ui.theme.*
 
 /**
- * V196.2 Content Workspace: one truthful project step, four equal tools, optional stage detail.
+ * Working Studio: current action, actual workflow navigator and grouped existing tools.
  * The editor callbacks and source-of-truth engines remain unchanged.
  */
 @Composable
@@ -69,6 +69,7 @@ internal fun V19ContentWorkspaceAlpha6Hub(
 
     // Keep Home Work On and this primary action on the same validated stage route.
     val stageDestination = StageWorkspaceRoutingPolicy.destination(currentStage)
+    val primaryOpensStage = readOnly || stageDestination !in setOf(StageWorkspaceDestination.SCRIPT, StageWorkspaceDestination.PUBLISH)
     val primaryAction = when {
         readOnly -> { { onOpenStage(currentStage.id) } }
         stageDestination == StageWorkspaceDestination.SCRIPT -> onOpenScript
@@ -93,7 +94,7 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                     }
                     Spacer(Modifier.width(7.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("PROJECT WORKSPACE", color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("WORKING STUDIO", color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(
                             task.title,
                             color = ProjectorIvory,
@@ -168,7 +169,8 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                         Spacer(Modifier.height(18.dp))
                         Button(
                             onClick = primaryAction,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = BacklotUX10Tokens.rowTarget),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = BacklotUX10Tokens.rowTarget)
+                                .then(if (primaryOpensStage) Modifier.testTag("cw3-stage-entry") else Modifier),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = RecRed),
                         ) {
@@ -189,11 +191,81 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                 }
 
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(
-                    onClick = { onOpenStage(currentStage.id) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cw3-stage-entry"),
-                ) { Text("OPEN STAGE NOTES & EVIDENCE") }
+                if (!primaryOpensStage) {
+                    OutlinedButton(
+                        onClick = { onOpenStage(currentStage.id) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cw3-stage-entry"),
+                    ) { Text("OPEN STAGE NOTES & EVIDENCE") }
+                    Spacer(Modifier.height(14.dp))
+                }
+                Spacer(Modifier.height(22.dp))
+                HorizontalDivider(color = CinemaLine)
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = { showStages = !showStages },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("working-studio-steps"),
+                ) {
+                    Text("PROJECT STEPS", color = ProjectorIvory, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (showStages) "HIDE" else "VIEW ALL", color = MutedGold, fontSize = 12.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(if (showStages) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null, tint = MutedGold)
+                }
+                if (showStages) {
+                    Text(
+                        "Open any stage's saved notes without moving the project. " +
+                            "Stage advancement is always a separate approval.",
+                        color = MutedText, fontSize = 11.sp, lineHeight = 16.sp,
+                        modifier = Modifier.padding(start = 5.dp, bottom = 9.dp)
+                            .testTag("ux05-stage-navigation-disclosure"),
+                    )
+                    Surface(shape = RoundedCornerShape(BacklotUX10Tokens.surfaceRadius), color = CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                            template.stages.forEachIndexed { index, stage ->
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    val earlier = completed || index < stageIndex
+                                    Text(
+                                        when { earlier -> "•"; index == stageIndex -> "●"; else -> "○" },
+                                        color = when { earlier -> MutedGold; index == stageIndex -> RecRed; else -> MutedText },
+                                        fontSize = 17.sp, modifier = Modifier.width(30.dp),
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            stage.label,
+                                            color = if (index == stageIndex || earlier) ProjectorIvory else MutedText,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (index == stageIndex) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                        val glance = overview.stageGlances.getOrNull(index)
+                                        if (glance != null) {
+                                            val status = when {
+                                                index == stageIndex && !completed -> "Current"
+                                                earlier -> "Earlier workflow step"
+                                                else -> "Upcoming"
+                                            }
+                                            Text(
+                                                "${status} · ${glance.checklistDone} tasks done · ${glance.evidenceCount} evidence",
+                                                color = MutedText, fontSize = 10.sp, lineHeight = 15.sp,
+                                            )
+                                        }
+                                    }
+                                    TextButton(onClick = { onOpenStage(stage.id) },
+                                        modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text("NOTES", color = RecRed, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(14.dp))
+                Text("DEVELOP THE IDEA", color = ProjectorIvory, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(BacklotUX10Tokens.surfaceRadius),
                     color = CinemaSurface,
@@ -260,7 +332,7 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                Text("WORKSPACE", color = ProjectorIvory, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Plan & write", color = MutedGold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
                 val tools = listOf(
                     UX10CWorkspaceTool(
@@ -303,7 +375,7 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                         .current.fontScale,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    tools.chunked(columns).forEach { toolRow ->
+                    tools.take(2).chunked(columns).forEach { toolRow ->
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -319,39 +391,6 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                             }
                             if (toolRow.size < columns) Spacer(Modifier.weight(1f))
                         }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                Surface(
-                    onClick = onOpenBoard,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp)
-                        .testTag("ux051c-open-creative-board"),
-                    shape = RoundedCornerShape(17.dp),
-                    color = CinemaSurfaceRaised,
-                    border = BacklotUX10Tokens.quietBorder(CinemaLine),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Outlined.ViewModule, contentDescription = null,
-                            tint = MutedGold, modifier = Modifier.size(24.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Creative Board", color = ProjectorIvory,
-                                fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                            Text(
-                                "${workspace.references.size + workspace.assets.size} sources & assets · " +
-                                    "${workspace.stageWork.sumOf { it.evidence.size }} evidence records · " +
-                                    "${workspace.scriptStudio?.beats?.size ?: 0} script beats",
-                                color = MutedText, fontSize = 12.sp, lineHeight = 16.sp,
-                            )
-                        }
-                        Icon(Icons.Outlined.ArrowForward, contentDescription = null,
-                            tint = RecRed, modifier = Modifier.size(21.dp))
                     }
                 }
 
@@ -392,6 +431,43 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(24.dp))
+                Text("MAKE & REFINE", color = ProjectorIvory, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Connected work, derivatives and edit history", color = MutedText, fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    onClick = onOpenBoard,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp)
+                        .testTag("ux051c-open-creative-board"),
+                    shape = RoundedCornerShape(17.dp),
+                    color = CinemaSurfaceRaised,
+                    border = BacklotUX10Tokens.quietBorder(CinemaLine),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.ViewModule, contentDescription = null,
+                            tint = MutedGold, modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Creative Board", color = ProjectorIvory,
+                                fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                            Text(
+                                "${workspace.references.size + workspace.assets.size} sources & assets · " +
+                                    "${workspace.stageWork.sumOf { it.evidence.size }} evidence records · " +
+                                    "${workspace.scriptStudio?.beats?.size ?: 0} script beats",
+                                color = MutedText, fontSize = 12.sp, lineHeight = 16.sp,
+                            )
+                        }
+                        Icon(Icons.Outlined.ArrowForward, contentDescription = null,
+                            tint = RecRed, modifier = Modifier.size(21.dp))
+                    }
+                }
+
                 Spacer(Modifier.height(12.dp))
                 Surface(
                     onClick = onOpenOutputCraft,
@@ -424,6 +500,12 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                     }
                 }
 
+                Spacer(Modifier.height(24.dp))
+                Text("PUBLISH & LEARN", color = ProjectorIvory, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                tools.single { it.title == "Publish" }.let { tool ->
+                    MinimalWorkspaceToolCard(tool.title, tool.detail, tool.icon, Modifier.fillMaxWidth(), tool.onClick)
+                }
                 Spacer(Modifier.height(12.dp))
                 Surface(
                     onClick = onOpenLearning,
@@ -539,80 +621,22 @@ internal fun V19ContentWorkspaceAlpha6Hub(
                     }
                 }
 
+                Spacer(Modifier.height(22.dp))
+                Text("CREATIVE SUPPORT", color = ProjectorIvory, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                tools.single { it.title == "Guide" }.let { tool ->
+                    MinimalWorkspaceToolCard(tool.title, tool.detail, tool.icon, Modifier.fillMaxWidth(), tool.onClick)
+                }
                 Spacer(Modifier.height(23.dp))
                 HorizontalDivider(color = CinemaLine.copy(alpha = .65f))
                 Spacer(Modifier.height(13.dp))
                 V405StageApprovalHistory(task, overview)
-                Spacer(Modifier.height(22.dp))
-                HorizontalDivider(color = CinemaLine)
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = { showStages = !showStages },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text("PROJECT STEPS", color = ProjectorIvory, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text(if (showStages) "HIDE" else "VIEW ALL", color = MutedGold, fontSize = 12.sp)
-                    Spacer(Modifier.width(4.dp))
-                    Icon(if (showStages) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                        contentDescription = null, tint = MutedGold)
-                }
-                if (showStages) {
-                    Text(
-                        "Open any stage's saved notes without moving the project. " +
-                            "Stage advancement is always a separate approval.",
-                        color = MutedText, fontSize = 11.sp, lineHeight = 16.sp,
-                        modifier = Modifier.padding(start = 5.dp, bottom = 9.dp)
-                            .testTag("ux05-stage-navigation-disclosure"),
-                    )
-                    Surface(shape = RoundedCornerShape(BacklotUX10Tokens.surfaceRadius), color = CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                            template.stages.forEachIndexed { index, stage ->
-                                Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val earlier = completed || index < stageIndex
-                                    Text(
-                                        when { earlier -> "•"; index == stageIndex -> "●"; else -> "○" },
-                                        color = when { earlier -> MutedGold; index == stageIndex -> RecRed; else -> MutedText },
-                                        fontSize = 17.sp, modifier = Modifier.width(30.dp),
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            stage.label,
-                                            color = if (index == stageIndex || earlier) ProjectorIvory else MutedText,
-                                            fontSize = 13.sp,
-                                            fontWeight = if (index == stageIndex) FontWeight.Bold else FontWeight.Normal,
-                                        )
-                                        val glance = overview.stageGlances.getOrNull(index)
-                                        if (glance != null) {
-                                            val status = when {
-                                                index == stageIndex && !completed -> "Current"
-                                                earlier -> "Earlier workflow step"
-                                                else -> "Upcoming"
-                                            }
-                                            Text(
-                                                "${status} · ${glance.checklistDone} tasks done · ${glance.evidenceCount} evidence",
-                                                color = MutedText, fontSize = 10.sp, lineHeight = 15.sp,
-                                            )
-                                        }
-                                    }
-                                    TextButton(onClick = { onOpenStage(stage.id) },
-                                        modifier = Modifier.heightIn(min = 48.dp)) {
-                                        Text("NOTES", color = RecRed, fontSize = 11.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
                 Spacer(Modifier.height(28.dp))
         }
     }
 }
 
-/** Original Plan, Script, Publish and Guide destinations in stable order. */
+/** Existing canonical tool destinations; grouped by purpose in the hub. */
 private data class UX10CWorkspaceTool(
     val title: String,
     val detail: String,
