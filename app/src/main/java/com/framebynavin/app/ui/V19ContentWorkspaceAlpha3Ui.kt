@@ -145,6 +145,8 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
     val researchScope = rememberCoroutineScope()
     var dispatchingResearch by remember(task.id, originalRevision) { mutableStateOf(false) }
     var appliedTemplate by remember { mutableStateOf("") }
+    var showPreparationSuggestions by remember(task.id, originalRevision) { mutableStateOf(false) }
+    var pendingTaskRemoval by remember(task.id, originalRevision) { mutableStateOf<CreatorChecklistItem?>(null) }
     var pendingRemovalId by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
     var assetError by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
     var openError by remember(task.id, originalRevision) { mutableStateOf<String?>(null) }
@@ -432,29 +434,37 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                             if (assets.isEmpty()) A3Empty("No assets linked yet.")
                         }
                         Alpha3Section.PRODUCTION -> {
-                            A3Title("PRODUCTION CHECKLIST", "Add optional tasks. Your main project progress stays unchanged.")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { checklist = checklist + CreatorChecklistItem(id = UUID.randomUUID().toString(), title = "New step") }) { Text("ADD STEP") }
-                                OutlinedButton(onClick = {
-                                    val template = CreatorProjectTemplates.contentTemplates.first()
-                                    val merged = CreatorProjectTemplates.applyContentTemplate(draft(), template, task.title)
-                                    checklist = merged.checklist
-                                }) { Text("ADD STANDARD") }
-                            }
+                            A3Title("PROJECT TASKS", "")
+                            Text("Optional work across this project. Task status does not advance the workflow.",
+                                color = MutedText, fontSize = 13.sp)
+                            val counts = PreparationDeskPolicy.counts(checklist.map { it.status })
+                            Text("${counts.todo} to do · ${counts.done} done · ${counts.skipped} skipped",
+                                color = MutedGold, fontSize = 14.sp)
+                            val editableTasks = !briefReadOnly && checklist.all { it.id.isNotBlank() } &&
+                                checklist.distinctBy { it.id }.size == checklist.size
+                            if (editableTasks) {
+                                Button(onClick = { checklist = checklist + CreatorChecklistItem(id = UUID.randomUUID().toString(), title = "") },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("ADD TASK") }
+                                OutlinedButton(onClick = { showPreparationSuggestions = true },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("d33-suggestions")) { Text("PREPARATION SUGGESTIONS") }
+                            } else Text("Saved tasks · editing unavailable", color = MutedText, fontSize = 13.sp)
                             Spacer(Modifier.height(10.dp))
                             checklist.forEachIndexed { index, item ->
-                                A3ChecklistCard(
+                                if (editableTasks) A3ChecklistCard(
                                     item = item,
                                     canUp = index > 0,
                                     canDown = index < checklist.lastIndex,
                                     onUp = { moveChecklist(index, -1) },
                                     onDown = { moveChecklist(index, 1) },
                                     onChange = { changed -> checklist = checklist.map { if (it.id == changed.id) changed else it } },
-                                    onRemove = { checklist = checklist.filterNot { it.id == item.id } },
-                                )
+                                    onRemove = { pendingTaskRemoval = item },
+                                ) else {
+                                    Text(item.title.ifBlank { "Untitled saved task" }, color = ProjectorIvory)
+                                    Text(item.status.name, color = MutedText, fontSize = 13.sp)
+                                }
                                 Spacer(Modifier.height(7.dp))
                             }
-                            if (checklist.isEmpty()) A3Empty("No checklist yet. Start with a template if you like.")
+                            if (checklist.isEmpty()) A3Empty("No saved tasks. Add your own or choose optional suggestions.")
                         }
                         Alpha3Section.DELIVERABLES -> {
                             A3Title("DELIVERABLES", "Plan your posts here. Track what goes live in Prepare to Publish.")
@@ -518,6 +528,50 @@ internal fun V19ContentWorkspaceAlpha3Dialog(
                         onSecondary = { onSave(task.id, originalRevision, draft()) },
                     )
                 }
+    }
+
+    if (showPreparationSuggestions && !briefReadOnly) {
+        val options = PreparationTaskPolicy.available(task, checklist)
+        var selected by remember(task.id, originalRevision) { mutableStateOf(emptySet<String>()) }
+        AlertDialog(
+            onDismissRequest = { showPreparationSuggestions = false },
+            title = { Text("Preparation suggestions") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Text("Select only the tasks useful to this project.", color = MutedText)
+                    if (options.isEmpty()) Text("All current suggestions are already in your task list.")
+                    options.forEach { option ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = option in selected, onCheckedChange = { checked ->
+                                selected = if (checked) selected + option else selected - option
+                            })
+                            Text(option, color = ProjectorIvory, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = options.any { it in selected }, onClick = {
+                    checklist = PreparationTaskPolicy.insert(task, checklist, selected)
+                    showPreparationSuggestions = false
+                }) { Text("ADD SELECTED") }
+            },
+            dismissButton = { TextButton(onClick = { showPreparationSuggestions = false }) { Text("CANCEL") } },
+        )
+    }
+
+    pendingTaskRemoval?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingTaskRemoval = null },
+            title = { Text("Remove task?") },
+            text = { Text("Remove " + item.title.ifBlank { "this untitled task" } + " from this Plan draft? Save to commit the change.") },
+            confirmButton = { TextButton(onClick = {
+                if (checklist.count { it.id == item.id } == 1 && checklist.single { it.id == item.id } == item)
+                    checklist = checklist.filterNot { it.id == item.id }
+                pendingTaskRemoval = null
+            }) { Text("REMOVE") } },
+            dismissButton = { TextButton(onClick = { pendingTaskRemoval = null }) { Text("CANCEL") } },
+        )
     }
 
     pendingRemovalId?.let { rootId ->
@@ -777,15 +831,29 @@ private fun A3ChecklistCard(
     onRemove: () -> Unit,
 ) {
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {
-                val next = when (item.status) { CreatorChecklistStatus.TODO -> CreatorChecklistStatus.DONE; CreatorChecklistStatus.DONE -> CreatorChecklistStatus.SKIPPED; CreatorChecklistStatus.SKIPPED -> CreatorChecklistStatus.TODO }
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(item.title, { onChange(item.copy(title = it)) }, Modifier.fillMaxWidth(),
+                label = { Text("Task title") }, singleLine = true)
+            val statusLabel = when (item.status) {
+                CreatorChecklistStatus.TODO -> "To do"
+                CreatorChecklistStatus.DONE -> "Done"
+                CreatorChecklistStatus.SKIPPED -> "Skipped"
+            }
+            TextButton(onClick = {
+                val next = when (item.status) {
+                    CreatorChecklistStatus.TODO -> CreatorChecklistStatus.DONE
+                    CreatorChecklistStatus.DONE -> CreatorChecklistStatus.SKIPPED
+                    CreatorChecklistStatus.SKIPPED -> CreatorChecklistStatus.TODO
+                }
                 onChange(item.copy(status = next))
-            }) { Icon(if (item.status == CreatorChecklistStatus.DONE) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, "Status", tint = if (item.status == CreatorChecklistStatus.DONE) SuccessGreen else MutedGold) }
-            OutlinedTextField(item.title, { onChange(item.copy(title = it)) }, Modifier.weight(1f), singleLine = true)
-            IconButton(onClick = onUp, enabled = canUp) { Icon(Icons.Outlined.KeyboardArrowUp, "Move up") }
-            IconButton(onClick = onDown, enabled = canDown) { Icon(Icons.Outlined.KeyboardArrowDown, "Move down") }
-            IconButton(onClick = onRemove) { Icon(Icons.Outlined.DeleteOutline, "Remove") }
+            }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Status: " + statusLabel + " · change", color = if (item.status == CreatorChecklistStatus.DONE) SuccessGreen else MutedGold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onUp, enabled = canUp) { Icon(Icons.Outlined.KeyboardArrowUp, "Move up") }
+                IconButton(onClick = onDown, enabled = canDown) { Icon(Icons.Outlined.KeyboardArrowDown, "Move down") }
+                IconButton(onClick = onRemove) { Icon(Icons.Outlined.DeleteOutline, "Remove task") }
+            }
         }
     }
 }
