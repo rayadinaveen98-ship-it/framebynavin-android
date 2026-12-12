@@ -1146,22 +1146,13 @@ class ContentWorkspaceActivity : ComponentActivity() {
                     check(researchTarget == null || ResearchDeskPolicy.canOpenObservation(current, researchTarget)) {
                         "The selected research stage or observation is no longer available."
                     }
-                    if (researchTarget != null) {
-                        val template = CreatorWorkflowEngine.templateFor(current)
-                        val journal = CreatorStageDraftStore(applicationContext)
-                        val hasRecoverableStageDraft = template.stages.any { stage ->
-                            val held = journal.load(current.id, expectedRevision, template.id, stage.id)
-                            held != null && held != (CreatorStageWorkPolicy.find(current.workspace, template.id, stage.id)
-                                ?: CreatorStageWork(template.id, stage.id))
-                        }
-                        check(!hasRecoverableStageDraft) {
-                            "A saved stage draft needs attention first. Keep editing, or discard Plan changes and open the stage to recover its draft."
-                        }
-                    }
                     check(!(isPlan || requireEditableBrief) || !AdaptiveCreativeBrief.readOnly(current)) {
                         "This project is now read only. Reopen its saved project."
                     }
+                    if (session != null) session.journal.requireClaimedProject(projectId, expectedRevision)
                     if (isPlan && draft == current.workspace) return@updateTask current
+                    if (isPlan) WorkspaceDraftConflictPolicy.requireClear(applicationContext, current, expectedGeneration,
+                        WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.PLAN))
                     // Existing Plan/Publish editors are not stage-work writers. Reattach
                     // the authoritative stage records rather than accepting an old local draft.
                     // Validate checklist edits before generic normalization can drop blank/duplicate records.
@@ -1499,10 +1490,21 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         session.finish {
                             CreatorDataGate.checkGeneration(applicationContext, expectedEpoch)
                             session.journal.saveClaimed(projectId, expectedWorkspaceRevision, edited)
-                            val saved = store.saveStageWork(
-                                projectId = projectId, expectedGeneration = expectedEpoch,
-                                expectedWorkspaceRevision = expectedWorkspaceRevision, stage = edited,
-                            ) ?: error("The project no longer exists")
+                            val saved = store.updateTask(projectId, expectedGeneration = expectedEpoch) { latest ->
+                                check(latest.workspace.revision == expectedWorkspaceRevision) {
+                                    "This workspace changed while you were editing the stage. Reload before saving."
+                                }
+                                session.journal.requireClaimed(projectId, expectedWorkspaceRevision,
+                                    session.templateId, session.stageId)
+                                val updated = CreatorStageWorkPolicy.put(latest, edited)
+                                if (updated == latest.workspace) latest
+                                else {
+                                    WorkspaceDraftConflictPolicy.requireClear(applicationContext, latest, expectedEpoch,
+                                        WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.STAGE,
+                                            session.templateId, session.stageId))
+                                    latest.copy(workspace = updated.copy(revision = latest.workspace.revision + 1L))
+                                }
+                            } ?: error("The project no longer exists")
                             runCatching {
                                 session.journal.clearClaimed(projectId, expectedWorkspaceRevision, edited.workflowTemplateId, edited.stageId)
                             }.onFailure {
