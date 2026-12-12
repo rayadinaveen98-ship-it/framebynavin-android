@@ -271,6 +271,20 @@ case "${1:-}" in
     run_one malformedNestedRecordIsHeldInsteadOfSilentlyDropped 'com.framebynavin.app.data.PublishJournalSafetyTest#malformedNestedRecordIsHeldInsteadOfSilentlyDropped'
     run_one sessionFinishFencesLateAutosaveAndFailureKeepsEditorOpen 'com.framebynavin.app.data.PublishJournalSafetyTest#sessionFinishFencesLateAutosaveAndFailureKeepsEditorOpen'
     ;;
+  studio-output-claims)
+    run_one competingCraftClaimsKeepBothAndRejectStaleClear 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#competingCraftClaimsKeepBothAndRejectStaleClear'
+    run_one competingLearningClaimsKeepBothAndRejectStaleClear 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#competingLearningClaimsKeepBothAndRejectStaleClear'
+    run_one legacyCraftWriteThenClearFencesLateClaim 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#legacyCraftWriteThenClearFencesLateClaim'
+    run_one legacyLearningWriteThenClearFencesLateClaim 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#legacyLearningWriteThenClearFencesLateClaim'
+    run_one earlierCraftRecordRetainedAndNewerRevisionCannotBeTakenOver 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#earlierCraftRecordRetainedAndNewerRevisionCannotBeTakenOver'
+    run_one explicitLearningHoldRetainsRawAndReleasesExactClaim 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#explicitLearningHoldRetainsRawAndReleasesExactClaim'
+    run_one sessionFinishFailureRetainsSubmissionAndSuccessfulFinishFencesLateAutosave 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#sessionFinishFailureRetainsSubmissionAndSuccessfulFinishFencesLateAutosave'
+    run_one outputConflictExemptionIsLimitedToExactOutputAndOwner 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#outputConflictExemptionIsLimitedToExactOutputAndOwner'
+    ;;
+  studio-output-native)
+    run_one cutSaveRecoversExactDraftAndChangesOnlyEditVersions 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#cutSaveRecoversExactDraftAndChangesOnlyEditVersions'
+    run_one learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive'
+    ;;
   studio-output-cleanup)
     run_one exactOutputCleanupPreservesOlderAndNewerRevisionDrafts 'com.framebynavin.app.data.D33OutputDraftEpochTest#exactOutputCleanupPreservesOlderAndNewerRevisionDrafts'
     run_one exactOutputCleanupWithCapturedEpochRejectsPostRestoreRecord 'com.framebynavin.app.data.D33OutputDraftEpochTest#exactOutputCleanupWithCapturedEpochRejectsPostRestoreRecord'
