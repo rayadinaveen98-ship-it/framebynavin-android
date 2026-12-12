@@ -1,0 +1,104 @@
+package com.framebynavin.app.ui
+
+import android.content.Intent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.framebynavin.app.data.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import java.util.UUID
+
+/** Actual ContentWorkspaceActivity on an opt-in disposable emulator. */
+class D33NativePreparationJourneyTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun project(status: TaskStatus) = CreatorTask(
+        id = "qa-prep-" + UUID.randomUUID(), title = "QA film preparation",
+        platform = "YouTube", contentType = "Long-form", dueLabel = "Later", status = status,
+        contentDna = CreatorContentDna(creatorModeId = "film_entertainment", archetypeId = "review",
+            platform = "YouTube", deliveryFormat = "Long-form"),
+        workspace = CreatorContentWorkspace(revision = 3L, promise = "Original QA intention",
+            checklist = listOf(CreatorChecklistItem(id = "qa-task", title = "Review the footage")),
+            references = listOf(CreatorProjectReference(id = "qa-ref", label = "QA reference",
+                url = "https://example.org/source"))),
+    )
+
+    private fun await(node: SemanticsMatcher) {
+        compose.waitUntil(12_000L) { compose.onAllNodes(node).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun click(node: SemanticsMatcher) {
+        await(node)
+        compose.onNode(node).performScrollTo().performClick()
+    }
+
+    private fun stored(id: String) = runBlocking { TaskStore(context).load().single { it.id == id } }
+
+    private fun open(task: CreatorTask, action: (ActivityScenario<ContentWorkspaceActivity>) -> Unit) {
+        val intent = Intent(context, ContentWorkspaceActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(ContentWorkspaceActivity.EXTRA_PROJECT_ID, task.id)
+        ActivityScenario.launch<ContentWorkspaceActivity>(intent).use { scenario ->
+            click(hasTestTag("d33-preparation-entry"))
+            await(hasTestTag("d33-preparation-desk"))
+            action(scenario)
+        }
+    }
+
+    @Test fun actualPreparationTaskSaveReturnsAndChangesOnlyChecklist() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(TaskStatus.WORKING)
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        open(task) {
+            await(hasText("Original QA intention"))
+            click(hasText("Tasks") and hasClickAction())
+            click(hasTestTag("d33-edit-tasks"))
+            await(hasTestTag("d33-save-tasks"))
+            click(hasText("Status: To do · change") and hasClickAction())
+            click(hasTestTag("d33-save-tasks"))
+            await(hasTestTag("d33-preparation-desk"))
+            await(hasText("Saved project-wide tasks"))
+            await(hasText("0 to do · 1 done · 0 skipped"))
+        }
+        val after = stored(task.id)
+        assertEquals(before.workspace.revision + 1, after.workspace.revision)
+        assertEquals(CreatorChecklistStatus.DONE, after.workspace.checklist.single().status)
+        assertEquals(before.workspace.checklist.single().id, after.workspace.checklist.single().id)
+        assertEquals(before.workspace, after.workspace.copy(revision = before.workspace.revision,
+            checklist = before.workspace.checklist))
+        assertEquals(before.workflowStageIndex, after.workflowStageIndex)
+        assertEquals(before.publishedAtMillis, after.publishedAtMillis)
+    }
+
+    @Test fun closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val task = project(TaskStatus.DONE)
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        val prefs = context.getSharedPreferences("creator_editor_drafts_v19", 0)
+        val journalBefore = prefs.all.toMap()
+        open(task) { scenario ->
+            await(hasText("Read only · closed project"))
+            compose.onAllNodes(hasText("OPEN PREPARATION STAGE")).assertCountEquals(0)
+            click(hasText("Tasks") and hasClickAction())
+            await(hasText("Review the footage"))
+            compose.onNodeWithTag("d33-edit-tasks").assertDoesNotExist()
+            click(hasText("Materials") and hasClickAction())
+            await(hasText("QA reference"))
+            compose.onNodeWithText("OPEN SOURCE").assertExists()
+            scenario.recreate()
+            await(hasTestTag("d33-preparation-desk"))
+            await(hasText("Read only · closed project"))
+            compose.onNodeWithTag("d33-edit-tasks").assertDoesNotExist()
+        }
+        assertEquals(before.workspace, stored(task.id).workspace)
+        assertEquals(before.workflowStageIndex, stored(task.id).workflowStageIndex)
+        assertEquals(journalBefore, prefs.all.toMap())
+    }
+}
