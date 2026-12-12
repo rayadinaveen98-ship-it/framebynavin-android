@@ -59,4 +59,42 @@ class PreparationMaterialPolicyTest {
         assertNull(PreparationMaterialPolicy.openLocation(workspace, pointer))
         assertEquals(listOf(ResearchDeskPolicy.StageKey("historical-template", "stage")), PreparationMaterialPolicy.usage(workspace, pointer))
     }
+
+    private fun task(assets: List<CreatorProjectAsset>) = CreatorTask(
+        id = "material-test", title = "Materials", platform = "YouTube", contentType = "Long-form",
+        dueLabel = "", workspace = CreatorContentWorkspace(assets = assets))
+
+    @Test fun unchangedLegacyAssetsArePreservedAndMetadataCanBeEditedWithoutChangingLocation() {
+        val legacy = CreatorProjectAsset(id = "old", label = "Earlier", location = "file:///legacy")
+        val current = task(listOf(legacy))
+        assertEquals(listOf(legacy), PreparationMaterialPolicy.prepareAssets(current, listOf(legacy)))
+        assertEquals(listOf(legacy.copy(label = "Edited")), PreparationMaterialPolicy.prepareAssets(current,
+            listOf(legacy.copy(label = "  Edited  "))))
+    }
+
+    @Test fun invalidNewLocationAndDuplicateIdentityAreRejectedRatherThanDropped() {
+        val current = task(listOf(asset))
+        listOf(listOf(asset.copy(location = "")), listOf(asset.copy(location = "file:///private")),
+            listOf(asset, asset), listOf(asset, asset.copy(id = ""))).forEach { proposed ->
+            assertTrue(runCatching { PreparationMaterialPolicy.prepareAssets(current, proposed) }.isFailure)
+        }
+        assertEquals(listOf(asset), current.workspace.assets)
+    }
+
+    @Test fun explicitAssetRemovalLeavesStageEvidenceAndLinksIntact() {
+        val current = task(listOf(asset)).let {
+            it.copy(workspace = it.workspace.copy(stageWork = listOf(CreatorStageWork("template", "stage",
+                linkedAssetIds = listOf(asset.id), evidence = listOf(CreatorStageEvidence(claim = "Observation", assetId = asset.id))))))
+        }
+        val saved = current.workspace.copy(assets = PreparationMaterialPolicy.prepareAssets(current, emptyList()))
+        assertTrue(saved.assets.isEmpty())
+        assertEquals(current.workspace.stageWork, saved.stageWork)
+        assertEquals(PreparationDeskPolicy.LinkState.MISSING, PreparationMaterialPolicy.resolve(saved, assetPointer).state)
+    }
+
+    @Test fun closedAssetCollectionCannotBeChanged() {
+        val current = task(listOf(asset)).copy(status = TaskStatus.DONE)
+        assertEquals(listOf(asset), PreparationMaterialPolicy.prepareAssets(current, listOf(asset)))
+        assertTrue(runCatching { PreparationMaterialPolicy.prepareAssets(current, emptyList()) }.isFailure)
+    }
 }
