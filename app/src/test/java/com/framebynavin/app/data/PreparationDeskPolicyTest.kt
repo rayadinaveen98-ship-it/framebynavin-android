@@ -70,4 +70,42 @@ class PreparationDeskPolicyTest {
         assertEquals(PreparationDeskPolicy.LinkState.UNSUPPORTED, PreparationDeskPolicy.assetState(workspace, "file"))
         assertEquals(PreparationDeskPolicy.LinkState.RESOLVED, PreparationDeskPolicy.assetState(workspace, "doc"))
     }
+
+    @Test fun preparationRouteRejectsRelatedHistoricalAndClosedStages() {
+        val project = task("film_entertainment", "analysis")
+        val template = CreatorWorkflowEngine.templateFor(project)
+        val key = ResearchDeskPolicy.StageKey(template.id, "structure")
+        assertTrue(PreparationDeskPolicy.canEditStage(project, key))
+        assertFalse(PreparationDeskPolicy.canEditStage(project, ResearchDeskPolicy.StageKey(template.id, "voice")))
+        assertFalse(PreparationDeskPolicy.canEditStage(project, ResearchDeskPolicy.StageKey("previous", "structure")))
+        assertFalse(PreparationDeskPolicy.canEditStage(project.copy(status = TaskStatus.DONE), key))
+        assertFalse(PreparationDeskPolicy.canEditStage(project.copy(archivedAtMillis = 1L), key))
+    }
+
+    @Test fun preparationRouteRejectsAmbiguousSavedStage() {
+        val project = task("film_entertainment", "analysis")
+        val template = CreatorWorkflowEngine.templateFor(project)
+        val stage = CreatorStageWork(template.id, "structure")
+        val ambiguous = project.copy(workspace = project.workspace.copy(stageWork = listOf(stage, stage.copy(notes = "Other"))))
+        val key = ResearchDeskPolicy.StageKey(template.id, stage.stageId)
+        assertFalse(PreparationDeskPolicy.canEditStage(ambiguous, key))
+        assertNull(PreparationDeskPolicy.guidance(ambiguous, key))
+    }
+
+    @Test fun guidanceIsPreparationSpecificAndDoesNotAssumeCompletedCapture() {
+        val project = task("gaming", "gameplay")
+        val key = ResearchDeskPolicy.StageKey(CreatorWorkflowEngine.templateFor(project).id, "session_plan")
+        val guide = checkNotNull(PreparationDeskPolicy.guidance(project, key))
+        assertEquals("Session preparation", guide.heading)
+        assertTrue(guide.tasks.contains("Check capture and audio settings"))
+        assertNull(PreparationDeskPolicy.guidance(project, key.copy(stageId = "capture")))
+    }
+
+    @Test fun musicArrangementUsesAudioPreparationNotVideoCapture() {
+        val project = task("music_audio", "original_work")
+        val key = ResearchDeskPolicy.StageKey(CreatorWorkflowEngine.templateFor(project).id, "arrange")
+        val guide = checkNotNull(PreparationDeskPolicy.guidance(project, key))
+        assertEquals("Arrangement desk", guide.heading)
+        assertTrue(guide.tasks.contains("Confirm instruments or sound sources"))
+    }
 }
