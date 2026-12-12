@@ -78,7 +78,7 @@ class CreatorOutputLearningDraftStore(context: Context) {
             .put("revision", revision)
             .put("generation", openedGeneration)
             .put("payload", payload)
-        CreatorDataGate.withGeneration(app, openedGeneration) {
+        CreatorDataGate.withGeneration(app, openedGeneration, projectId) {
             check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
                 "Could not journal your unfinished output reflection"
             }
@@ -88,7 +88,7 @@ class CreatorOutputLearningDraftStore(context: Context) {
     /** Discard is accepted only if the exact draft belongs to the current epoch/revision. */
     fun clear(projectId: String, outputId: String, revision: Long) {
         val storageKey = key(projectId, outputId)
-        CreatorDataGate.withGeneration(app, openedGeneration) {
+        CreatorDataGate.withGeneration(app, openedGeneration, projectId) {
             val source = prefs.getString(storageKey, null) ?: return@withGeneration
             val root = JSONObject(source)
             check(root.optString("projectId") == projectId &&
