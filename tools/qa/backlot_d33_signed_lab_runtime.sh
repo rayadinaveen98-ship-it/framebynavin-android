@@ -145,6 +145,10 @@ case "${1:-}" in
     run_one discardNeverDeletesAnAlreadySavedTakeOrExternalFile 'com.framebynavin.app.data.V184QuickCaptureDraftTest#discardNeverDeletesAnAlreadySavedTakeOrExternalFile'
     ;;
   handoffs)
+    run_one validSourceGetsOpenActionButLocalPathDoesNot 'com.framebynavin.app.ui.V196ResearchAssetUiTest#validSourceGetsOpenActionButLocalPathDoesNot'
+    run_one unsafeSourceHiddenButPersistedDocumentCanOpen 'com.framebynavin.app.ui.V196ResearchAssetUiTest#unsafeSourceHiddenButPersistedDocumentCanOpen'
+    run_one planFooterActionsAreFullyVisibleNotJustClickable 'com.framebynavin.app.ui.V197AdaptiveWorkspaceUiTest#planFooterActionsAreFullyVisibleNotJustClickable'
+    run_one selectedTabIsReachableBeyondInitialHorizontalViewport 'com.framebynavin.app.ui.V197AdaptiveWorkspaceUiTest#selectedTabIsReachableBeyondInitialHorizontalViewport'
     run_one planOffersSaveAndScriptWithoutSkippingCanonicalSave 'com.framebynavin.app.ui.V196PlanScriptHandoffUiTest#planOffersSaveAndScriptWithoutSkippingCanonicalSave'
     run_one scriptShowsSavedPlanBriefOnDemand 'com.framebynavin.app.ui.V196PlanScriptHandoffUiTest#scriptShowsSavedPlanBriefOnDemand'
     run_one scriptSaveAndPublishCallsExistingSaveContractWithCurrentDraft 'com.framebynavin.app.ui.V196ScriptPublishHandoffUiTest#scriptSaveAndPublishCallsExistingSaveContractWithCurrentDraft'
