@@ -64,7 +64,7 @@ class CreatorOutputCraftDraftStore(context: Context) {
             .put("projectId", projectId).put("outputId", outputId)
             .put("revision", revision).put("generation", openedGeneration)
             .put("payload", payload)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
                 "Could not retain the Output Craft draft"
             }
@@ -73,7 +73,7 @@ class CreatorOutputCraftDraftStore(context: Context) {
 
     fun clear(projectId: String, outputId: String, explicitDiscard: Boolean = false) {
         val key = key(projectId, outputId)
-        CreatorDataGate.withGeneration(appContext, openedGeneration) {
+        CreatorDataGate.withGeneration(appContext, openedGeneration, projectId) {
             if (!explicitDiscard) {
                 val root = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
                     ?: return@withGeneration
