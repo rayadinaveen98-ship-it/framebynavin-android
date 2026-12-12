@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=b867f1336bb6b6805e45b4baaffac202914736d6
+          baseline=d9fc519db23ef1c17675c2ef8f093bcaf75d1e7f
           git diff --exit-code "$baseline" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase tools/qa/backlot_d33_signed_lab_runtime.sh
           git diff --exit-code 7619dde057f5626efa1575574797349112db0213 HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase ':!app/src/androidTest/java/com/framebynavin/app/ui/V196ResearchAssetUiTest.kt' ':!app/src/androidTest/java/com/framebynavin/app/ui/D33NativePreparationJourneyTest.kt'
           bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
@@ -159,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [d33-native-recreation]
+        suite: [d33-native-final]
     steps:
       - uses: actions/checkout@v4
         with:
