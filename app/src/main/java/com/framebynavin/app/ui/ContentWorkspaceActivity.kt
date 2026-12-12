@@ -1269,7 +1269,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
                 // Reconciliation is idempotent and does not complete the project.
                 // These are retryable post-commit side effects. Failure must not pretend the
                 // already-durable project transaction was rolled back.
-                runCatching { publicationRecovery.recoverAll() }.onFailure {
+                if (!taskOnlySave) runCatching { publicationRecovery.recoverAll() }.onFailure {
                     android.util.Log.w("BacklotWorkspace", "Publication reconciliation deferred", it)
                 }
                 runCatching {
