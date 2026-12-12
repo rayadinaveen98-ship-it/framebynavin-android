@@ -63,7 +63,6 @@ class CreatorOutputLearningDraftStore(context: Context) {
 
     fun save(projectId: String, outputId: String, revision: Long, draft: CreatorOutputLearningDraft) {
         require(projectId.isNotBlank() && outputId.isNotBlank() && revision >= 0L)
-        CreatorDataGate.checkGeneration(app, openedGeneration)
         val payload = JSONObject()
             .put("expectation", draft.expectation)
             .put("observedOutcome", draft.observedOutcome)
@@ -79,25 +78,28 @@ class CreatorOutputLearningDraftStore(context: Context) {
             .put("revision", revision)
             .put("generation", openedGeneration)
             .put("payload", payload)
-        check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
-            "Could not journal your unfinished output reflection"
+        CreatorDataGate.withGeneration(app, openedGeneration) {
+            check(prefs.edit().putString(key(projectId, outputId), root.toString()).commit()) {
+                "Could not journal your unfinished output reflection"
+            }
         }
     }
 
     /** Discard is accepted only if the exact draft belongs to the current epoch/revision. */
     fun clear(projectId: String, outputId: String, revision: Long) {
         val storageKey = key(projectId, outputId)
-        val source = prefs.getString(storageKey, null) ?: return
-        val root = JSONObject(source)
-        check(root.optString("projectId") == projectId &&
-            root.optString("outputId") == outputId &&
-            root.optLong("revision", -1L) == revision &&
-            root.optLong("generation", -1L) == openedGeneration) {
-            "The draft changed or belongs to another workspace revision"
-        }
-        CreatorDataGate.checkGeneration(app, openedGeneration)
-        check(prefs.edit().remove(storageKey).commit()) {
-            "Could not clear your unfinished output reflection"
+        CreatorDataGate.withGeneration(app, openedGeneration) {
+            val source = prefs.getString(storageKey, null) ?: return@withGeneration
+            val root = JSONObject(source)
+            check(root.optString("projectId") == projectId &&
+                root.optString("outputId") == outputId &&
+                root.optLong("revision", -1L) == revision &&
+                root.optLong("generation", -1L) == openedGeneration) {
+                "The draft changed or belongs to another workspace revision"
+            }
+            check(prefs.edit().remove(storageKey).commit()) {
+                "Could not clear your unfinished output reflection"
+            }
         }
     }
 
