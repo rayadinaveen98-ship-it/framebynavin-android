@@ -76,6 +76,7 @@ class CreatorPreparationJourneyTest {
 
             click(hasTestTag("d31-research-entry"))
             await(hasText("Saved QA reference"))
+            compose.onNodeWithText("Saved QA reference").performScrollTo().assertIsDisplayed()
             compose.waitForIdle()
             StudioAuditCapture.save("research-sources")
             click(hasText("Observations") and hasClickAction())
