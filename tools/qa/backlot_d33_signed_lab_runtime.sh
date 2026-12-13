@@ -281,6 +281,10 @@ case "${1:-}" in
     run_one sessionFinishFailureRetainsSubmissionAndSuccessfulFinishFencesLateAutosave 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#sessionFinishFailureRetainsSubmissionAndSuccessfulFinishFencesLateAutosave'
     run_one outputConflictExemptionIsLimitedToExactOutputAndOwner 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#outputConflictExemptionIsLimitedToExactOutputAndOwner'
     ;;
+  studio-learning-recovery)
+    run_one learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive'
+    adb logcat -d -s BacklotOutputQA:E BacklotWorkspace:W AndroidRuntime:E | tee output/d33/runtime/learning-diagnostics.txt
+    ;;
   studio-output-native)
     run_one cutSaveRecoversExactDraftAndChangesOnlyEditVersions 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#cutSaveRecoversExactDraftAndChangesOnlyEditVersions'
     run_one learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive'
