@@ -78,6 +78,7 @@ class CreatorReleaseJourneyTest {
             await(hasText("WORKING STUDIO"))
 
             click(hasText("Publish") and hasClickAction())
+            await(hasTestTag("publish-save-details"))
             compose.waitForIdle()
             StudioAuditCapture.save("publish-studio")
             click(hasText("CONFIRM PUBLICATION") and hasClickAction())
