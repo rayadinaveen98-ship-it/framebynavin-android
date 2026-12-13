@@ -92,6 +92,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
     private var selectedOutputCraftId by mutableStateOf("")
     private var selectedLearningOutputId by mutableStateOf("")
     private var learningSaveInFlight by mutableStateOf(false)
+    private var learningSaveError by mutableStateOf<String?>(null)
     private var outputSaveInFlight by mutableStateOf(false)
     private var outputSession: ScopedOutputEditorSession<CreatorOutputCraftDraft>? = null
     private var learningSession: ScopedOutputEditorSession<CreatorOutputLearningDraft>? = null
@@ -324,7 +325,14 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             },
                             saving = learningSaveInFlight,
                             generation = loadedGeneration,
-                            onSessionChanged = { learningSession = it },
+                            onSessionChanged = {
+                                if (learningSession !== it) learningSaveError = null
+                                learningSession = it
+                            },
+                            saveError = learningSaveError,
+                            onClaimedSave = { session, draft ->
+                                appendOutputLearning(session.projectId, session.revision, draft, session)
+                            },
                             initialSelectedOutputId = selectedLearningOutputId,
                             onOpenPlanOutputs = {
                                 planOpenBrief = false
@@ -897,6 +905,7 @@ class ContentWorkspaceActivity : ComponentActivity() {
         planOpenSection = ""
         stageSwitchSaveInFlight = false
         learningSaveInFlight = false
+        learningSaveError = null
         outputSaveInFlight = false
         outputSession = null
         learningSession = null
@@ -1930,13 +1939,23 @@ class ContentWorkspaceActivity : ComponentActivity() {
         projectId: String,
         expectedRevision: Long,
         draft: CreatorOutputLearning,
+        submittedSession: ScopedOutputEditorSession<CreatorOutputLearningDraft>? = learningSession,
     ) {
-        val session = learningSession ?: return
-        val current = task ?: return
+        val session = submittedSession
+        val current = task
         val epoch = loadedGeneration
-        if (mode != Alpha6WorkspaceMode.LEARN || learningSaveInFlight ||
-            projectId != session.projectId || expectedRevision != session.revision ||
-            !session.matches(current, draft.deliverableId, epoch) || !saveGate.tryBegin()) return
+        if (learningSaveInFlight) return
+        if (session == null || current == null || mode != Alpha6WorkspaceMode.LEARN ||
+            session !== learningSession || projectId != session.projectId ||
+            expectedRevision != session.revision || !session.matches(current, draft.deliverableId, epoch)) {
+            learningSaveError = "This reflection editor changed. Your draft remains available; reopen the latest output."
+            return
+        }
+        if (!saveGate.tryBegin()) {
+            learningSaveError = "Another save is in progress. Your reflection is retained; retry."
+            return
+        }
+        learningSaveError = null
         learningSaveInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -1969,8 +1988,10 @@ class ContentWorkspaceActivity : ComponentActivity() {
                             android.widget.Toast.LENGTH_SHORT).show()
                     }.onFailure {
                         if (it is WorkspaceDraftConflictPolicy.Blocked) draftBlocker = it
-                        else android.widget.Toast.makeText(applicationContext,
-                            it.message ?: "Learning was not saved. Review and retry.", android.widget.Toast.LENGTH_LONG).show()
+                        else {
+                            learningSaveError = it.message ?: "Learning was not saved. Review and retry."
+                            android.util.Log.w("BacklotWorkspace", "Learning submission failed: " + it.javaClass.simpleName)
+                        }
                     }
                 }
             } finally {
