@@ -45,8 +45,11 @@ internal fun CW52OutputLearningDesk(
     initialSelectedOutputId: String = "",
     generation: Long? = null,
     onSessionChanged: (ScopedOutputEditorSession<CreatorOutputLearningDraft>?) -> Unit = {},
+    onClaimedSave: ((ScopedOutputEditorSession<CreatorOutputLearningDraft>, CreatorOutputLearning) -> Unit)? = null,
+    saveError: String? = null,
 ) {
     val context = LocalContext.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val epoch = generation ?: remember(task.id) { CreatorDataGate.generation(context.applicationContext) }
     val workspace = task.workspace
     val outputs = workspace.deliverables
@@ -204,7 +207,7 @@ internal fun CW52OutputLearningDesk(
                 )
             }
             LazyColumn(
-                modifier = Modifier.fillMaxSize().testTag("ux051d-output-learning"),
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("ux051d-output-learning"),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(13.dp),
             ) {
@@ -327,37 +330,7 @@ internal fun CW52OutputLearningDesk(
                                         Text("Enter both the metric label and value, or clear both.",
                                             color = RecRed, fontSize = 12.sp)
                                     }
-                                    Button(
-                                        onClick = {
-                                            val now = System.currentTimeMillis()
-                                            session?.submit(currentDraft)
-                                            onSave(
-                                                revision,
-                                                CreatorOutputLearning(
-                                                    id = UUID.randomUUID().toString(),
-                                                    deliverableId = activeId, recordedAtMillis = now,
-                                                    expectation = expectation,
-                                                    observedOutcome = observed,
-                                                    whatWorked = worked,
-                                                    improveNext = improve,
-                                                    nextAction = nextAction,
-                                                    metricLabel = metricLabel,
-                                                    metricValue = metricValue,
-                                                    metricSource = metricSource,
-                                                ),
-                                            )
-                                        },
-                                        enabled = !saving && hasReflection && metricFieldsConsistent &&
-                                            listOf(expectation, observed, worked, improve, nextAction)
-                                                .all { it.length <= 2500 } &&
-                                            metricLabel.length <= 120 &&
-                                            metricValue.length <= 120 &&
-                                            metricSource.length <= 300,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                            .testTag("ux051d-save-learning"),
-                                    ) {
-                                        Text(if (saving) "SAVING…" else "RECORD LEARNING")
-                                    }
+
                                 }
                             }
                         }
@@ -461,6 +434,40 @@ internal fun CW52OutputLearningDesk(
                                 CW52SavedField("NEXT ACTION", entry.nextAction)
                             }
                         }
+                    }
+                }
+            }
+            if (allowedToWrite && session != null) {
+                Surface(color = CinemaSurfaceRaised, tonalElevation = 8.dp) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!saveError.isNullOrBlank()) Text(saveError, color = RecRed,
+                            fontSize = 12.sp, modifier = Modifier.testTag("ux051d-save-error"))
+                        Button(
+                            onClick = {
+                                focus.clearFocus(force = true)
+                                session.submit(currentDraft)
+                                val entry = CreatorOutputLearning(
+                                    id = UUID.randomUUID().toString(),
+                                    deliverableId = activeId, recordedAtMillis = System.currentTimeMillis(),
+                                    expectation = currentDraft.expectation,
+                                    observedOutcome = currentDraft.observedOutcome,
+                                    whatWorked = currentDraft.whatWorked,
+                                    improveNext = currentDraft.improveNext,
+                                    nextAction = currentDraft.nextAction,
+                                    metricLabel = currentDraft.metricLabel,
+                                    metricValue = currentDraft.metricValue,
+                                    metricSource = currentDraft.metricSource,
+                                )
+                                if (onClaimedSave != null) onClaimedSave(session, entry)
+                                else onSave(revision, entry)
+                            },
+                            enabled = !saving && hasReflection && metricFieldsConsistent &&
+                                listOf(expectation, observed, worked, improve, nextAction).all { it.length <= 2500 } &&
+                                metricLabel.length <= 120 && metricValue.length <= 120 && metricSource.length <= 300,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ux051d-save-learning"),
+                            colors = ButtonDefaults.buttonColors(containerColor = RecRed),
+                        ) { Text(if (saving) "SAVING…" else "RECORD LEARNING") }
                     }
                 }
             }
