@@ -71,6 +71,7 @@ class CreatorReleaseJourneyTest {
             assertEquals(before.workspace, cut.workspace.copy(revision = before.workspace.revision,
                 editVersions = before.workspace.editVersions))
             await(hasText(label))
+            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
             compose.waitForIdle()
             StudioAuditCapture.save("output-saved-cut")
             click(hasContentDescription("Back to project") and hasClickAction(), scroll = false)
