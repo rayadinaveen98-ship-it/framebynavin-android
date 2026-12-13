@@ -281,6 +281,20 @@ case "${1:-}" in
     run_one sessionFinishFailureRetainsSubmissionAndSuccessfulFinishFencesLateAutosave 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#sessionFinishFailureRetainsSubmissionAndSuccessfulFinishFencesLateAutosave'
     run_one outputConflictExemptionIsLimitedToExactOutputAndOwner 'com.framebynavin.app.data.ScopedOutputJournalSafetyTest#outputConflictExemptionIsLimitedToExactOutputAndOwner'
     ;;
+  studio-visual-evidence)
+    mkdir -p output/d33/runtime/screens/upstream output/d33/runtime/screens/downstream
+    run_one briefResearchScriptAndPreparationStayConnectedWithoutAdvancingWorkflow 'com.framebynavin.app.ui.CreatorPreparationJourneyTest#briefResearchScriptAndPreparationStayConnectedWithoutAdvancingWorkflow'
+    if ! adb pull "/sdcard/Android/data/$pkg/files/studio-audit/." output/d33/runtime/screens/upstream/; then failed=1; fi
+    for screen in studio-hub creative-brief research-sources research-observations script-write preparation preparation-stage preparation-tasks; do
+      test -s "output/d33/runtime/screens/upstream/$screen.png" || failed=1
+    done
+    run_one preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites 'com.framebynavin.app.ui.CreatorReleaseJourneyTest#preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites'
+    if ! adb pull "/sdcard/Android/data/$pkg/files/studio-audit/." output/d33/runtime/screens/downstream/; then failed=1; fi
+    for screen in output-craft output-saved-cut publish-studio publish-confirmation output-learning learning-saved-record; do
+      test -s "output/d33/runtime/screens/downstream/$screen.png" || failed=1
+    done
+    find output/d33/runtime/screens -type f -name '*.png' -print | sort | tee output/d33/runtime/screen-inventory.txt
+    ;;
   studio-continuous)
     run_one briefResearchScriptAndPreparationStayConnectedWithoutAdvancingWorkflow 'com.framebynavin.app.ui.CreatorPreparationJourneyTest#briefResearchScriptAndPreparationStayConnectedWithoutAdvancingWorkflow'
     run_one preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites 'com.framebynavin.app.ui.CreatorReleaseJourneyTest#preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites'
