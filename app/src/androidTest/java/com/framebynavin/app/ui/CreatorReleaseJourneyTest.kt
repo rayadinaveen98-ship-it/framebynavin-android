@@ -62,6 +62,8 @@ class CreatorReleaseJourneyTest {
             await(hasText("WORKING STUDIO"))
             click(hasTestTag("cw4-output-craft-entry"))
             await(hasTestTag("cw4-new-cut-label"))
+            compose.waitForIdle()
+            StudioAuditCapture.save("output-craft")
             compose.onNodeWithTag("cw4-new-cut-label").performScrollTo().performTextReplacement(label)
             click(hasTestTag("cw4-save-cut"))
             val cut = nextRevision(project.id, before.workspace.revision)
@@ -69,13 +71,19 @@ class CreatorReleaseJourneyTest {
             assertEquals(before.workspace, cut.workspace.copy(revision = before.workspace.revision,
                 editVersions = before.workspace.editVersions))
             await(hasText(label))
+            compose.waitForIdle()
+            StudioAuditCapture.save("output-saved-cut")
             click(hasContentDescription("Back to project") and hasClickAction(), scroll = false)
             click(hasText("DISCARD & CLOSE") and hasClickAction(), scroll = false)
             await(hasText("WORKING STUDIO"))
 
             click(hasText("Publish") and hasClickAction())
+            compose.waitForIdle()
+            StudioAuditCapture.save("publish-studio")
             click(hasText("CONFIRM PUBLICATION") and hasClickAction())
             await(hasTestTag("publish-action-url"))
+            compose.waitForIdle()
+            StudioAuditCapture.save("publish-confirmation")
             compose.onNodeWithTag("publish-action-url").performScrollTo().performTextReplacement(link)
             click(hasText("CONFIRM") and hasClickAction(), scroll = false)
             assertEquals("Publication confirmation remains a draft until Save", cut.workspace, stored(project.id).workspace)
@@ -93,6 +101,8 @@ class CreatorReleaseJourneyTest {
 
             click(hasTestTag("ux051d-open-output-learning"))
             await(hasTestTag("ux051d-output-learning"))
+            compose.waitForIdle()
+            StudioAuditCapture.save("output-learning")
             val list = compose.onNodeWithTag("ux051d-output-learning")
             list.performScrollToNode(hasTestTag("ux051d-field-what-happened"))
             compose.onNodeWithTag("ux051d-field-what-happened").performTextReplacement(reflection)
@@ -112,6 +122,8 @@ class CreatorReleaseJourneyTest {
             await(hasTestTag("ux051d-output-learning"))
             compose.onNodeWithTag("ux051d-output-learning").performScrollToNode(hasText(reflection))
             compose.onNodeWithText(reflection).assertExists()
+            compose.waitForIdle()
+            StudioAuditCapture.save("learning-saved-record")
             assertEquals(learned.workspace, stored(project.id).workspace)
         }
     }
