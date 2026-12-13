@@ -100,7 +100,6 @@ class CreatorReleaseJourneyTest {
                 CreatorOutputLearningDraftStore(context).load(project.id, "out", live.workspace.revision)
                     ?.observedOutcome == reflection
             }
-            list.performScrollToNode(hasTestTag("ux051d-save-learning"))
             click(hasTestTag("ux051d-save-learning"), scroll = false)
             val learned = nextRevision(project.id, live.workspace.revision)
             assertEquals(reflection, learned.workspace.outputLearnings.single().observedOutcome)
