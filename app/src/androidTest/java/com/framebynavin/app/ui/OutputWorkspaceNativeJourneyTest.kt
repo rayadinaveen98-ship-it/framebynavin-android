@@ -91,8 +91,33 @@ class OutputWorkspaceNativeJourneyTest {
             lazy.performScrollToNode(hasTestTag("ux051d-field-expected-outcome"))
             compose.onNodeWithTag("ux051d-field-expected-outcome").performTextReplacement(reflection)
             lazy.performScrollToNode(hasTestTag("ux051d-save-learning"))
+            val live = stored(task.id)
+            assertEquals("Project revision must match seeded Plan draft", before.workspace.revision, live.workspace.revision)
+            assertEquals("Independent Plan draft must remain at the active revision", plan,
+                drafts.loadProject(task.id, live.workspace.revision))
+            val conflicts = WorkspaceDraftConflictPolicy.conflicts(context, task.id, live.workspace.revision,
+                CreatorDataGate.generation(context),
+                WorkspaceDraftConflictPolicy.Editor(WorkspaceDraftConflictPolicy.Owner.LEARNING, outputId = "out"))
+            assertTrue("Expected active Plan conflict: $conflicts",
+                conflicts.any { it.owner == WorkspaceDraftConflictPolicy.Owner.PLAN })
+            // Confirm the edited reflection is journaled before exercising the
+            // conflict UI. The separate finish test covers immediate submit.
+            compose.waitUntil(15_000L) {
+                learning.load(task.id, "out", live.workspace.revision)?.expectation == reflection
+            }
             compose.onNodeWithTag("ux051d-save-learning").assertIsEnabled().performClick()
-            await(hasText("Review other unsaved work"))
+            try {
+                await(hasText("Review other unsaved work"))
+            } catch (failure: Throwable) {
+                val after = stored(task.id)
+                val submitted = learning.load(task.id, "out", live.workspace.revision)
+                android.util.Log.e("BacklotOutputQA",
+                    "Conflict dialog missing: beforeRev=${live.workspace.revision}, afterRev=${after.workspace.revision}, " +
+                        "learningCount=${after.workspace.outputLearnings.size}, submittedRetained=${submitted?.expectation == reflection}, " +
+                        "planRetained=${drafts.loadProject(task.id, live.workspace.revision) == plan}", failure)
+                compose.onRoot(useUnmergedTree = true).printToLog("BacklotOutputQA")
+                throw failure
+            }
             await(hasText("Plan & Produce · Pending draft at this project revision"))
             assertEquals(before.workspace, stored(task.id).workspace)
             assertEquals(reflection, learning.load(task.id, "out", before.workspace.revision)?.expectation)
