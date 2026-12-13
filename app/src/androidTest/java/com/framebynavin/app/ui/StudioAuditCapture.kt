@@ -16,9 +16,9 @@ internal object StudioAuditCapture {
         "research-sources" to "Saved QA reference",
         "research-observations" to "Scene and craft observations",
         "script-write" to "Write",
-        "preparation" to "PREPARATION DESK",
+        "preparation" to "Preparation Desk",
         "preparation-stage" to "PREPARATION DESK · STAGE WORK",
-        "preparation-tasks" to "0 to do · 1 done · 0 skipped",
+        "preparation-tasks" to "Saved project-wide tasks",
         "output-craft" to "Output Craft",
         "output-saved-cut" to "QA final cut",
         "publish-studio" to "SAVE PUBLISH DETAILS",
@@ -46,9 +46,9 @@ internal object StudioAuditCapture {
                 visibleText(root, "Quickstep isn't responding")) {
                 // Only the known emulator launcher's ANR. Never dismiss an app
                 // ANR or an unknown permission/error dialog.
-                automation.executeShellCommand("am force-stop com.android.launcher3").use {
-                    android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() }
-                }
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    automation.executeShellCommand("am force-stop com.android.launcher3"),
+                ).use { it.readBytes() }
                 android.util.Log.w("BacklotVisualQA", "Recovered observed Quickstep ANR before $name")
                 return@repeat
             }
