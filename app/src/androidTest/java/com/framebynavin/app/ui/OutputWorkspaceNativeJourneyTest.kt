@@ -90,7 +90,6 @@ class OutputWorkspaceNativeJourneyTest {
             val lazy = compose.onNodeWithTag("ux051d-output-learning")
             lazy.performScrollToNode(hasTestTag("ux051d-field-expected-outcome"))
             compose.onNodeWithTag("ux051d-field-expected-outcome").performTextReplacement(reflection)
-            lazy.performScrollToNode(hasTestTag("ux051d-save-learning"))
             val live = stored(task.id)
             assertEquals("Project revision must match seeded Plan draft", before.workspace.revision, live.workspace.revision)
             assertEquals("Independent Plan draft must remain at the active revision", plan,
@@ -105,7 +104,7 @@ class OutputWorkspaceNativeJourneyTest {
             compose.waitUntil(15_000L) {
                 learning.load(task.id, "out", live.workspace.revision)?.expectation == reflection
             }
-            compose.onNodeWithTag("ux051d-save-learning").assertIsEnabled().performClick()
+            compose.onNodeWithTag("ux051d-save-learning").assertIsDisplayed().assertIsEnabled().performClick()
             try {
                 await(hasText("Review other unsaved work"))
             } catch (failure: Throwable) {
@@ -115,6 +114,8 @@ class OutputWorkspaceNativeJourneyTest {
                     "Conflict dialog missing: beforeRev=${live.workspace.revision}, afterRev=${after.workspace.revision}, " +
                         "learningCount=${after.workspace.outputLearnings.size}, submittedRetained=${submitted?.expectation == reflection}, " +
                         "planRetained=${drafts.loadProject(task.id, live.workspace.revision) == plan}", failure)
+                val error = compose.onAllNodes(hasTestTag("ux051d-save-error")).fetchSemanticsNodes()
+                android.util.Log.e("BacklotOutputQA", "Save feedback: " + error.joinToString { it.config.toString() })
                 compose.onRoot(useUnmergedTree = true).printToLog("BacklotOutputQA")
                 throw failure
             }
