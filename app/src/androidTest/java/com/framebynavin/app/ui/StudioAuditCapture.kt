@@ -13,15 +13,15 @@ import java.io.File
  * system-wide display. Full-display overlays/insets remain a separate gate. */
 internal object StudioAuditCapture {
     private fun anchor(name: String): SemanticsMatcher = when (name) {
-        "studio-hub" -> hasTestTag("d31-research-entry")
-        "creative-brief" -> hasTestTag("brief-promise")
+        "studio-hub" -> hasText("WORKING STUDIO")
+        "creative-brief" -> hasText("PLAN · CREATIVE BRIEF")
         "research-sources" -> hasText("Saved QA reference")
         "research-observations" -> hasText("Scene and craft observations")
         "script-write" -> hasTestTag("d32-write-primary")
         "preparation" -> hasTestTag("d33-preparation-desk")
-        "preparation-stage" -> hasTestTag("cw3-stage-notes")
+        "preparation-stage" -> hasText("PREPARATION DESK · STAGE WORK")
         "preparation-tasks" -> hasText("0 to do · 1 done · 0 skipped")
-        "output-craft" -> hasTestTag("cw4-new-cut-label")
+        "output-craft" -> hasText("Output Craft")
         "output-saved-cut" -> hasText("QA final cut")
         "publish-studio" -> hasTestTag("publish-save-details")
         "publish-confirmation" -> hasTestTag("publish-action-url")
