@@ -42,7 +42,39 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-          cache-read-only: true
+          # Reuse the existing trusted Gradle cache; save successful staged
+          # dependency resolution for subsequent runs on this branch.
+          cache-read-only: false
+      - name: Prepare offline-first Gradle recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/backlot-gradle-recovery.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          label="$1"
+          shift
+          logdir=output/d33/build
+          mkdir -p "$logdir"
+          # Offline uses only the already restored Gradle dependency cache.
+          if gradle --offline "$@" 2>&1 | tee "$logdir/$label-offline.log"; then
+            echo "Gradle $label succeeded from cache."
+            exit 0
+          fi
+          # Never hide a real compilation or test failure.
+          if grep -Eiq '^e: |There were failing tests|Compilation error' "$logdir/$label-offline.log"; then exit 1; fi
+          grep -Eiq 'No cached version|not available for offline mode|not available in offline mode|offline mode.*(not|cannot|could not)|Could not resolve plugin artifact' "$logdir/$label-offline.log" || exit 1
+          for attempt in 1 2 3; do
+            # Honor rate limits; do not change repository URLs or bypass TLS.
+            if [[ "$attempt" == 2 ]]; then sleep 60; fi
+            if [[ "$attempt" == 3 ]]; then sleep 120; fi
+            if gradle "$@" 2>&1 | tee "$logdir/$label-online-$attempt.log"; then exit 0; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            if grep -Eiq '^e: |There were failing tests|Compilation error' "$logdir/$label-online-$attempt.log"; then exit 1; fi
+            grep -Eiq 'Could not resolve plugin artifact|Could not resolve all (files|artifacts|dependencies)|Could not (GET|HEAD)|status code (429|50[0234])|HTTP/1.1 429|Read timed out|Connect timed out|Connection reset' "$logdir/$label-online-$attempt.log" || exit 1
+          done
+          SH
+          bash -n "$RUNNER_TEMP/backlot-gradle-recovery.sh"
       - name: Measure available standard-runner memory
         shell: bash
         run: |
@@ -77,32 +109,13 @@ jobs:
           test "${#selectors[@]}" = "${#classes[@]}"
           filters=()
           for selector in "${selectors[@]}"; do filters+=(--tests "$selector"); done
-          # Diagnostic probes never decide whether Gradle is allowed to run.
-          coord=com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.1.20-2.0.1/com.google.devtools.ksp.gradle.plugin-2.1.20-2.0.1.pom
-          for upstream in https://repo.maven.apache.org/maven2 https://plugins.gradle.org/m2 https://dl.google.com/dl/android/maven2; do
-            printf '%s ' "$upstream"
-            curl -LsS --max-time 12 -o /dev/null -w '%{http_code}\n' "$upstream/$coord" || true
-          done | tee output/d33/build/repository-probe.txt
-          for attempt in 1 2 3; do
-            # Use only the declared, official repositories and unchanged pinned versions.
-            # Cache restoration is opportunistic; never assume a warm cache exists.
-            mode=(--info)
-            if [[ "$attempt" == 2 ]]; then sleep 60; fi
-            if [[ "$attempt" == 3 ]]; then sleep 120; fi
-            if gradle :app:compilePersonalStableKotlin :app:compilePersonalStableUnitTestKotlin :app:testPersonalStableUnitTest \
+          bash "$RUNNER_TEMP/backlot-gradle-recovery.sh" unit :app:compilePersonalStableKotlin :app:compilePersonalStableUnitTestKotlin :app:testPersonalStableUnitTest \
             -PbacklotLab=true -PbacklotSignedOwnerTest=true \
-            --no-daemon --no-parallel --max-workers=1 --console=plain "${mode[@]}" --stacktrace \
+            --no-daemon --no-parallel --max-workers=1 --console=plain --info --stacktrace \
             -Pkotlin.compiler.execution.strategy=daemon \
             '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
             '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
-            "${filters[@]}" 2>&1 | tee "output/d33/build/unit-$attempt.log"; then
-              exit 0
-            fi
-            if [[ "$attempt" == 3 ]]; then exit 1; fi
-            # Do not retry actual Kotlin/compiler or unit-test failures.
-            grep -Eiq 'Could not resolve plugin artifact|Could not resolve all (files|artifacts|dependencies)|Could not (GET|HEAD)|status code (429|50[0234])|Read timed out|Connect timed out|Connection reset' "output/d33/build/unit-$attempt.log" || exit 1
-            if grep -Eq '^e: |There were failing tests|Compilation error' "output/d33/build/unit-$attempt.log"; then exit 1; fi
-          done
+            "${filters[@]}"
       - name: Preserve and audit JVM test XML
         if: always()
         shell: bash
@@ -149,7 +162,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle :app:compilePersonalStableAndroidTestKotlin -PbacklotLab=true -PbacklotSignedOwnerTest=true \
+          bash "$RUNNER_TEMP/backlot-gradle-recovery.sh" android-test-compile :app:compilePersonalStableAndroidTestKotlin -PbacklotLab=true -PbacklotSignedOwnerTest=true \
             --no-daemon --no-parallel --max-workers=1 --console=plain --stacktrace \
             -Pkotlin.compiler.execution.strategy=daemon \
             '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
@@ -172,7 +185,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle :app:assemblePersonalStable :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+          bash "$RUNNER_TEMP/backlot-gradle-recovery.sh" package :app:assemblePersonalStable :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
             '-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -Dfile.encoding=UTF-8' \
             '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
             '-Porg.gradle.parallel=false' 2>&1 | tee output/d33/build/package.log
