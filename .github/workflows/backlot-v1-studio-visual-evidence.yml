@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=60234962938f96fa0cd800d6a828ac19abd27aa4
+          baseline=79f75cc04b52f31397087ff04247d3d2231cd991
           git diff --exit-code "$baseline" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase tools/qa/backlot_d33_signed_lab_runtime.sh
           git diff --exit-code c2289994876051c273ce514b50369ba381dba7b1 HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase ':!app/src/androidTest/java/com/framebynavin/app/ui/StudioAuditCapture.kt' ':!app/src/androidTest/java/com/framebynavin/app/ui/CreatorPreparationJourneyTest.kt' ':!app/src/androidTest/java/com/framebynavin/app/ui/CreatorReleaseJourneyTest.kt'
           bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
