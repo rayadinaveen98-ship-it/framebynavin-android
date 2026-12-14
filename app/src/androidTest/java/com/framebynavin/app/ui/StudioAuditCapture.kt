@@ -2,75 +2,69 @@ package com.framebynavin.app.ui
 
 import android.graphics.Bitmap
 import android.os.SystemClock
-import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.framebynavin.app.data.HardeningTestEnvironment
 import java.io.File
 
-/** Synthetic CI-only visual evidence. Reject launcher/system overlays and
- * transitional frames instead of treating a nonempty PNG as visual approval. */
+/** Capture the rendered native Compose root/window, not a mockup and not the
+ * system-wide display. Full-display overlays/insets remain a separate gate. */
 internal object StudioAuditCapture {
-    private val labels = mapOf(
-        "studio-hub" to "WORKING STUDIO",
-        "creative-brief" to "PLAN · CREATIVE BRIEF",
-        "research-sources" to "Saved QA reference",
-        "research-observations" to "Scene and craft observations",
-        "script-write" to "Write",
-        "preparation" to "Preparation Desk",
-        "preparation-stage" to "PREPARATION DESK · STAGE WORK",
-        "preparation-tasks" to "Saved project-wide tasks",
-        "output-craft" to "Output Craft",
-        "output-saved-cut" to "QA final cut",
-        "publish-studio" to "SAVE PUBLISH DETAILS",
-        "publish-confirmation" to "Confirm publication",
-        "output-learning" to "RECORD LEARNING",
-        "learning-saved-record" to "QA result for the next creative decision",
-    )
+    private fun anchor(name: String): SemanticsMatcher = when (name) {
+        "studio-hub" -> hasTestTag("d31-research-entry")
+        "creative-brief" -> hasTestTag("brief-promise")
+        "research-sources" -> hasText("Saved QA reference")
+        "research-observations" -> hasText("Scene and craft observations")
+        "script-write" -> hasTestTag("d32-write-primary")
+        "preparation" -> hasTestTag("d33-preparation-desk")
+        "preparation-stage" -> hasTestTag("cw3-stage-notes")
+        "preparation-tasks" -> hasText("0 to do · 1 done · 0 skipped")
+        "output-craft" -> hasTestTag("cw4-new-cut-label")
+        "output-saved-cut" -> hasText("QA final cut")
+        "publish-studio" -> hasTestTag("publish-save-details")
+        "publish-confirmation" -> hasTestTag("publish-action-url")
+        "output-learning" -> hasTestTag("ux051d-save-learning")
+        "learning-saved-record" -> hasText("QA result for the next creative decision")
+        else -> error("Unknown visual evidence state: $name")
+    }
 
-    private fun visibleText(root: AccessibilityNodeInfo?, text: String): Boolean =
-        root?.findAccessibilityNodeInfosByText(text)?.any { it.isVisibleToUser } == true
-
-    fun save(name: String) {
+    @OptIn(ExperimentalTestApi::class)
+    fun save(name: String, compose: ComposeTestRule) {
         HardeningTestEnvironment.requireCiEmulator()
-        val expected = checkNotNull(labels[name]) { "Unknown visual evidence state." }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val automation = instrumentation.uiAutomation
-        val directory = checkNotNull(instrumentation.targetContext.getExternalFilesDir("studio-audit"))
+        val expected = anchor(name)
+        val directory = checkNotNull(InstrumentationRegistry.getInstrumentation().targetContext
+            .getExternalFilesDir("studio-audit"))
         check(directory.isDirectory || directory.mkdirs())
-        val target = instrumentation.targetContext.packageName
-        repeat(24) {
-            instrumentation.waitForIdleSync()
-            SystemClock.sleep(350)
-            val root = automation.rootInActiveWindow
-            if (root?.packageName?.toString() == "android" &&
-                visibleText(root, "Quickstep isn't responding")) {
-                // Only the known emulator launcher's ANR. Never dismiss an app
-                // ANR or an unknown permission/error dialog.
-                android.os.ParcelFileDescriptor.AutoCloseInputStream(
-                    automation.executeShellCommand("am force-stop com.android.launcher3"),
-                ).use { it.readBytes() }
-                android.util.Log.w("BacklotVisualQA", "Recovered observed Quickstep ANR before $name")
-                return@repeat
-            }
-            if (root?.packageName?.toString() != target || !visibleText(root, expected)) return@repeat
-            val first = automation.takeScreenshot() ?: return@repeat
-            SystemClock.sleep(350)
-            val second = automation.takeScreenshot()
-            try {
-                val current = automation.rootInActiveWindow
-                if (second != null && first.sameAs(second) &&
-                    current?.packageName?.toString() == target && visibleText(current, expected)) {
-                    File(directory, "$name.png").outputStream().use {
-                        check(second.compress(Bitmap.CompressFormat.PNG, 100, it))
-                    }
-                    android.util.Log.i("BacklotVisualQA", "Accepted settled native frame $name")
-                    return
-                }
-            } finally {
-                first.recycle()
-                second?.recycle()
+        val root = compose.onNode(isRoot() and hasAnyDescendant(expected), useUnmergedTree = true)
+        // Existing journey assertions establish the destination; explicitly
+        // verify the same visible anchor again after waiting for rendering.
+        compose.waitForIdle()
+        SystemClock.sleep(500)
+        compose.waitForIdle()
+        compose.onNode(expected, useUnmergedTree = true).assertIsDisplayed()
+        root.assertExists()
+        val image = root.captureToImage().asAndroidBitmap()
+        check(image.width > 100 && image.height > 100) { "Invalid capture bounds for $name" }
+        // Reject uniform/blank surfaces. This is a technical check only, not
+        // a substitute for inspecting the captured visual hierarchy.
+        val first = image.getPixel(0, 0)
+        var nonUniform = false
+        for (y in 0 until image.height step maxOf(1, image.height / 60)) {
+            for (x in 0 until image.width step maxOf(1, image.width / 40)) {
+                if (image.getPixel(x, y) != first) nonUniform = true
             }
         }
-        error("No settled, unobscured Backlot frame for $name (expected $expected)")
+        check(nonUniform) { "Blank native root capture for $name" }
+        compose.onNode(expected, useUnmergedTree = true).assertIsDisplayed()
+        File(directory, "$name.png").outputStream().use {
+            check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        File(directory, "$name.txt").writeText(
+            "source=Compose root captureToImage; dimensions=${image.width}x${image.height}; " +
+                "anchor=$expected; excludes system-wide display certification\n",
+        )
+        android.util.Log.i("BacklotVisualQA", "Captured native root $name (${image.width}x${image.height})")
     }
 }
