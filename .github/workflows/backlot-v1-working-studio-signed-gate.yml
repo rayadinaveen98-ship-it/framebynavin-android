@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=d6e7e4dac41168c3f0cd889f8126f0b0b9b225c3
+          baseline=351819782eeec88675f426127f48352190c8f4cf
           git diff --exit-code "$baseline" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase tools/qa/backlot_d33_signed_lab_runtime.sh
           bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
           git rev-parse HEAD
