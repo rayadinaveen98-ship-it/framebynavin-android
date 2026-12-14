@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,6 +24,14 @@ import com.framebynavin.app.ui.theme.*
  */
 @Composable
 internal fun WorkspaceAdaptiveFrame(content: @Composable ColumnScope.() -> Unit) {
+    // Material 3 FilterChip uses secondaryContainer/onSecondaryContainer.
+    // Keep this override local to Creator workspaces: the native audit found
+    // the default lavender selection on Brief, Research, Script and outputs.
+    val workspaceColors = MaterialTheme.colorScheme.copy(
+        secondaryContainer = MutedGold.copy(alpha = 0.16f).compositeOver(CinemaSurface),
+        onSecondaryContainer = MutedGold,
+    )
+    MaterialTheme(colorScheme = workspaceColors) {
     Surface(Modifier.fillMaxSize(), color = CinemaBlack) {
         Box(
             Modifier.fillMaxSize()
@@ -40,6 +49,7 @@ internal fun WorkspaceAdaptiveFrame(content: @Composable ColumnScope.() -> Unit)
                 )
             }
         }
+    }
     }
 }
 
