@@ -28,6 +28,10 @@ internal fun WorkspaceAdaptiveFrame(content: @Composable ColumnScope.() -> Unit)
     // Keep this override local to Creator workspaces: the native audit found
     // the default lavender selection on Brief, Research, Script and outputs.
     val workspaceColors = MaterialTheme.colorScheme.copy(
+        // Preserve the approved red accent; its dark label has substantially
+        // better contrast than the previous small white label.
+        primary = RecRed,
+        onPrimary = CinemaBlack,
         secondaryContainer = MutedGold.copy(alpha = 0.16f).compositeOver(CinemaSurface),
         onSecondaryContainer = MutedGold,
     )
