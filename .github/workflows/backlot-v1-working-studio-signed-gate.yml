@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=66c1cf34c28837bdd1b6a5766f0ee8b9e5931374
+          baseline=d6e7e4dac41168c3f0cd889f8126f0b0b9b225c3
           git diff --exit-code "$baseline" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties gradle supabase tools/qa/backlot_d33_signed_lab_runtime.sh
           bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
           git rev-parse HEAD
@@ -226,7 +226,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [studio-native, studio-learning-recovery, studio-continuous]
+        suite: [studio-native, studio-learning-recovery, studio-visual-evidence]
     steps:
       - uses: actions/checkout@v4
         with:
