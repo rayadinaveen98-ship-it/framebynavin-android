@@ -397,7 +397,7 @@ internal fun CW52OutputLearningDesk(
                                 CW52SavedField("SOURCE", item.metricSource)
                                 Text(
                                     "Historical entry · original snapshot retained",
-                                    color = MutedText, fontSize = 11.sp,
+                                    color = MutedText, fontSize = 12.sp,
                                 )
                             }
                         }
@@ -532,7 +532,7 @@ private fun CW52Field(
     minLines: Int = 2,
     enabled: Boolean = true,
 ) {
-    Text(label, color = MutedGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    Text(label, color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(4.dp))
     OutlinedTextField(
         value = value, onValueChange = onChange,
@@ -547,7 +547,7 @@ private fun CW52Field(
 private fun CW52SavedField(label: String, value: String) {
     if (value.isBlank()) return
     Spacer(Modifier.height(9.dp))
-    Text(label, color = MutedGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    Text(label, color = MutedGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(4.dp))
-    Text(value, color = ProjectorIvory, fontSize = 13.sp, lineHeight = 18.sp)
+    Text(value, color = ProjectorIvory, fontSize = 14.sp, lineHeight = 20.sp)
 }
