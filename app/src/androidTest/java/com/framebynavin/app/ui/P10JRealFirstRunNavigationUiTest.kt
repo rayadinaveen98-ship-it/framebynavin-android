@@ -16,7 +16,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.framebynavin.app.data.CreatorTask
 import com.framebynavin.app.data.CreatorStageWorkPolicy
-import com.framebynavin.app.data.CreatorWorkflowEngine
+import com.framebynavin.app.data.PreparationDeskPolicy
 import com.framebynavin.app.data.CreatorPublishWorkflow
 import com.framebynavin.app.data.CreatorDeliverableStatus
 import com.framebynavin.app.data.CreatorPublicationEventKind
@@ -528,12 +528,19 @@ class P10JRealFirstRunNavigationUiTest {
         waitFor(hub)
 
         tap(tag("d33-preparation-entry"))
-        tap(tag("d33-edit-stage-structure"))
+        waitFor(tag("d33-preparation-desk"))
+        // The actual selected archetype controls preparation stage identity.
+        // Resolve the owning key from this project's persisted workflow, then
+        // require that exact real editor to be present and save to that key.
+        val stage = PreparationDeskPolicy.stages(script).firstOrNull {
+            PreparationDeskPolicy.canEditStage(script, it.key)
+        } ?: error("The converted project has no editable preparation stage")
+        tap(tag("d33-edit-stage-" + stage.key.stageId))
         enter(tag("cw3-stage-notes"), stageNotes)
         tap(tag("cw3-save-stage"), scroll = false)
         val staged = after(script)
-        val template = CreatorWorkflowEngine.templateFor(staged)
-        assertEquals(stageNotes, CreatorStageWorkPolicy.find(staged.workspace, template.id, "structure")?.notes)
+        assertEquals(stageNotes,
+            CreatorStageWorkPolicy.find(staged.workspace, stage.key.templateId, stage.key.stageId)?.notes)
         waitFor(tag("d33-preparation-desk"))
         tap(hasContentDescription("Back to project") and hasClickAction(), scroll = false)
         waitFor(hub)
