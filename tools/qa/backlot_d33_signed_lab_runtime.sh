@@ -306,6 +306,12 @@ case "${1:-}" in
   studio-output-native)
     run_one derivativeFooterSavesOnlySelectedOutputScript 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#derivativeFooterSavesOnlySelectedOutputScript'
     run_one localIdeaCaptureConvertsAndReopensExactWorkingStudio 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#localIdeaCaptureConvertsAndReopensExactWorkingStudio'
+    # Preserve diagnostics from inside the still-open reader before the next
+    # run_one clears the disposable emulator package.
+    if grep -Fq 'FAIL: localIdeaCaptureConvertsAndReopensExactWorkingStudio' output/d33/runtime/result.txt; then
+      adb pull "/sdcard/Android/data/$pkg/files/studio-audit/idea-reader-failure.png" \
+        output/d33/runtime/idea-reader-failure.png || true
+    fi
     run_one cutSaveRecoversExactDraftAndChangesOnlyEditVersions 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#cutSaveRecoversExactDraftAndChangesOnlyEditVersions'
     run_one learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive'
     ;;
