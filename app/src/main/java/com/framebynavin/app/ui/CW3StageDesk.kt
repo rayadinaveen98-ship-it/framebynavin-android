@@ -285,7 +285,7 @@ internal fun CW3StageDesk(
     }
     WorkspaceAdaptiveFrame {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = BacklotUX10Tokens.pageGutter).testTag("cw3-stage-desk"),
         ) {
             Spacer(Modifier.height(10.dp))
@@ -823,19 +823,25 @@ internal fun CW3StageDesk(
                     Text("Mark stage notes reviewed (does not complete the workflow)",
                         color = MutedText, modifier = Modifier.weight(1f), fontSize = 12.sp)
                 }
-                Button(onClick = { val captured = snapshot(); dispatchStage { onSave(revision, captured) } },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cw3-save-stage"),
-                    colors = ButtonDefaults.buttonColors(containerColor = RecRed), enabled = unsaved && !pendingInput && !researchNavigationPending && !dispatchingStage) {
-                    Text("SAVE STAGE WORK", fontWeight = FontWeight.Bold)
-                }
-                Text(if (pendingInput) "Add or update unfinished input first, or discard it explicitly." else if (unsaved) "Draft only · Save to update this project" else "All stage changes saved",
-                    color = MutedText, modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
-                    fontSize = 11.sp)
             } else {
                 Text("Read-only stage · Completed or archived project data is preserved.",
                     color = MutedText, fontSize = 12.sp)
             }
             Spacer(Modifier.height(28.dp))
+        }
+        if (editable) {
+            Surface(color = CinemaSurfaceRaised, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = BacklotUX10Tokens.pageGutter, vertical = 8.dp)) {
+                    Button(onClick = { val captured = snapshot(); dispatchStage { onSave(revision, captured) } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cw3-save-stage"),
+                        colors = ButtonDefaults.buttonColors(containerColor = RecRed), enabled = unsaved && !pendingInput && !researchNavigationPending && !dispatchingStage) {
+                        Text("SAVE STAGE WORK", fontWeight = FontWeight.Bold)
+                    }
+                    Text(if (pendingInput) "Add or update unfinished input first, or discard it explicitly." else if (unsaved) "Draft only · Save to update this project" else "All stage changes saved",
+                        color = MutedText, modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
+                        fontSize = 11.sp)
+                }
+            }
         }
     }
 }
