@@ -36,9 +36,15 @@ internal fun P6IdeaNotebookReader(
     onOpenProject: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // Let the dialog decor bound the content to the usable window. An
+    // edge-to-edge dialog was measured at display height but drawn below
+    // the status bar, putting the fixed project action beyond the nav bar.
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
+    ) {
         Surface(Modifier.fillMaxSize().testTag("p6-idea-reader"), color = CinemaBlack) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.ArrowBack, "Back to ideas", tint = ProjectorIvory) }
                     Text("Idea", modifier = Modifier.weight(1f), color = ProjectorIvory, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -79,7 +85,7 @@ internal fun P6IdeaNotebookReader(
                     Surface(color = CinemaSurfaceRaised) {
                         Button(onClick = onOpenProject ?: onConvert,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 52.dp).testTag("p6-idea-reader-project"),
-                            colors = ButtonDefaults.buttonColors(containerColor = RecRed), shape = RoundedCornerShape(14.dp)) {
+                            colors = ButtonDefaults.buttonColors(containerColor = RecRed, contentColor = CinemaBlack), shape = RoundedCornerShape(14.dp)) {
                             Text(if (onOpenProject != null) "OPEN PROJECT" else "MAKE A PROJECT", fontWeight = FontWeight.Bold)
                         }
                     }
