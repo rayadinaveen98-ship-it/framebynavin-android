@@ -65,7 +65,7 @@ class CreatorReleaseJourneyTest {
             compose.waitForIdle()
             StudioAuditCapture.save("output-craft", compose)
             compose.onNodeWithTag("cw4-new-cut-label").performScrollTo().performTextReplacement(label)
-            click(hasTestTag("cw4-save-cut"))
+            compose.onNodeWithTag("cw4-save-cut").assertIsDisplayed().assertIsEnabled().performClick()
             val cut = nextRevision(project.id, before.workspace.revision)
             assertEquals(label, cut.workspace.editVersions.single().label)
             assertEquals(before.workspace, cut.workspace.copy(revision = before.workspace.revision,
