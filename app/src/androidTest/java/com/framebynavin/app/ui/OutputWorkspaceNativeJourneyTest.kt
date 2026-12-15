@@ -1,6 +1,10 @@
 package com.framebynavin.app.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import java.io.File
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -88,17 +92,45 @@ class OutputWorkspaceNativeJourneyTest {
         runBlocking { TaskStore(context).save(listOf(task)) }
         val before = stored(task.id)
         val narration = "QA independent derivative narration"
-        open(task, "cw4-output-craft-entry") {
-            await(hasText("Instagram · Reel"))
-            compose.onNodeWithText("Instagram · Reel").performScrollTo().performClick()
-            await(hasTestTag("cw4-narration"))
-            compose.onNodeWithTag("cw4-narration").performScrollTo().performTextReplacement(narration)
-            await(hasTestTag("cw4-save-script"))
-            compose.onNodeWithTag("cw4-save-script").assertIsDisplayed().assertIsEnabled()
-            compose.onNodeWithTag("cw4-save-cut").assertDoesNotExist()
-            assertEquals(before.workspace, stored(task.id).workspace)
-            compose.onNodeWithTag("cw4-save-script").performClick()
-            compose.waitUntil(15_000L) { stored(task.id).workspace.revision == before.workspace.revision + 1L }
+        open(task, "cw4-output-craft-entry") { scenario ->
+            fun capture(name: String) {
+                val folder = checkNotNull(context.getExternalFilesDir("studio-audit"))
+                val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+                File(folder, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            }
+            try {
+                await(hasText("Instagram · Reel"))
+                compose.onNodeWithText("Instagram · Reel").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+                await(hasTestTag("cw4-narration"))
+                val field = compose.onNodeWithTag("cw4-narration").performScrollTo().assertIsDisplayed()
+                val compact = context.resources.configuration.fontScale >= 1.25f
+                if (compact) {
+                    field.performTouchInput { click() }
+                    compose.waitUntil(8_000L) {
+                        var shown = false
+                        scenario.onActivity { activity ->
+                            shown = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                                ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                        }
+                        shown
+                    }
+                }
+                field.performTextReplacement(narration).assertTextContains(narration)
+                await(hasTestTag("cw4-save-script"))
+                val footer = compose.onNodeWithTag("cw4-save-script").assertIsDisplayed().assertIsEnabled()
+                compose.onNodeWithTag("cw4-save-cut").assertDoesNotExist()
+                assertEquals(before.workspace, stored(task.id).workspace)
+                if (compact) {
+                    compose.waitForIdle()
+                    android.os.SystemClock.sleep(350)
+                    capture("derivative-footer-ime")
+                }
+                footer.performTouchInput { click() }
+                compose.waitUntil(15_000L) { stored(task.id).workspace.revision == before.workspace.revision + 1L }
+            } catch (failure: Throwable) {
+                runCatching { capture("derivative-footer-failure") }
+                throw failure
+            }
         }
         val after = stored(task.id)
         assertEquals(narration, after.workspace.outputScripts.single { it.deliverableId == "short" }.narration)
