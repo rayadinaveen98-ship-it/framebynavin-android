@@ -289,6 +289,7 @@ class P10JRealFirstRunNavigationUiTest {
             if (scroll) node.performScrollTo()
             node.assertIsDisplayed().assertIsEnabled().performClick()
         }
+        var readerTapCount = 0
         fun clickReaderProject() {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val reader = hasTestTag("p6-idea-reader")
@@ -298,7 +299,14 @@ class P10JRealFirstRunNavigationUiTest {
             // Require the real visible, enabled footer before attempting the tap.
             try {
                 rule.waitUntil(5_000L) { button.isDisplayed() }
-                button.assertIsDisplayed().assertIsEnabled().performClick()
+                button.assertIsDisplayed().assertIsEnabled()
+                val evidence = when (++readerTapCount) {
+                    1 -> "idea-reader-create"
+                    4 -> "idea-reader-reopen"
+                    else -> null
+                }
+                if (evidence != null) saveReaderScreenshot(instrumentation, evidence)
+                button.performTouchInput { click() }
             } catch (failure: AssertionError) {
                 recordReaderFailure(instrumentation, reader)
                 throw failure
@@ -405,6 +413,14 @@ class P10JRealFirstRunNavigationUiTest {
         }
     }
 
+    private fun saveReaderScreenshot(instrumentation: android.app.Instrumentation, name: String) {
+        val directory = checkNotNull(instrumentation.targetContext.getExternalFilesDir("studio-audit"))
+        val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        File(directory, "$name.png").outputStream().use {
+            check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
+
     private fun recordReaderFailure(
         instrumentation: android.app.Instrumentation,
         reader: SemanticsMatcher,
@@ -412,11 +428,7 @@ class P10JRealFirstRunNavigationUiTest {
         // Capture before ActivityScenario teardown dismisses the live reader.
         // Diagnostics must not replace the original failure.
         runCatching {
-            val directory = checkNotNull(instrumentation.targetContext.getExternalFilesDir("studio-audit"))
-            val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-            File(directory, "idea-reader-failure.png").outputStream().use {
-                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
-            }
+            saveReaderScreenshot(instrumentation, "idea-reader-failure")
         }.onFailure { android.util.Log.w("BacklotIdeaQA", "Reader screenshot unavailable", it) }
         runCatching {
             android.util.Log.e("BacklotIdeaQA", rule.onNode(reader, useUnmergedTree = true).printToString())
