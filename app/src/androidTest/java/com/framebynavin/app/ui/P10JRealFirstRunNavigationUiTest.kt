@@ -291,7 +291,7 @@ class P10JRealFirstRunNavigationUiTest {
             awaitText(title)
             rule.onNode(hasText(title) and hasClickAction()).performScrollTo().performClick()
             awaitTag("p6-idea-reader")
-            rule.onNodeWithText(notes).assertExists()
+            rule.onNode(hasText(notes) and hasAnyAncestor(hasTestTag("p6-idea-reader"))).assertIsDisplayed()
         }
         fun assertStudio() {
             awaitText("WORKING STUDIO")
