@@ -42,7 +42,8 @@
         <activity android:name=".ui.FreshStartActivity" android:exported="false" android:theme="@style/Theme.FrameByNavin" />
         <activity android:name=".ui.V269DataPrivacyActivity" android:exported="false" android:theme="@style/Theme.FrameByNavin" />
         <activity android:name=".ui.RecoveryCopiesActivity" android:exported="false" android:theme="@style/Theme.FrameByNavin" />
-        <activity android:name=".ui.ContentWorkspaceActivity" android:exported="false" android:theme="@style/Theme.FrameByNavin" />
+        <!-- The adaptive Creator frame consumes the IME inset. Resize, not pan, to keep its footer in the viewport. -->
+        <activity android:name=".ui.ContentWorkspaceActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:theme="@style/Theme.FrameByNavin" />
         <activity android:name=".cloud.CloudSyncActivity" android:exported="false" android:theme="@style/Theme.FrameByNavin" />
         <activity android:name=".widget.QuickIdeaActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.FrameByNavin" />
 
