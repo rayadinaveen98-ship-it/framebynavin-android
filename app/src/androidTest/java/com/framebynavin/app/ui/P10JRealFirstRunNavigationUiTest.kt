@@ -1,6 +1,7 @@
 package com.framebynavin.app.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,6 +20,7 @@ import com.framebynavin.app.data.TaskStore
 import com.framebynavin.app.data.ProjectAttentionPlan
 import com.framebynavin.app.data.ContentArchetypeRegistry
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.util.UUID
 import org.junit.Assert.assertFalse
 import com.framebynavin.app.MainActivity
@@ -287,6 +289,24 @@ class P10JRealFirstRunNavigationUiTest {
             if (scroll) node.performScrollTo()
             node.assertIsDisplayed().assertIsEnabled().performClick()
         }
+        fun clickReaderProject() {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val reader = hasTestTag("p6-idea-reader")
+            val action = hasTestTag("p6-idea-reader-project") and hasAnyAncestor(reader)
+            val button = rule.onNode(action, useUnmergedTree = true)
+            // Dialog semantics can register before the full-screen window is laid out.
+            // Require the real visible, enabled footer before attempting the tap.
+            try {
+                rule.waitUntil(5_000L) { button.isDisplayed() }
+                button.assertIsDisplayed().assertIsEnabled().performClick()
+            } catch (failure: AssertionError) {
+                recordReaderFailure(instrumentation, reader)
+                throw failure
+            } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                recordReaderFailure(instrumentation, reader)
+                throw failure
+            }
+        }
         fun openReader() {
             awaitText(title)
             rule.onNode(hasText(title) and hasClickAction()).performScrollTo().performClick()
@@ -326,7 +346,7 @@ class P10JRealFirstRunNavigationUiTest {
             assertTrue(captured.projectTaskId.isBlank())
             assertEquals(beforeProjects, projects().associateBy { it.id })
             openReader()
-            clickTag("p6-idea-reader-project")
+            clickReaderProject()
             clickTag("conversion-identity", scroll = true)
             clickTag("conversion-mode-" + mode, scroll = true)
             clickTag("conversion-type-" + archetype, scroll = true)
@@ -334,7 +354,7 @@ class P10JRealFirstRunNavigationUiTest {
             clickTag("conversion-cancel")
             assertEquals(beforeProjects, projects().associateBy { it.id })
             assertTrue(ideas().single { it.id == captured.id }.projectTaskId.isBlank())
-            clickTag("p6-idea-reader-project")
+            clickReaderProject()
             clickTag("conversion-identity", scroll = true)
             clickTag("conversion-mode-" + mode, scroll = true)
             clickTag("conversion-type-" + archetype, scroll = true)
@@ -359,7 +379,7 @@ class P10JRealFirstRunNavigationUiTest {
             assertEquals(beforeIdeas, ideas().filterNot { it.id == captured.id }.associateBy { it.id })
             closeStudio()
             rule.onNodeWithTag("p6-idea-reader-project").assertTextContains("OPEN PROJECT")
-            clickTag("p6-idea-reader-project")
+            clickReaderProject()
             assertStudio()
             closeStudio()
             rule.onNodeWithContentDescription("Back to ideas").performClick()
@@ -369,7 +389,7 @@ class P10JRealFirstRunNavigationUiTest {
                 rule.onNodeWithContentDescription("Ideas").performClick()
             }
             openReader()
-            clickTag("p6-idea-reader-project")
+            clickReaderProject()
             assertStudio()
             assertEquals(project.id, ideas().single { it.id == captured.id }.projectTaskId)
             assertEquals(project, projects().single { it.id == project.id })
@@ -383,6 +403,24 @@ class P10JRealFirstRunNavigationUiTest {
                     .filterIsInstance<ContentWorkspaceActivity>().forEach { it.finish() }
             }
         }
+    }
+
+    private fun recordReaderFailure(
+        instrumentation: android.app.Instrumentation,
+        reader: SemanticsMatcher,
+    ) {
+        // Capture before ActivityScenario teardown dismisses the live reader.
+        // Diagnostics must not replace the original failure.
+        runCatching {
+            val directory = checkNotNull(instrumentation.targetContext.getExternalFilesDir("studio-audit"))
+            val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            File(directory, "idea-reader-failure.png").outputStream().use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }.onFailure { android.util.Log.w("BacklotIdeaQA", "Reader screenshot unavailable", it) }
+        runCatching {
+            android.util.Log.e("BacklotIdeaQA", rule.onNode(reader, useUnmergedTree = true).printToString())
+        }.onFailure { android.util.Log.w("BacklotIdeaQA", "Reader semantics unavailable", it) }
     }
 
     private fun awaitHomeReminderHubOrIdeas() {
