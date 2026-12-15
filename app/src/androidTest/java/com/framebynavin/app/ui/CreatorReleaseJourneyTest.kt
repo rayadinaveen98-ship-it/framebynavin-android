@@ -75,8 +75,17 @@ class CreatorReleaseJourneyTest {
             compose.waitForIdle()
             StudioAuditCapture.save("output-saved-cut", compose)
             click(hasContentDescription("Back to project") and hasClickAction(), scroll = false)
-            click(hasText("DISCARD & CLOSE") and hasClickAction(), scroll = false)
-            await(hasText("WORKING STUDIO"))
+            val discard = hasText("DISCARD & CLOSE") and hasClickAction() and hasAnyAncestor(isDialog())
+            val hub = hasText("WORKING STUDIO")
+            // A clean save can close directly. If pending editor state
+            // triggers the guard, dismiss its draft without altering the cut.
+            await(discard or hub)
+            if (compose.onAllNodes(discard).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNode(discard).assertIsDisplayed().assertIsEnabled().performClick()
+            }
+            await(hub)
+            compose.onNode(hub).assertIsDisplayed()
+            assertEquals(cut, stored(project.id))
 
             click(hasText("Publish") and hasClickAction())
             await(hasTestTag("publish-save-details"))
