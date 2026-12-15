@@ -9,8 +9,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.framebynavin.app.data.HardeningTestEnvironment
 import java.io.File
 
-/** Capture the rendered native Compose root/window, not a mockup and not the
- * system-wide display. Full-display overlays/insets remain a separate gate. */
+/** Capture the rendered native Compose surface. Modal evidence uses the actual
+ * composed Android display because the dialog is a separate window. */
 internal object StudioAuditCapture {
     private fun anchor(name: String): SemanticsMatcher = when (name) {
         "studio-hub" -> hasText("WORKING STUDIO")
@@ -45,7 +45,25 @@ internal object StudioAuditCapture {
         compose.waitForIdle()
         compose.onNode(expected, useUnmergedTree = true).assertIsDisplayed()
         root.assertExists()
-        val image = root.captureToImage().asAndroidBitmap()
+        val isPublicationDialog = name == "publish-confirmation"
+        val source: String
+        val image: Bitmap
+        if (isPublicationDialog) {
+            val dialog = isDialog()
+            compose.onNode(expected and hasAnyAncestor(dialog), useUnmergedTree = true)
+                .assertIsDisplayed()
+            compose.onNode(
+                hasText("CONFIRM") and hasClickAction() and hasAnyAncestor(dialog),
+                useUnmergedTree = false,
+            ).assertIsDisplayed()
+            image = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+                "No Android display available for publication confirmation"
+            }
+            source = "Android display screenshot with visible dialog URL and confirmation controls"
+        } else {
+            image = root.captureToImage().asAndroidBitmap()
+            source = "Compose root captureToImage"
+        }
         check(image.width > 100 && image.height > 100) { "Invalid capture bounds for $name" }
         // Reject uniform/blank surfaces. This is a technical check only, not
         // a substitute for inspecting the captured visual hierarchy.
@@ -62,8 +80,8 @@ internal object StudioAuditCapture {
             check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
         File(directory, "$name.txt").writeText(
-            "source=Compose root captureToImage; dimensions=${image.width}x${image.height}; " +
-                "anchor=$expected; excludes system-wide display certification\n",
+            "source=$source; dimensions=${image.width}x${image.height}; " +
+                "anchor=$expected; scoped to this workspace state\n",
         )
         android.util.Log.i("BacklotVisualQA", "Captured native root $name (${image.width}x${image.height})")
     }
