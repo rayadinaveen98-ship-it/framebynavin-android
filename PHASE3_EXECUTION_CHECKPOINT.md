@@ -1,10 +1,10 @@
 # Phase 3 execution checkpoint — Creator Core
 
-Observed 2026-12-15 19:28 UTC. **Engineering in progress; Phase 3 not closed.** Staging only: `stage/backlot-v1-dec30-20261205`.
+Observed 2026-12-15 19:55 UTC. **Engineering in progress; Phase 3 not closed.** Staging only: `stage/backlot-v1-dec30-20261205`.
 
 ## Active recovery
 
-- [Run 49627329040](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49627329040), build job 152838612483, runs exact checkout `a812ee7f06f996894ef0a3486b1929fe714694f5`, relevant source and harness pinned to `1095edd955f65a6b3349512848d2aea3426c88df`. One active gate; default and compact 1080×1750 / 1.30 font tests use the same signed pair. No permissions needed to proceed.
+- [Run 49627329040](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49627329040), passed the exact-source check, targeted JVM regression/XML audit, and Android instrumentation Kotlin compilation. Build job 152838612483 is packaging with vital lint; runtime and signer/checksum checkpoint are pending. Exact checkout `a812ee7f06f996894ef0a3486b1929fe714694f5`, relevant source and harness pinned to `1095edd955f65a6b3349512848d2aea3426c88df`. One active gate; default and compact 1080×1750 / 1.30 font tests use the same signed pair. No permissions needed to proceed.
 - `5555664c32e4b55846f61ecfe563dffb066c3218`: bound the permanent Idea reader footer by actual screen coordinates and host/system-bar safe bottom, not dialog-local height. Changing only dialog decor in `7aa40de` did **not** correct the clipping. The prior compact shot visibly shows the red action intersecting Android's bottom navigation bar; semantics still reported y1588–1725 in the dialog's local frame while content was shifted down.
 - `60fbdf7bbffdca939988acf935d083d5d81db40a`: both recent emulator captures also showed the Android-system “Quickstep isn't responding” window (launcher, not Backlot). Clear only that positively identified emulator overlay once, log it, and still require the real visible footer, actual touch, durable conversion and same-project reopen. Unknown or Backlot errors are not dismissed.
 - `1095edd955f65a6b3349512848d2aea3426c88df`: compact release reached a saved cut, then timed out because the test assumed Back always opens “Discard & Close”. Verify either direct clean return or the visible guarded return, require Working Studio and the exact saved cut/project unchanged. Publication cancel/nonmutation and all downstream assertions remain required.
