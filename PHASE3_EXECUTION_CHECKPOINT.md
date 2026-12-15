@@ -1,10 +1,10 @@
 # Phase 3 execution checkpoint — Creator Core
 
-Observed 2026-12-15 22:58 UTC. **Engineering in progress; Phase 3 not closed.** Staging only: `stage/backlot-v1-dec30-20261205`.
+Observed 2026-12-15 23:25 UTC. **Engineering in progress; Phase 3 not closed.** Staging only: `stage/backlot-v1-dec30-20261205`.
 
 ## Active recovery
 
-- [Run 49668424852](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49668424852) job 152985709717 is testing exact checkout `52ee2b2300f50d2a5bc634e7f9e6215303ce66ec`, guarded paths pinned to `685e1af4bdb1dbdc1ea61adbacf976131c886c84`. One active writer/gate. No user action currently required.
+- [Run 49668424852](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49668424852) job 152985709717 passed source verification, targeted JVM/XML checks, and Android test compilation. Packaging with vital lint is running; device checks are pending. Exact checkout `52ee2b2300f50d2a5bc634e7f9e6215303ce66ec`, guarded paths pinned to `685e1af4bdb1dbdc1ea61adbacf976131c886c84`. One active writer/gate. No user action currently required.
 - Previous continuous route passed the actual idea conversion/reopen, saved/read Brief, Research views, and persisted Script on one ID. Native snapshot and Compose tree show the real project reached Preparation with `d33-edit-stage-spoiler_plan`; the test was hardcoded to the seeded analysis stage `structure`. `604de0146a03ff802cf4a8b72da85a4f9d6c241e` reads the exact archetype-owned preparation key, physically opens it, saves, and verifies the correct saved Stage Work record. It cannot pass if preparation is missing or the edit goes to another stage.
 - `f59ad82b5d1c32cc9ff61ab34e01e9e638336359` scopes `adjustResize` to ContentWorkspaceActivity so its existing adaptive inset handling does not compete with system pan. `685e1af4bdb1dbdc1ea61adbacf976131c886c84` requires the painted cut name, enabled persistent footer and still-visible IME before the screenshot and physical Save tap. Previous keyboard frame showed content near/under the status bar plus blank gap; functional save passed but the frame did not certify a settled visual.
 - `fee119244830d5895106324b45c448bf92773b8f` waits for the live Ideas window after the known CI launcher-only ANR dismissal before capturing. Earlier compact captures still caught the exiting Quickstep overlay despite functional conversion/reopen; they are not acceptable handoff evidence.
