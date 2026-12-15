@@ -751,9 +751,11 @@ private fun Alpha5PublicationActionDialog(
                     if (action == Alpha5PublicationAction.REOPEN) deliverable.publishedUrl else url,
                     note,
                 )
-            }) { Text(if (action == Alpha5PublicationAction.REOPEN) "REOPEN" else "CONFIRM") }
+            }, modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = RecRed, contentColor = CinemaBlack),
+            ) { Text(if (action == Alpha5PublicationAction.REOPEN) "REOPEN" else "CONFIRM") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("CANCEL") } },
     )
 }
 
