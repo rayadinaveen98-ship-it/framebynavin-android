@@ -85,6 +85,16 @@ class CreatorReleaseJourneyTest {
             labelField.performTextReplacement(label)
             val saveCut = compose.onNodeWithTag("cw4-save-cut").assertIsDisplayed().assertIsEnabled()
             if (compactLargeText) {
+                labelField.assertTextContains(label)
+                compose.waitForIdle()
+                android.os.SystemClock.sleep(500) // capture the painted frame, not an IME transition
+                compose.waitForIdle()
+                scenario.onActivity { activity ->
+                    check(ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true) { "IME hidden before native capture" }
+                }
+                labelField.assertIsDisplayed().assertTextContains(label)
+                saveCut.assertIsDisplayed().assertIsEnabled()
                 val instrumentation = InstrumentationRegistry.getInstrumentation()
                 val folder = checkNotNull(context.getExternalFilesDir("studio-audit"))
                 val screenshot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
