@@ -589,7 +589,7 @@ class P10JRealFirstRunNavigationUiTest {
         learning.performScrollToNode(hasText(reflection))
         rule.onNodeWithText(reflection).assertIsDisplayed()
         saveReaderScreenshot(instrumentation, "idea-journey-learning")
-        tap(hasContentDescription("Back to project") and hasClickAction(), scroll = false)
+        tap(hasContentDescription("Back to workspace") and hasClickAction(), scroll = false)
         hubAfterClose()
         assertEquals(learned, stored())
     }
