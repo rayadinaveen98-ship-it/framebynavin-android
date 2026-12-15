@@ -337,6 +337,7 @@ case "${1:-}" in
     mkdir -p output/d33/runtime/screens/compact
     run_one preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites 'com.framebynavin.app.ui.CreatorReleaseJourneyTest#preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites'
     adb pull "/sdcard/Android/data/$pkg/files/studio-audit/." output/d33/runtime/screens/compact/ || failed=1
+    test -s output/d33/runtime/screens/compact/output-footer-ime.png || failed=1
     test -s output/d33/runtime/screens/compact/publish-confirmation.png || failed=1
     adb shell wm size reset
     adb shell settings delete system font_scale >/dev/null
