@@ -1875,12 +1875,23 @@ class ContentWorkspaceActivity : ComponentActivity() {
         outputId: String,
         edit: (CreatorTask) -> CreatorContentWorkspace,
     ) {
-        val session = outputSession ?: return
-        val current = task ?: return
+        val session = outputSession
+        val current = task
         val epoch = loadedGeneration
-        if (mode != Alpha6WorkspaceMode.OUTPUT || outputSaveInFlight ||
-            projectId != session.projectId || expectedRevision != session.revision ||
-            !session.matches(current, outputId, epoch) || !saveGate.tryBegin()) return
+        if (mode != Alpha6WorkspaceMode.OUTPUT || outputSaveInFlight) return
+        if (session == null || current == null || projectId != session.projectId ||
+            expectedRevision != session.revision || !session.matches(current, outputId, epoch)) {
+            android.util.Log.w("BacklotOutputCraft", "Save rejected because the selected editor changed")
+            android.widget.Toast.makeText(applicationContext,
+                "The selected output changed. Reopen it before saving.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!saveGate.tryBegin()) {
+            android.util.Log.w("BacklotOutputCraft", "Save deferred because another workspace save is in progress")
+            android.widget.Toast.makeText(applicationContext,
+                "Another workspace save is in progress. Try again in a moment.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         outputSaveInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -1911,6 +1922,8 @@ class ContentWorkspaceActivity : ComponentActivity() {
                         confirmEditorClose = false
                         mode = Alpha6WorkspaceMode.OUTPUT
                     }.onFailure {
+                        // A category only, never project IDs, draft text or URIs.
+                        android.util.Log.w("BacklotOutputCraft", "Save failed: " + it.javaClass.simpleName)
                         if (it is WorkspaceDraftConflictPolicy.Blocked) draftBlocker = it
                         else android.widget.Toast.makeText(applicationContext,
                             it.message ?: "Output work was not saved. Your draft is retained.", android.widget.Toast.LENGTH_LONG).show()
