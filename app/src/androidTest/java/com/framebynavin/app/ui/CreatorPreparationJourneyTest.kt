@@ -114,7 +114,7 @@ class CreatorPreparationJourneyTest {
             compose.waitForIdle()
             StudioAuditCapture.save("preparation-stage", compose)
             compose.onNodeWithTag("cw3-stage-notes").performScrollTo().performTextReplacement(notes)
-            click(hasTestTag("cw3-save-stage"))
+            click(hasTestTag("cw3-save-stage"), scroll = false)
             val staged = nextRevision(id, scripted.workspace.revision)
             await(hasTestTag("d33-preparation-desk"))
             val template = CreatorWorkflowEngine.templateFor(staged)
