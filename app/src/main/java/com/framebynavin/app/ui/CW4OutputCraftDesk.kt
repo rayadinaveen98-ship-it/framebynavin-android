@@ -181,8 +181,9 @@ internal fun CW4OutputCraftDesk(
     }
 
     WorkspaceAdaptiveFrame {
+        Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp).testTag("cw4-output-desk"),
         ) {
             Spacer(Modifier.height(10.dp))
@@ -319,29 +320,7 @@ internal fun CW4OutputCraftDesk(
                                     modifier = Modifier.padding(vertical = 4.dp))
                             }
                         }
-                        if (editable) {
-                            Button(
-                                onClick = {
-                                    session?.submit(draft)
-                                    onSaveDerivativeScript(
-                                        revision,
-                                        CreatorOutputScript(
-                                            deliverableId = selected.id, revision = script?.revision ?: 0L,
-                                            hook = hook, narration = narration, visualNotes = visualNotes,
-                                            creatorNotes = creatorNotes,
-                                            adaptedFromDeliverableId = if (copiedParent)
-                                                selected.parentDeliverableId else script?.adaptedFromDeliverableId.orEmpty(),
-                                            adaptedFromScriptRevision = if (copiedParent)
-                                                parentSourceRevision else script?.adaptedFromScriptRevision ?: 0L,
-                                        ),
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cw4-save-script"),
-                                colors = ButtonDefaults.buttonColors(containerColor = RecRed),
-                                enabled = !saving && changedScript && !cutDraftOpen &&
-                                    (hook.isNotBlank() || narration.isNotBlank()),
-                            ) { Text("SAVE DERIVATIVE SCRIPT") }
-                        }
+
                     }
                     if (changedScript) {
                         Text("Save the script before starting a new cut. This keeps your draft safe.",
@@ -423,6 +402,41 @@ internal fun CW4OutputCraftDesk(
                             modifier = Modifier.fillMaxWidth(), enabled = !saving && !changedScript,
                             label = { Text("Changes and review notes") }, minLines = 2)
                         Spacer(Modifier.height(10.dp))
+
+                    }
+                    if (draftWarning) Text(
+                        "Local draft or document permission could not be retained. Review and save your output work.",
+                        color = RecRed, fontSize = 12.sp)
+                    Spacer(Modifier.height(25.dp))
+                }
+            }
+        }
+        if (editable && selected != null) {
+            Surface(color = CinemaSurfaceRaised, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = BacklotUX10Tokens.pageGutter, vertical = 8.dp)) {
+                        if (changedScript && selected.parentDeliverableId.isNotBlank()) {
+                            Button(
+                                onClick = {
+                                    session?.submit(draft)
+                                    onSaveDerivativeScript(
+                                        revision,
+                                        CreatorOutputScript(
+                                            deliverableId = selected.id, revision = script?.revision ?: 0L,
+                                            hook = hook, narration = narration, visualNotes = visualNotes,
+                                            creatorNotes = creatorNotes,
+                                            adaptedFromDeliverableId = if (copiedParent)
+                                                selected.parentDeliverableId else script?.adaptedFromDeliverableId.orEmpty(),
+                                            adaptedFromScriptRevision = if (copiedParent)
+                                                parentSourceRevision else script?.adaptedFromScriptRevision ?: 0L,
+                                        ),
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("cw4-save-script"),
+                                colors = ButtonDefaults.buttonColors(containerColor = RecRed),
+                                enabled = !saving && changedScript && !cutDraftOpen &&
+                                    (hook.isNotBlank() || narration.isNotBlank()),
+                            ) { Text("SAVE DERIVATIVE SCRIPT") }
+                        } else {
                         Button(
                             onClick = {
                                 session?.submit(draft)
@@ -433,12 +447,20 @@ internal fun CW4OutputCraftDesk(
                             colors = ButtonDefaults.buttonColors(containerColor = RecRed),
                         ) { Text("SAVE NEW EDIT VERSION") }
                     }
-                    if (draftWarning) Text(
-                        "Local draft or document permission could not be retained. Review and save your output work.",
-                        color = RecRed, fontSize = 12.sp)
-                    Spacer(Modifier.height(25.dp))
+                    Text(
+                        when {
+                            saving -> "Saving output…"
+                            changedScript && hook.isBlank() && narration.isBlank() -> "Add a hook or narration before saving the script."
+                            changedScript -> "Save the script before starting a new cut."
+                            versionLabel.isBlank() -> "Enter a version name to save a new cut."
+                            else -> "Save this cut to the selected output."
+                        },
+                        color = MutedText, fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
+                    )
                 }
             }
+        }
         }
     }
 }
