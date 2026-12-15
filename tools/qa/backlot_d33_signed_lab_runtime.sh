@@ -312,6 +312,12 @@ case "${1:-}" in
     run_one exactOutputCleanupWithCapturedEpochRejectsPostRestoreRecord 'com.framebynavin.app.data.D33OutputDraftEpochTest#exactOutputCleanupWithCapturedEpochRejectsPostRestoreRecord'
     run_one learningCleanupWithCapturedEpochCannotClearPostRestoreDraft 'com.framebynavin.app.data.D33OutputDraftEpochTest#learningCleanupWithCapturedEpochCannotClearPostRestoreDraft'
     ;;
+  studio-stage-footer)
+    run_one preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow'
+    run_one dirtyPreparationStageRecoversExactOwnerAfterRecreation 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#dirtyPreparationStageRecoversExactOwnerAfterRecreation'
+    run_one stageConflictRetainsBothDraftsAndEarlierStageReviewIsNonDestructive 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#stageConflictRetainsBothDraftsAndEarlierStageReviewIsNonDestructive'
+    run_one closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation'
+    ;;
   studio-native)
     run_one skippedLearningReaderClosesWithoutClearingRetainedReflection 'com.framebynavin.app.ui.PublishNativeJourneyTest#skippedLearningReaderClosesWithoutClearingRetainedReflection'
     run_one actualHubRetainsAllToolsAndOpensExactWorkflowStageWithoutAdvancing 'com.framebynavin.app.ui.WorkingStudioHubJourneyTest#actualHubRetainsAllToolsAndOpensExactWorkflowStageWithoutAdvancing'
