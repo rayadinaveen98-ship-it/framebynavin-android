@@ -438,6 +438,16 @@ class P10JRealFirstRunNavigationUiTest {
                 assertEquals(finalProject, projects().single { it.id == project.id })
             }
             closeStudio()
+        } catch (failure: Throwable) {
+            if (fullCreator) {
+                // Preserve the live screen before teardown restores MainActivity.
+                runCatching {
+                    saveReaderScreenshot(InstrumentationRegistry.getInstrumentation(), "idea-journey-failure")
+                    android.util.Log.e("BacklotIdeaQA", rule.onAllNodes(isRoot(), useUnmergedTree = true)
+                        .printToString(maxDepth = 7))
+                }.onFailure { android.util.Log.w("BacklotIdeaQA", "Journey diagnostics unavailable", it) }
+            }
+            throw failure
         } finally {
             // On failure, return to the controlled MainActivity so scenario
             // teardown cannot mask the original assertion. No user data cleanup.
