@@ -14,6 +14,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.*
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import com.framebynavin.app.data.CreatorTask
+import com.framebynavin.app.data.CreatorStageWorkPolicy
+import com.framebynavin.app.data.CreatorWorkflowEngine
+import com.framebynavin.app.data.CreatorPublishWorkflow
+import com.framebynavin.app.data.CreatorDeliverableStatus
+import com.framebynavin.app.data.CreatorPublicationEventKind
 import com.framebynavin.app.data.IdeaVaultStore
 import com.framebynavin.app.data.IdeaStatus
 import com.framebynavin.app.data.TaskStore
@@ -274,7 +280,12 @@ class P10JRealFirstRunNavigationUiTest {
     /** Actual local guest capture -> durable conversion -> real workspace -> reopen.
      * Separate from injected Home fixtures and store-level conversion tests.
      * CI must pm-clear the disposable Lab package before this method. */
-    @Test fun localIdeaCaptureConvertsAndReopensExactWorkingStudio() {
+    @Test fun localIdeaCaptureConvertsAndReopensExactWorkingStudio() = runIdeaJourney(fullCreator = false)
+
+    @Test fun realIdeaThroughNativeCreatorWorkspacesAndLearningKeepsCanonicalProject() =
+        runIdeaJourney(fullCreator = true)
+
+    private fun runIdeaJourney(fullCreator: Boolean) {
         HardeningTestEnvironment.requireCiEmulator()
         val context = rule.activity.applicationContext
         val title = "QA film idea " + UUID.randomUUID().toString().take(8)
@@ -411,6 +422,21 @@ class P10JRealFirstRunNavigationUiTest {
             assertEquals(project.id, ideas().single { it.id == captured.id }.projectTaskId)
             assertEquals(project, projects().single { it.id == project.id })
             assertEquals(beforeProjects.size + 1, projects().size)
+            if (fullCreator) {
+                continueThroughCreatorWorkspaces(project)
+                val finalProject = projects().single { it.id == project.id }
+                assertEquals(project.sourceRefId, finalProject.sourceRefId)
+                assertEquals(project.notes, finalProject.notes)
+                assertEquals(project.dueAtMillis, finalProject.dueAtMillis)
+                assertEquals(project.reminderEnabled, finalProject.reminderEnabled)
+                assertEquals(linked, ideas().single { it.id == captured.id })
+                assertEquals(beforeProjects, projects().filterNot { it.id == project.id }.associateBy { it.id })
+                assertEquals(beforeIdeas, ideas().filterNot { it.id == captured.id }.associateBy { it.id })
+                closeStudio()
+                clickReaderProject()
+                assertStudio()
+                assertEquals(finalProject, projects().single { it.id == project.id })
+            }
             closeStudio()
         } finally {
             // On failure, return to the controlled MainActivity so scenario
@@ -420,6 +446,152 @@ class P10JRealFirstRunNavigationUiTest {
                     .filterIsInstance<ContentWorkspaceActivity>().forEach { it.finish() }
             }
         }
+    }
+
+    private fun continueThroughCreatorWorkspaces(origin: CreatorTask) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val store = TaskStore(instrumentation.targetContext)
+        fun stored() = runBlocking { store.load().single { it.id == origin.id } }
+        fun exists(matcher: SemanticsMatcher) =
+            rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        fun waitFor(matcher: SemanticsMatcher) = rule.waitUntil(15_000L) { exists(matcher) }
+        fun tag(name: String) = hasTestTag(name)
+        fun label(name: String) = hasText(name) and hasClickAction()
+        fun tap(matcher: SemanticsMatcher, scroll: Boolean = true) {
+            waitFor(matcher and isEnabled())
+            val node = rule.onNode(matcher)
+            if (scroll) node.performScrollTo()
+            node.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        }
+        fun enter(matcher: SemanticsMatcher, value: String) {
+            waitFor(matcher)
+            rule.onNode(matcher).performScrollTo().assertIsDisplayed().performTextReplacement(value)
+        }
+        fun after(previous: CreatorTask): CreatorTask {
+            rule.waitUntil(15_000L) { stored().workspace.revision > previous.workspace.revision }
+            return stored().also { assertEquals(previous.workspace.revision + 1L, it.workspace.revision) }
+        }
+        val hub = hasText("WORKING STUDIO")
+        val discard = label("DISCARD & CLOSE") and hasAnyAncestor(isDialog())
+        fun hubAfterClose() {
+            waitFor(discard or hub)
+            if (exists(discard)) tap(discard, scroll = false)
+            waitFor(hub)
+            rule.onNode(hub).assertIsDisplayed()
+        }
+        val title = origin.title
+        val premise = "A contrast in two camera movements"
+        val narration = "Open on the held frame before revealing the move."
+        val stageNotes = "Start with a two-shot comparison."
+        val cutLabel = "QA idea route cut"
+        val liveUrl = "https://example.org/watch/idea-journey"
+        val reflection = "Keep the original intent visible during the next cut."
+
+        tap(tag("ux051-brief-toggle"))
+        tap(tag("ux051-edit-brief"))
+        enter(tag("brief-promise"), premise)
+        tap(tag("brief-save"), scroll = false)
+        val brief = after(origin)
+        assertEquals(premise, brief.workspace.promise)
+        waitFor(hub)
+        tap(tag("d31-research-entry"))
+        tap(label("Observations"))
+        rule.onNodeWithText("Scene and craft observations").assertIsDisplayed()
+        saveReaderScreenshot(instrumentation, "idea-journey-research")
+        tap(hasContentDescription("Close") and hasClickAction(), scroll = false)
+        hubAfterClose()
+        assertEquals(brief.workspace, stored().workspace)
+
+        tap(label("Script"))
+        tap(label("Write"))
+        val primary = tag("d32-write-primary")
+        val add = label("Add first section")
+        val optional = label("Add or view optional text")
+        waitFor(primary or add or optional)
+        if (exists(add)) { tap(add); waitFor(primary or optional) }
+        if (!exists(primary)) tap(optional)
+        enter(primary, narration)
+        tap(label("SAVE"), scroll = false)
+        val script = after(brief)
+        assertTrue(script.workspace.scriptStudio?.beats.orEmpty().any { it.narration == narration })
+        assertEquals(premise, script.workspace.promise)
+        waitFor(hub)
+
+        tap(tag("d33-preparation-entry"))
+        tap(tag("d33-edit-stage-structure"))
+        enter(tag("cw3-stage-notes"), stageNotes)
+        tap(tag("cw3-save-stage"), scroll = false)
+        val staged = after(script)
+        val template = CreatorWorkflowEngine.templateFor(staged)
+        assertEquals(stageNotes, CreatorStageWorkPolicy.find(staged.workspace, template.id, "structure")?.notes)
+        waitFor(tag("d33-preparation-desk"))
+        tap(hasContentDescription("Back to project") and hasClickAction(), scroll = false)
+        waitFor(hub)
+
+        tap(label("Publish"))
+        waitFor(tag("publish-save-details"))
+        val planned = if (staged.workspace.deliverables.isEmpty()) {
+            tap(label("+ YT LONG"))
+            tap(tag("publish-save-details"), scroll = false)
+            after(staged).also { waitFor(hub) }
+        } else {
+            tap(hasContentDescription("Back") and hasClickAction(), scroll = false)
+            hubAfterClose()
+            staged
+        }
+        val output = planned.workspace.deliverables.single()
+        assertEquals(title, output.title)
+        tap(tag("cw4-output-craft-entry"))
+        enter(tag("cw4-new-cut-label"), cutLabel)
+        tap(tag("cw4-save-cut"), scroll = false)
+        val cut = after(planned)
+        assertEquals(cutLabel, cut.workspace.editVersions.single().label)
+        assertEquals(planned.workspace.deliverables, cut.workspace.deliverables)
+        tap(hasContentDescription("Back to project") and hasClickAction())
+        hubAfterClose()
+
+        tap(label("Publish"))
+        waitFor(tag("publish-save-details"))
+        val done = label("DONE")
+        waitFor(done)
+        val actions = rule.onAllNodes(done)
+        val count = actions.fetchSemanticsNodes().size
+        assertEquals(CreatorPublishWorkflow.ensureGate(output).publishGate.size, count)
+        repeat(count) { index ->
+            actions[index].performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        }
+        tap(label("CONFIRM PUBLICATION"))
+        waitFor(tag("publish-action-url"))
+        StudioAuditCapture.save("publish-confirmation", rule)
+        enter(tag("publish-action-url"), liveUrl)
+        tap(label("CONFIRM") and hasAnyAncestor(isDialog()), scroll = false)
+        assertEquals(cut, stored())
+        tap(tag("publish-save-details"), scroll = false)
+        val live = after(cut)
+        val published = live.workspace.deliverables.single()
+        assertEquals(output.id, published.id)
+        assertEquals(CreatorDeliverableStatus.PUBLISHED, published.status)
+        assertEquals(liveUrl, published.publishedUrl)
+        assertEquals(CreatorPublicationEventKind.PUBLISHED, published.publicationHistory.single().kind)
+        assertEquals(cut.workspace.editVersions, live.workspace.editVersions)
+        waitFor(hub)
+
+        tap(tag("ux051d-open-output-learning"))
+        waitFor(tag("ux051d-output-learning"))
+        val learning = rule.onNodeWithTag("ux051d-output-learning")
+        learning.performScrollToNode(tag("ux051d-field-what-happened"))
+        rule.onNodeWithTag("ux051d-field-what-happened").performTextReplacement(reflection)
+        tap(tag("ux051d-save-learning"), scroll = false)
+        val learned = after(live)
+        assertEquals(reflection, learned.workspace.outputLearnings.single().observedOutcome)
+        assertEquals(live.workspace, learned.workspace.copy(revision = live.workspace.revision,
+            outputLearnings = live.workspace.outputLearnings))
+        learning.performScrollToNode(hasText(reflection))
+        rule.onNodeWithText(reflection).assertIsDisplayed()
+        saveReaderScreenshot(instrumentation, "idea-journey-learning")
+        tap(hasContentDescription("Back to project") and hasClickAction(), scroll = false)
+        hubAfterClose()
+        assertEquals(learned, stored())
     }
 
     private fun dismissCiQuickstepAnr(instrumentation: android.app.Instrumentation): Boolean {
