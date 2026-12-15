@@ -1,6 +1,10 @@
 package com.framebynavin.app.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import java.io.File
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -88,12 +92,36 @@ class D33NativePreparationJourneyTest {
         val key = ResearchDeskPolicy.StageKey(template.id, "structure")
         assertTrue(PreparationDeskPolicy.canEditStage(before, key))
         val notes = "QA exact preparation notes"
-        open(task) {
+        open(task) { scenario ->
             click(hasTestTag("d33-edit-stage-structure"))
             await(hasTestTag("cw3-stage-desk"))
             await(hasText("PREPARATION DESK · STAGE WORK"))
-            compose.onNodeWithTag("cw3-stage-notes").performScrollTo().performTextReplacement(notes)
-            click(hasTestTag("cw3-save-stage"), scroll = false)
+            val field = compose.onNodeWithTag("cw3-stage-notes").performScrollTo().assertIsDisplayed()
+            val compact = context.resources.configuration.fontScale >= 1.25f
+            if (compact) {
+                field.performTouchInput { click() }
+                compose.waitUntil(8_000L) {
+                    var shown = false
+                    scenario.onActivity { activity ->
+                        shown = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    }
+                    shown
+                }
+            }
+            field.performTextReplacement(notes).assertTextContains(notes)
+            val save = compose.onNodeWithTag("cw3-save-stage").assertIsDisplayed().assertIsEnabled()
+            compose.waitForIdle()
+            android.os.SystemClock.sleep(350)
+            if (compact) scenario.onActivity { activity ->
+                check(ViewCompat.getRootWindowInsets(activity.window.decorView)
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true)
+            }
+            val folder = checkNotNull(context.getExternalFilesDir("studio-audit"))
+            val file = File(folder, if (compact) "stage-work-ime.png" else "stage-work-final.png")
+            val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            save.performTouchInput { click() }
             await(hasTestTag("d33-preparation-desk"))
         }
         val after = stored(task.id)
