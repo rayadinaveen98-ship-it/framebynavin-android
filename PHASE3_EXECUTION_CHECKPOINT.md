@@ -1,10 +1,10 @@
 # Phase 3 execution checkpoint — Creator Core
 
-Observed 2026-12-15 21:28 UTC. **Engineering in progress; Phase 3 not closed.** Staging only: `stage/backlot-v1-dec30-20261205`.
+Observed 2026-12-15 22:25 UTC. **Engineering in progress; Phase 3 not closed.** Staging only: `stage/backlot-v1-dec30-20261205`.
 
 ## Active work
 
-- [Run 49651386610](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49651386610), build job 152924841110, is running exact checkout `93a66332915ddd71471c43a809eaf2090c422743` with guarded sources pinned to `68e0fedcc23c1bdb5b5e10249d078cac0968cf51`. It runs the complete relevant signed matrix plus a new single actual-idea Creator journey. No duplicate writer or run.
+- [Run 49651386610](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49651386610), build job 152924841110, passed source verification, targeted JVM regression/XML audit and Android instrumentation compilation; signed package and vital lint are running. Exact checkout `93a66332915ddd71471c43a809eaf2090c422743` with guarded sources pinned to `68e0fedcc23c1bdb5b5e10249d078cac0968cf51`. It runs the complete relevant signed matrix plus a new single actual-idea Creator journey. No duplicate writer or run.
 - `0923b6f050d1b946600a1e51579f09fd21d38db2` follows the same actual Idea Vault-linked ID through the Brief, Research, Script, Preparation/Stage Work, Output, local publication and Learning via native UI; stores are read to assert identity and data invariants, never seeded or written by the new leg. The test then reopens via the original Idea and checks the exact record. `a88ec86` uses the genuine Learning back label; `6d6cbb1` and `68e0fed` preserve live failure/evidence screens.
 - `21a43c1c487cdac155b192f54c41cefcc1fa00cb` addresses the compact first-open footer visually jumping to the earlier keyboard's visible frame. The non-editable Idea reader now bounds the action by stable host window metrics and system-bar insets rather than the previous editor's IME height. Verify first-open and reopen screenshots as well as actual taps. No feature or persistent data change.
 - Next: read actual full-run logs and screenshots, correct any failure without changing success criteria. Recheck Stage Work and other accessibility/keyboard gates not yet proven, verify the final APK bytes and package/signature/version independently, then deliver evidence and physical checklist. No external permission currently needed. Physical acceptance remains separate.
