@@ -1,6 +1,7 @@
 package com.framebynavin.app.ui
 
-import android.graphics.Rect
+import android.os.Build
+import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -55,13 +56,20 @@ internal fun P6IdeaNotebookReader(
         var clippedBottomPx by remember { mutableIntStateOf(0) }
         Surface(
             Modifier.fillMaxSize().testTag("p6-idea-reader").onGloballyPositioned { layout ->
-                val hostFrame = Rect().also(host::getWindowVisibleDisplayFrame)
                 val hostOrigin = IntArray(2).also(host::getLocationOnScreen)
                 val dialogOrigin = IntArray(2).also(dialogView::getLocationOnScreen)
                 val bars = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
                 val bottomInset = ViewCompat.getRootWindowInsets(host)
                     ?.getInsetsIgnoringVisibility(bars)?.bottom ?: 0
-                val safeBottom = minOf(hostFrame.bottom, hostOrigin[1] + host.height - bottomInset)
+                // The reader has no text input. A previous editor's fading
+                // keyboard must not shrink its fixed footer for the first open.
+                val windowBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    host.context.getSystemService(WindowManager::class.java)
+                        ?.currentWindowMetrics?.bounds?.bottom ?: (hostOrigin[1] + host.height)
+                } else {
+                    hostOrigin[1] + host.height
+                }
+                val safeBottom = windowBottom - bottomInset
                 if (host.height > 0 && safeBottom > dialogOrigin[1]) {
                     clippedBottomPx = (dialogOrigin[1] + layout.size.height - safeBottom)
                         .coerceIn(0, layout.size.height)
