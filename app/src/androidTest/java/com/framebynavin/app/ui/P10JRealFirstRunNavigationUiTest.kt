@@ -298,7 +298,16 @@ class P10JRealFirstRunNavigationUiTest {
             // Dialog semantics can register before the full-screen window is laid out.
             // Require the real visible, enabled footer before attempting the tap.
             try {
-                rule.waitUntil(5_000L) { button.isDisplayed() }
+                var launcherOverlayHandled = false
+                rule.waitUntil(5_000L) {
+                    // The API 35 CI image can show a launcher-only ANR above
+                    // Backlot. Clear only the positively identified system
+                    // window; never dismiss a Backlot or unknown error.
+                    if (!launcherOverlayHandled) {
+                        launcherOverlayHandled = dismissCiQuickstepAnr(instrumentation)
+                    }
+                    button.isDisplayed()
+                }
                 button.assertIsDisplayed().assertIsEnabled()
                 val evidence = when (++readerTapCount) {
                     1 -> "idea-reader-create"
@@ -411,6 +420,18 @@ class P10JRealFirstRunNavigationUiTest {
                     .filterIsInstance<ContentWorkspaceActivity>().forEach { it.finish() }
             }
         }
+    }
+
+    private fun dismissCiQuickstepAnr(instrumentation: android.app.Instrumentation): Boolean {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != "android") return false
+        val isQuickstep = root.findAccessibilityNodeInfosByText("Quickstep isn't responding")
+            .any { it.text?.toString() == "Quickstep isn't responding" }
+        if (!isQuickstep) return false
+        val close = root.findAccessibilityNodeInfosByViewId("android:id/aerr_close").singleOrNull()
+            ?: return false
+        return close.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+            .also { if (it) android.util.Log.w("BacklotIdeaQA", "Closed the emulator Quickstep ANR, not Backlot") }
     }
 
     private fun saveReaderScreenshot(instrumentation: android.app.Instrumentation, name: String) {
