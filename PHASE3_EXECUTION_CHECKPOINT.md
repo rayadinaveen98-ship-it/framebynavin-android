@@ -1,10 +1,10 @@
 # Phase 3 execution checkpoint — Creator Core
 
-Observed 2026-12-15 20:27 UTC. **Engineering in progress; Phase 3 not closed.** Staging only: `stage/backlot-v1-dec30-20261205`.
+Observed 2026-12-15 20:55 UTC. **Engineering in progress; Phase 3 not closed.** Staging only: `stage/backlot-v1-dec30-20261205`.
 
 ## Active recovery
 
-- [Run 49639349579](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49639349579), job 152881685814, tests exact checkout `7017f977ac06f624d77a183198b30d0748998656` with app/test/harness paths pinned to `391cce7c57443c23d7a7a1af9c0d1ea82b81031b`. No app-source changes from the prior run. Only the affected visual/default release and compact/large-text shards are being rerun; earlier logs are preserved.
+- [Run 49639349579](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49639349579), job 152881685814, passed exact-source verification, targeted JVM regression/XML audit and Android instrumentation compilation. Packaging and vital lint are running. Exact checkout `7017f977ac06f624d77a183198b30d0748998656` with app/test/harness paths pinned to `391cce7c57443c23d7a7a1af9c0d1ea82b81031b`. No app-source changes from the prior run. Only the affected visual/default release and compact/large-text shards are being rerun; earlier logs are preserved.
 - Last compact blocker: after verified save the release test scrolled to the cut; the Back control is above it **inside the scrolling body**. The guard-or-hub wait never reached either state at line 82. `ffb9ee43d2d7d44f6a0c7e6a66298357833219ef` restores the header into view, requires visible/enabled state, and taps using real touch input rather than invoking an offscreen semantic button. The saved project and cut are still compared in full.
 - The same test now touches the cut name on the compact large-text profile, requires actual Android IME visibility, takes a real display capture, then physically taps the visible save footer. The existing revision and exact data isolation assertions still gate the pass. The harness requires the native keyboard screenshot; review actual pixels before certifying.
 - Next: inspect signed build and affected shards; verify compact and normal native screenshots, including real IME/footer and modal. Then automate the full real-idea-derived project through Creator workspaces and release/Learning, and complete other explicit keyboard/accessibility and exact signed-candidate checks. No external permission required. Physical phone/tablet acceptance remains open.
