@@ -1,5 +1,6 @@
 package com.framebynavin.app.ui
 
+import android.graphics.Rect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,7 +14,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,15 +42,34 @@ internal fun P6IdeaNotebookReader(
     onOpenProject: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
-    // Let the dialog decor bound the content to the usable window. An
-    // edge-to-edge dialog was measured at display height but drawn below
-    // the status bar, putting the fixed project action beyond the nav bar.
+    val host = LocalView.current.rootView
+    // A full-width dialog can retain display-height bounds even when its
+    // actual origin is inset below the status bar. Compare the dialog's
+    // placed bottom against the host's usable screen frame, not local bounds.
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
     ) {
-        Surface(Modifier.fillMaxSize().testTag("p6-idea-reader"), color = CinemaBlack) {
-            Column(Modifier.fillMaxSize()) {
+        val dialogView = LocalView.current
+        val density = LocalDensity.current
+        var clippedBottomPx by remember { mutableIntStateOf(0) }
+        Surface(
+            Modifier.fillMaxSize().testTag("p6-idea-reader").onGloballyPositioned { layout ->
+                val hostFrame = Rect().also(host::getWindowVisibleDisplayFrame)
+                val hostOrigin = IntArray(2).also(host::getLocationOnScreen)
+                val dialogOrigin = IntArray(2).also(dialogView::getLocationOnScreen)
+                val bars = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                val bottomInset = ViewCompat.getRootWindowInsets(host)
+                    ?.getInsetsIgnoringVisibility(bars)?.bottom ?: 0
+                val safeBottom = minOf(hostFrame.bottom, hostOrigin[1] + host.height - bottomInset)
+                if (host.height > 0 && safeBottom > dialogOrigin[1]) {
+                    clippedBottomPx = (dialogOrigin[1] + layout.size.height - safeBottom)
+                        .coerceIn(0, layout.size.height)
+                }
+            },
+            color = CinemaBlack,
+        ) {
+            Column(Modifier.fillMaxSize().padding(bottom = with(density) { clippedBottomPx.toDp() })) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.ArrowBack, "Back to ideas", tint = ProjectorIvory) }
                     Text("Idea", modifier = Modifier.weight(1f), color = ProjectorIvory, fontSize = 20.sp, fontWeight = FontWeight.Bold)
