@@ -304,6 +304,8 @@ case "${1:-}" in
     adb logcat -d -s BacklotOutputQA:E BacklotWorkspace:W AndroidRuntime:E | tee output/d33/runtime/learning-diagnostics.txt
     ;;
   studio-output-native)
+    run_one derivativeFooterSavesOnlySelectedOutputScript 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#derivativeFooterSavesOnlySelectedOutputScript'
+    run_one localIdeaCaptureConvertsAndReopensExactWorkingStudio 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#localIdeaCaptureConvertsAndReopensExactWorkingStudio'
     run_one cutSaveRecoversExactDraftAndChangesOnlyEditVersions 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#cutSaveRecoversExactDraftAndChangesOnlyEditVersions'
     run_one learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive'
     ;;
