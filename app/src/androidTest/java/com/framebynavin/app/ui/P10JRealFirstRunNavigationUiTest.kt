@@ -325,7 +325,17 @@ class P10JRealFirstRunNavigationUiTest {
                     4 -> "idea-reader-reopen"
                     else -> null
                 }
-                if (evidence != null) saveReaderScreenshot(instrumentation, evidence)
+                if (evidence != null) {
+                    rule.waitUntil(5_000L) {
+                        instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() ==
+                            instrumentation.targetContext.packageName && button.isDisplayed()
+                    }
+                    rule.waitForIdle()
+                    // Wait for the already-closed system overlay's exit frame.
+                    android.os.SystemClock.sleep(300)
+                    button.assertIsDisplayed().assertIsEnabled()
+                    saveReaderScreenshot(instrumentation, evidence)
+                }
                 button.performTouchInput { click() }
             } catch (failure: AssertionError) {
                 recordReaderFailure(instrumentation, reader)
