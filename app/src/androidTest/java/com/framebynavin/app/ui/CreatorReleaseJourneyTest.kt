@@ -84,6 +84,12 @@ class CreatorReleaseJourneyTest {
             StudioAuditCapture.save("publish-studio", compose)
             click(hasText("CONFIRM PUBLICATION") and hasClickAction())
             await(hasTestTag("publish-action-url"))
+            val cancel = hasText("CANCEL") and hasClickAction() and hasAnyAncestor(isDialog())
+            compose.onNode(cancel).assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+            compose.onNodeWithTag("publish-action-url").assertDoesNotExist()
+            assertEquals("Cancelling publication cannot mutate the saved project", cut, stored(project.id))
+            click(hasText("CONFIRM PUBLICATION") and hasClickAction())
+            await(hasTestTag("publish-action-url"))
             compose.waitForIdle()
             StudioAuditCapture.save("publish-confirmation", compose)
             compose.onNodeWithTag("publish-action-url").performScrollTo().performTextReplacement(link)
