@@ -308,6 +308,14 @@ case "${1:-}" in
     done
     find output/d33/runtime/screens -type f -name '*.png' -print | sort | tee output/d33/runtime/screen-inventory.txt
     ;;
+  studio-real-idea-continuous)
+    run_one realIdeaThroughNativeCreatorWorkspacesAndLearningKeepsCanonicalProject 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#realIdeaThroughNativeCreatorWorkspacesAndLearningKeepsCanonicalProject'
+    mkdir -p output/d33/runtime/screens/real-idea
+    adb pull "/sdcard/Android/data/$pkg/files/studio-audit/." output/d33/runtime/screens/real-idea/ || failed=1
+    for name in idea-reader-create idea-reader-reopen idea-journey-research publish-confirmation idea-journey-learning; do
+      test -s "output/d33/runtime/screens/real-idea/$name.png" || failed=1
+    done
+    ;;
   studio-continuous)
     run_one briefResearchScriptAndPreparationStayConnectedWithoutAdvancingWorkflow 'com.framebynavin.app.ui.CreatorPreparationJourneyTest#briefResearchScriptAndPreparationStayConnectedWithoutAdvancingWorkflow'
     run_one preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites 'com.framebynavin.app.ui.CreatorReleaseJourneyTest#preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites'
