@@ -104,6 +104,19 @@ warm_launch() {
   return 1
 }
 
+idea_reader_journey() {
+  run_one localIdeaCaptureConvertsAndReopensExactWorkingStudio 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#localIdeaCaptureConvertsAndReopensExactWorkingStudio'
+  # Pull while the disposable profile still holds the live window captures.
+  if grep -Fq 'PASS: localIdeaCaptureConvertsAndReopensExactWorkingStudio' output/d33/runtime/result.txt; then
+    for name in idea-reader-create idea-reader-reopen; do
+      adb pull "/sdcard/Android/data/$pkg/files/studio-audit/$name.png" "output/d33/runtime/$name.png" || failed=1
+      test -s "output/d33/runtime/$name.png" || failed=1
+    done
+  else
+    adb pull "/sdcard/Android/data/$pkg/files/studio-audit/idea-reader-failure.png" output/d33/runtime/idea-reader-failure.png || true
+  fi
+}
+
 case "${1:-}" in
   staged)
     run_one explicitIntentSurvivesInterruptedConversionAndRetry 'com.framebynavin.app.data.V185IdeaProjectConversionTest#explicitIntentSurvivesInterruptedConversionAndRetry'
@@ -305,15 +318,28 @@ case "${1:-}" in
     ;;
   studio-output-native)
     run_one derivativeFooterSavesOnlySelectedOutputScript 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#derivativeFooterSavesOnlySelectedOutputScript'
-    run_one localIdeaCaptureConvertsAndReopensExactWorkingStudio 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest#localIdeaCaptureConvertsAndReopensExactWorkingStudio'
-    # Preserve diagnostics from inside the still-open reader before the next
-    # run_one clears the disposable emulator package.
-    if grep -Fq 'FAIL: localIdeaCaptureConvertsAndReopensExactWorkingStudio' output/d33/runtime/result.txt; then
-      adb pull "/sdcard/Android/data/$pkg/files/studio-audit/idea-reader-failure.png" \
-        output/d33/runtime/idea-reader-failure.png || true
-    fi
+    idea_reader_journey
     run_one cutSaveRecoversExactDraftAndChangesOnlyEditVersions 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#cutSaveRecoversExactDraftAndChangesOnlyEditVersions'
     run_one learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive'
+    ;;
+  studio-compact-large-text)
+    # Compact portrait, normal display density, enlarged system text.
+    adb shell wm size 1080x1750
+    adb shell settings put system font_scale 1.30
+    adb shell wm size | tee output/d33/runtime/compact-size.txt
+    grep -Fq 'Override size: 1080x1750' output/d33/runtime/compact-size.txt
+    adb shell wm density | tee output/d33/runtime/compact-density.txt
+    adb shell settings get system font_scale | tr -d '\r' | tee output/d33/runtime/compact-font-scale.txt
+    grep -Eq '^1\.30?$' output/d33/runtime/compact-font-scale.txt
+    idea_reader_journey
+    run_one preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow'
+    run_one derivativeFooterSavesOnlySelectedOutputScript 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#derivativeFooterSavesOnlySelectedOutputScript'
+    mkdir -p output/d33/runtime/screens/compact
+    run_one preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites 'com.framebynavin.app.ui.CreatorReleaseJourneyTest#preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites'
+    adb pull "/sdcard/Android/data/$pkg/files/studio-audit/." output/d33/runtime/screens/compact/ || failed=1
+    test -s output/d33/runtime/screens/compact/publish-confirmation.png || failed=1
+    adb shell wm size reset
+    adb shell settings delete system font_scale >/dev/null
     ;;
   studio-output-cleanup)
     run_one exactOutputCleanupPreservesOlderAndNewerRevisionDrafts 'com.framebynavin.app.data.D33OutputDraftEpochTest#exactOutputCleanupPreservesOlderAndNewerRevisionDrafts'
