@@ -1,6 +1,10 @@
 package com.framebynavin.app.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import java.io.File
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -64,8 +68,33 @@ class CreatorReleaseJourneyTest {
             await(hasTestTag("cw4-new-cut-label"))
             compose.waitForIdle()
             StudioAuditCapture.save("output-craft", compose)
-            compose.onNodeWithTag("cw4-new-cut-label").performScrollTo().performTextReplacement(label)
-            compose.onNodeWithTag("cw4-save-cut").assertIsDisplayed().assertIsEnabled().performClick()
+            val labelField = compose.onNodeWithTag("cw4-new-cut-label").performScrollTo()
+            val compactLargeText = context.resources.configuration.fontScale >= 1.25f
+            if (compactLargeText) {
+                labelField.assertIsDisplayed().performTouchInput { click() }
+                // Text replacement alone does not prove an IME was open.
+                compose.waitUntil(8_000L) {
+                    var open = false
+                    scenario.onActivity { activity ->
+                        open = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    }
+                    open
+                }
+            }
+            labelField.performTextReplacement(label)
+            val saveCut = compose.onNodeWithTag("cw4-save-cut").assertIsDisplayed().assertIsEnabled()
+            if (compactLargeText) {
+                val instrumentation = InstrumentationRegistry.getInstrumentation()
+                val folder = checkNotNull(context.getExternalFilesDir("studio-audit"))
+                val screenshot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+                File(folder, "output-footer-ime.png").outputStream().use {
+                    check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                saveCut.performTouchInput { click() }
+            } else {
+                saveCut.performClick()
+            }
             val cut = nextRevision(project.id, before.workspace.revision)
             assertEquals(label, cut.workspace.editVersions.single().label)
             assertEquals(before.workspace, cut.workspace.copy(revision = before.workspace.revision,
@@ -74,7 +103,11 @@ class CreatorReleaseJourneyTest {
             compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
             compose.waitForIdle()
             StudioAuditCapture.save("output-saved-cut", compose)
-            click(hasContentDescription("Back to project") and hasClickAction(), scroll = false)
+            val back = hasContentDescription("Back to project") and hasClickAction()
+            // The header is inside Output's scroll body, above the saved cut.
+            await(back and isEnabled())
+            compose.onNode(back).performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .performTouchInput { click() }
             val discard = hasText("DISCARD & CLOSE") and hasClickAction() and hasAnyAncestor(isDialog())
             val hub = hasText("WORKING STUDIO")
             // A clean save can close directly. If pending editor state
