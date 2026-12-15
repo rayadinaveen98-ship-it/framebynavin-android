@@ -93,7 +93,7 @@ class D33NativePreparationJourneyTest {
             await(hasTestTag("cw3-stage-desk"))
             await(hasText("PREPARATION DESK · STAGE WORK"))
             compose.onNodeWithTag("cw3-stage-notes").performScrollTo().performTextReplacement(notes)
-            click(hasTestTag("cw3-save-stage"))
+            click(hasTestTag("cw3-save-stage"), scroll = false)
             await(hasTestTag("d33-preparation-desk"))
         }
         val after = stored(task.id)
@@ -159,7 +159,7 @@ class D33NativePreparationJourneyTest {
             await(hasTestTag("cw3-stage-desk"))
             await(hasText("PREPARATION DESK · STAGE WORK"))
             compose.onNodeWithTag("cw3-stage-notes").assertTextContains(notes)
-            click(hasTestTag("cw3-save-stage"))
+            click(hasTestTag("cw3-save-stage"), scroll = false)
             await(hasTestTag("d33-preparation-desk"))
         }
         val after = stored(task.id)
@@ -249,7 +249,7 @@ class D33NativePreparationJourneyTest {
             click(hasTestTag("d33-edit-stage-structure"))
             await(hasTestTag("cw3-stage-desk"))
             compose.onNodeWithTag("cw3-stage-notes").performScrollTo().performTextReplacement(notes)
-            click(hasTestTag("cw3-save-stage"))
+            click(hasTestTag("cw3-save-stage"), scroll = false)
             await(hasText("Review other unsaved work"))
             await(hasText("Plan & Produce · Pending draft at this project revision"))
             assertEquals(before.workspace, stored(task.id).workspace)
