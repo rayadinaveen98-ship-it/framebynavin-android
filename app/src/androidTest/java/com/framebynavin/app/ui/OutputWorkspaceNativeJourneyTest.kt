@@ -76,6 +76,37 @@ class OutputWorkspaceNativeJourneyTest {
         assertNull(drafts.load(task.id, "out", before.workspace.revision))
     }
 
+    @Test fun derivativeFooterSavesOnlySelectedOutputScript() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val base = project()
+        val derivative = CreatorPublishWorkflow.ensureGate(CreatorDeliverable(
+            id = "short", platform = "Instagram", format = "Reel", title = "QA derivative",
+            parentDeliverableId = "out", status = CreatorDeliverableStatus.PLANNED,
+        ))
+        val task = base.copy(workspace = base.workspace.copy(
+            deliverables = base.workspace.deliverables + derivative))
+        runBlocking { TaskStore(context).save(listOf(task)) }
+        val before = stored(task.id)
+        val narration = "QA independent derivative narration"
+        open(task, "cw4-output-craft-entry") {
+            await(hasText("Instagram · Reel"))
+            compose.onNodeWithText("Instagram · Reel").performScrollTo().performClick()
+            await(hasTestTag("cw4-narration"))
+            compose.onNodeWithTag("cw4-narration").performScrollTo().performTextReplacement(narration)
+            await(hasTestTag("cw4-save-script"))
+            compose.onNodeWithTag("cw4-save-script").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("cw4-save-cut").assertDoesNotExist()
+            assertEquals(before.workspace, stored(task.id).workspace)
+            compose.onNodeWithTag("cw4-save-script").performClick()
+            compose.waitUntil(15_000L) { stored(task.id).workspace.revision == before.workspace.revision + 1L }
+        }
+        val after = stored(task.id)
+        assertEquals(narration, after.workspace.outputScripts.single { it.deliverableId == "short" }.narration)
+        assertEquals(before.workspace, after.workspace.copy(revision = before.workspace.revision,
+            outputScripts = before.workspace.outputScripts))
+        assertEquals(before.workflowStageIndex, after.workflowStageIndex)
+    }
+
     @Test fun learningConflictRetainsSubmittedReflectionAndEarlierReviewIsNonDestructive() {
         HardeningTestEnvironment.requireCiEmulator()
         val task = project(published = true)
