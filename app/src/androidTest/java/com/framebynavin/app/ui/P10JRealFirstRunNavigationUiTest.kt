@@ -10,6 +10,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.framebynavin.app.data.IdeaVaultStore
+import com.framebynavin.app.data.IdeaStatus
+import com.framebynavin.app.data.TaskStore
+import com.framebynavin.app.data.ProjectAttentionPlan
+import com.framebynavin.app.data.ContentArchetypeRegistry
+import kotlinx.coroutines.runBlocking
+import java.util.UUID
+import org.junit.Assert.assertFalse
 import com.framebynavin.app.MainActivity
 import com.framebynavin.app.data.CreatorModeRegistry
 import com.framebynavin.app.data.CreatorPlatformRegistry
@@ -256,6 +267,129 @@ class P10JRealFirstRunNavigationUiTest {
         openExternal(PersonalDeliveryContract.ACTION_OPEN_PERSONAL)
         awaitTag("v2232-personal-space-switcher", timeoutMs = 30_000L)
         noOnboardingLoop()
+    }
+
+    /** Actual local guest capture -> durable conversion -> real workspace -> reopen.
+     * Separate from injected Home fixtures and store-level conversion tests.
+     * CI must pm-clear the disposable Lab package before this method. */
+    @Test fun localIdeaCaptureConvertsAndReopensExactWorkingStudio() {
+        HardeningTestEnvironment.requireCiEmulator()
+        val context = rule.activity.applicationContext
+        val title = "QA film idea " + UUID.randomUUID().toString().take(8)
+        val notes = "Compare two camera movements before writing the analysis."
+        val mode = "film_entertainment"
+        val archetype = ContentArchetypeRegistry.suggestedForMode(mode).first().id
+        fun ideas() = runBlocking { IdeaVaultStore(context).load() }
+        fun projects() = runBlocking { TaskStore(context).load() }
+        fun clickTag(tag: String, scroll: Boolean = false) {
+            awaitTag(tag)
+            val node = rule.onNodeWithTag(tag)
+            if (scroll) node.performScrollTo()
+            node.assertIsDisplayed().assertIsEnabled().performClick()
+        }
+        fun openReader() {
+            awaitText(title)
+            rule.onNode(hasText(title) and hasClickAction()).performScrollTo().performClick()
+            awaitTag("p6-idea-reader")
+            rule.onNodeWithText(notes).assertExists()
+        }
+        fun assertStudio() {
+            awaitText("WORKING STUDIO")
+            rule.onNodeWithText(title).assertIsDisplayed()
+            rule.onNodeWithContentDescription("Close project").assertIsDisplayed()
+        }
+        fun closeStudio() {
+            rule.onNodeWithContentDescription("Close project").performClick()
+            awaitTag("p6-idea-reader-project")
+        }
+        finishLocalSetup(V145SelectableGuides.first())
+        rule.onNodeWithTag("p6-tour-maybe-later").performClick()
+        awaitHomeReminderHub()
+        val beforeProjects = projects().associateBy { it.id }
+        val beforeIdeas = ideas().associateBy { it.id }
+        try {
+            rule.onNodeWithContentDescription("Ideas").performClick()
+            rule.onNodeWithContentDescription("New idea").performClick()
+            awaitTag("v2203-new-idea-title")
+            rule.waitUntil(15_000L) {
+                rule.onAllNodes(hasTestTag("v2203-new-idea-title") and isEnabled())
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("v2203-new-idea-title").performTextReplacement(title)
+            clickTag("p6-new-idea-notes-section", scroll = true)
+            rule.onNode(hasText("Notes") and hasSetTextAction()).performScrollTo()
+                .performTextReplacement(notes)
+            clickTag("v2203-new-idea-save")
+            rule.waitUntil(30_000L) { ideas().any { it.title == title } }
+            val captured = ideas().single { it.title == title }
+            assertEquals(notes, captured.notes)
+            assertTrue(captured.projectTaskId.isBlank())
+            assertEquals(beforeProjects, projects().associateBy { it.id })
+            openReader()
+            clickTag("p6-idea-reader-project")
+            clickTag("conversion-identity", scroll = true)
+            clickTag("conversion-mode-" + mode, scroll = true)
+            clickTag("conversion-type-" + archetype, scroll = true)
+            clickTag("conversion-unscheduled", scroll = true)
+            clickTag("conversion-cancel")
+            assertEquals(beforeProjects, projects().associateBy { it.id })
+            assertTrue(ideas().single { it.id == captured.id }.projectTaskId.isBlank())
+            clickTag("p6-idea-reader-project")
+            clickTag("conversion-identity", scroll = true)
+            clickTag("conversion-mode-" + mode, scroll = true)
+            clickTag("conversion-type-" + archetype, scroll = true)
+            clickTag("conversion-unscheduled", scroll = true)
+            clickTag("conversion-create")
+            assertStudio()
+            rule.waitUntil(30_000L) {
+                ideas().any { it.id == captured.id && it.projectTaskId.isNotBlank() }
+            }
+            val linked = ideas().single { it.id == captured.id }
+            val project = projects().single { it.id == linked.projectTaskId }
+            assertEquals(IdeaStatus.CONVERTED, linked.status)
+            assertEquals(notes, linked.notes)
+            assertEquals(title, project.title)
+            assertTrue(project.notes.contains(notes))
+            assertEquals(mode, project.contentDna.creatorModeId)
+            assertEquals(archetype, project.contentDna.archetypeId)
+            assertEquals(0L, project.dueAtMillis)
+            assertFalse(project.reminderEnabled)
+            assertEquals(ProjectAttentionPlan.OFF, project.attentionPlan)
+            assertEquals(beforeProjects, projects().filterNot { it.id == project.id }.associateBy { it.id })
+            assertEquals(beforeIdeas, ideas().filterNot { it.id == captured.id }.associateBy { it.id })
+            closeStudio()
+            rule.onNodeWithTag("p6-idea-reader-project").assertTextContains("OPEN PROJECT")
+            clickTag("p6-idea-reader-project")
+            assertStudio()
+            closeStudio()
+            rule.onNodeWithContentDescription("Back to ideas").performClick()
+            rule.activityRule.scenario.recreate()
+            awaitHomeReminderHubOrIdeas()
+            if (rule.onAllNodesWithContentDescription("New idea").fetchSemanticsNodes().isEmpty()) {
+                rule.onNodeWithContentDescription("Ideas").performClick()
+            }
+            openReader()
+            clickTag("p6-idea-reader-project")
+            assertStudio()
+            assertEquals(project.id, ideas().single { it.id == captured.id }.projectTaskId)
+            assertEquals(project, projects().single { it.id == project.id })
+            assertEquals(beforeProjects.size + 1, projects().size)
+            closeStudio()
+        } finally {
+            // On failure, return to the controlled MainActivity so scenario
+            // teardown cannot mask the original assertion. No user data cleanup.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<ContentWorkspaceActivity>().forEach { it.finish() }
+            }
+        }
+    }
+
+    private fun awaitHomeReminderHubOrIdeas() {
+        rule.waitUntil(60_000L) {
+            rule.onAllNodesWithContentDescription("New idea").fetchSemanticsNodes().isNotEmpty() ||
+                rule.onAllNodesWithText("REMINDER HUB", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun awaitText(text: String) {
