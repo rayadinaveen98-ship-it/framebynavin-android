@@ -57,13 +57,14 @@ class OutputWorkspaceNativeJourneyTest {
         val label = "QA recovered rough cut"
         open(task, "cw4-output-craft-entry") { scenario ->
             await(hasTestTag("cw4-new-cut-label"))
+            compose.onNodeWithTag("cw4-save-cut").assertIsDisplayed().assertIsNotEnabled()
             compose.onNodeWithTag("cw4-new-cut-label").performScrollTo().performTextReplacement(label)
             compose.waitUntil(15_000L) { drafts.load(task.id, "out", before.workspace.revision)?.versionLabel == label }
             assertEquals(before.workspace, stored(task.id).workspace)
             scenario.recreate()
             await(hasTestTag("cw4-new-cut-label"))
             compose.onNodeWithTag("cw4-new-cut-label").assertTextContains(label)
-            click("cw4-save-cut")
+            compose.onNodeWithTag("cw4-save-cut").assertIsDisplayed().assertIsEnabled().performClick()
             compose.waitUntil(15_000L) { stored(task.id).workspace.revision == before.workspace.revision + 1L }
             await(hasText(label))
         }
