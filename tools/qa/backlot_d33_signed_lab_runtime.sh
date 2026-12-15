@@ -341,7 +341,13 @@ case "${1:-}" in
     grep -Eq '^1\.30?$' output/d33/runtime/compact-font-scale.txt
     idea_reader_journey
     run_one preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow'
+    adb pull "/sdcard/Android/data/$pkg/files/studio-audit/stage-work-ime.png" "output/d33/runtime/stage-work-ime.png" || failed=1
     run_one derivativeFooterSavesOnlySelectedOutputScript 'com.framebynavin.app.ui.OutputWorkspaceNativeJourneyTest#derivativeFooterSavesOnlySelectedOutputScript'
+    if grep -Fq 'PASS: derivativeFooterSavesOnlySelectedOutputScript' output/d33/runtime/result.txt; then
+      adb pull "/sdcard/Android/data/$pkg/files/studio-audit/derivative-footer-ime.png" output/d33/runtime/derivative-footer-ime.png || failed=1
+    else
+      adb pull "/sdcard/Android/data/$pkg/files/studio-audit/derivative-footer-failure.png" output/d33/runtime/derivative-footer-failure.png || true
+    fi
     mkdir -p output/d33/runtime/screens/compact
     run_one preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites 'com.framebynavin.app.ui.CreatorReleaseJourneyTest#preparedOutputTravelsFromCutToRecordedPublicationAndLearningWithoutCrossProjectWrites'
     adb pull "/sdcard/Android/data/$pkg/files/studio-audit/." output/d33/runtime/screens/compact/ || failed=1
@@ -357,6 +363,7 @@ case "${1:-}" in
     ;;
   studio-stage-footer)
     run_one preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#preparationStageSaveReturnsToDeskWithoutAdvancingWorkflow'
+    adb pull "/sdcard/Android/data/$pkg/files/studio-audit/stage-work-final.png" "output/d33/runtime/stage-work-final.png" || failed=1
     run_one dirtyPreparationStageRecoversExactOwnerAfterRecreation 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#dirtyPreparationStageRecoversExactOwnerAfterRecreation'
     run_one stageConflictRetainsBothDraftsAndEarlierStageReviewIsNonDestructive 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#stageConflictRetainsBothDraftsAndEarlierStageReviewIsNonDestructive'
     run_one closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation 'com.framebynavin.app.ui.D33NativePreparationJourneyTest#closedPreparationReaderShowsTasksAndMaterialsWithoutEditorOrMutation'
