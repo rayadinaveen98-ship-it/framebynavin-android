@@ -732,7 +732,20 @@ class P10JRealFirstRunNavigationUiTest {
         } else {
             // A tablet sheet occupies only part of the screen. Capture the
             // presented Android window including the visible sheet and context.
-            rule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+            val sheet = rule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+            // PixelCopy waits for the sheet's separate window to draw. A raw
+            // display grab immediately after a semantics assertion can miss it.
+            val committedSheet = sheet.captureToImage().asAndroidBitmap()
+            try {
+                assertTrue(committedSheet.width >= 200 && committedSheet.height >= 200)
+                val pixels = IntArray(committedSheet.width * committedSheet.height)
+                committedSheet.getPixels(pixels, 0, committedSheet.width, 0, 0, committedSheet.width, committedSheet.height)
+                assertTrue("Sheet capture must contain drawn content",
+                    pixels.asSequence().distinct().take(33).count() >= 33)
+                File(folder, "$scene-window.png").outputStream().use {
+                    assertTrue(committedSheet.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+            } finally { committedSheet.recycle() }
             checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         }
         try {

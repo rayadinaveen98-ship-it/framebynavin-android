@@ -72,6 +72,9 @@ case "${1:-}" in
     grep -Fxq "Override size: 1600x2200" "$out/tablet-size.txt"
     grep -Fxq "Override density: 240" "$out/tablet-density.txt"
     run_one 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest' 'phase4MiraSetupAndHomeKeepTheSameIdentity' 'phase4-native' 'mira-companion,mira-setup,mira-home,mira-home-companion'
+    sheet_window="$out/screens/mira-home-companion-window.png"
+    adb pull "/sdcard/Android/data/$target/files/phase4-native/mira-home-companion-window.png" "$sheet_window" || failed=1
+    python3 -c 'import pathlib,sys,struct; b=pathlib.Path(sys.argv[1]).read_bytes(); assert b.startswith(b"\x89PNG\r\n\x1a\n") and min(struct.unpack(">II",b[16:24]))>=200' "$sheet_window" || failed=1
     run_one 'com.framebynavin.app.ui.V197BottomNavigationUiTest' 'navigationBarIsOnscreenWithLargeAccessibilityFont'
     run_one 'com.framebynavin.app.ui.V197AdaptiveWorkspaceUiTest' 'scriptFooterActionsAreFullyInsideViewport'
     run_one 'com.framebynavin.app.ui.V190InsightsUiTest' 'connectedReportingPrecedesProgressAndPeriodRemainsInteractive' 'phase4-native' 'insights-channel-periods-overview,insights-progress-below-analytics'
