@@ -132,11 +132,16 @@ class Phase3HomeCompositionReviewTest {
         render(listOf(project()), fontScale = 2f)
         rule.onNodeWithTag("v215-project-entry").performScrollTo().assertExists()
         rule.onNodeWithTag("phase3-home-continue").performScrollTo().assertExists()
-        rule.onNodeWithText("CONTINUE\nWORK", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("CONTINUE WORK", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("v2202-next-move").assertDoesNotExist()
+        rule.onNodeWithTag("phase3-home-focus").assertDoesNotExist()
+        capture("phase4-bilingual-200-up-next-collapsed")
         rule.onNodeWithContentDescription(
             "Continue work on ఆలోచనలు · Why This Scene Works — Long English and Telugu cinema analysis",
         ).assertExists()
-        rule.onNodeWithTag("phase3-home-focus").performScrollTo().assertExists()
+        rule.onNodeWithTag("p4-up-next-details").performScrollTo().performClick()
+        rule.onNodeWithTag("phase3-home-focus").performScrollTo().assertIsDisplayed()
+        capture("phase4-bilingual-200-up-next-expanded")
         rule.onNodeWithText("START THIS MOVE", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("NO DEADLINE", useUnmergedTree = true).assertExists()
         assertScrollableHubAboveFloatingNavigation()
