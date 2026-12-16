@@ -304,11 +304,8 @@ jobs:
           heap-size: 512M
           disable-animations: true
           emulator-boot-timeout: 900
-          script: |
-            case "${{ matrix.suite }}" in
-              phase4-*) bash tools/qa/backlot_phase4_signed_lab_runtime.sh "${{ matrix.suite }}" ;;
-              *) bash tools/qa/backlot_d33_signed_lab_runtime.sh "${{ matrix.suite }}" ;;
-            esac
+          script: >-
+            case "${{ matrix.suite }}" in phase4-*) bash tools/qa/backlot_phase4_signed_lab_runtime.sh "${{ matrix.suite }}" ;; *) bash tools/qa/backlot_d33_signed_lab_runtime.sh "${{ matrix.suite }}" ;; esac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
