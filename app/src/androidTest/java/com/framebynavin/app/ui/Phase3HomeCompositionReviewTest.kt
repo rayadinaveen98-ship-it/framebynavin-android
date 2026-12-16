@@ -151,7 +151,9 @@ class Phase3HomeCompositionReviewTest {
     private fun capture(name: String) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         rule.waitForIdle()
-        val dir = File(context.filesDir, "phase3e-composition").apply { mkdirs() }
+        val dir = if (name.startsWith("phase4-")) {
+            checkNotNull(context.getExternalFilesDir("phase4-native"))
+        } else File(context.filesDir, "phase3e-composition").apply { mkdirs() }
         val file = File(dir, "$name.png")
         file.outputStream().use { stream ->
             assertTrue(rule.onRoot().captureToImage().asAndroidBitmap()
