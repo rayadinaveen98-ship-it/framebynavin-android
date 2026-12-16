@@ -3,20 +3,18 @@ package com.framebynavin.app.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -36,7 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real Home + real floating navigation, using read-only synthetic project fixtures. */
+/** Real Home and navigation in the current sibling dock layout, using synthetic project fixtures. */
 @RunWith(AndroidJUnit4::class)
 class Phase3HomeCompositionReviewTest {
     @get:Rule val rule = createBacklotComponentRule()
@@ -65,34 +63,26 @@ class Phase3HomeCompositionReviewTest {
                 LocalDensity provides Density(ambientDensity.density, fontScale),
             ) {
                 FrameByNavinTheme {
-                    val density = LocalDensity.current.density
-                    var clearance by remember {
-                        mutableFloatStateOf(V197BottomNavigationClearance.MINIMUM_DP)
-                    }
-                    Box(Modifier.fillMaxSize().background(CinemaBlack)) {
-                        PTodayScreen(
-                            creatorProfile = profile,
-                            tasks = projects,
-                            onAdd = {}, onStart = {}, onAdvance = {},
-                            onViewAllReminders = {}, onFocus = {},
-                            bottomNavigationClearance = clearance.dp,
-                        )
-                        PBottomNav(
-                            selected = PTab.TODAY,
-                            onSelect = {}, onCapture = {},
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .testTag("phase3e-floating-nav")
-                                .onGloballyPositioned { coordinates ->
-                                    val updated = V197BottomNavigationClearance.calculate(
-                                        rootHeightPx = coordinates.findRootCoordinates().size.height,
-                                        navigationTopPx = coordinates.positionInRoot().y,
-                                        density = density,
-                                    )
-                                    if (updated != clearance) clearance = updated
-                                },
-                        )
+                    Column(Modifier.fillMaxSize().background(CinemaBlack)) {
+                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("phase4e-home-viewport")) {
+                            PTodayScreen(
+                                creatorProfile = profile,
+                                tasks = projects,
+                                onAdd = {}, onStart = {}, onAdvance = {},
+                                onViewAllReminders = {}, onFocus = {},
+                                bottomNavigationClearance = 12.dp,
+                            )
+                        }
+                        Column(Modifier.fillMaxWidth().navigationBarsPadding().testTag("phase4e-dock")) {
+                            // Reserve the real shell's 48 dp Quick Actions band plus its top inset.
+                            Spacer(Modifier.height(52.dp))
+                            PBottomNav(
+                                selected = PTab.TODAY,
+                                onSelect = {}, onCapture = {},
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -100,11 +90,11 @@ class Phase3HomeCompositionReviewTest {
         rule.waitForIdle()
     }
 
-    private fun assertScrollableHubAboveFloatingNavigation() {
+    private fun assertScrollableHubAboveDock() {
         val hub = rule.onNodeWithTag("v219-reminder-home-entry")
         hub.performScrollTo()
         rule.waitForIdle()
-        val navTop = rule.onNodeWithTag("phase3e-floating-nav").getUnclippedBoundsInRoot().top
+        val navTop = rule.onNodeWithTag("phase4e-dock").getUnclippedBoundsInRoot().top
         repeat(5) {
             if (hub.getUnclippedBoundsInRoot().bottom + 4.dp < navTop) return@repeat
             rule.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }
@@ -122,7 +112,7 @@ class Phase3HomeCompositionReviewTest {
         rule.onNodeWithText("CREATE PROJECT").assertExists()
         rule.onNodeWithTag("phase3-home-continue").assertDoesNotExist()
         rule.onNodeWithTag("v215-project-entry").assertDoesNotExist()
-        assertScrollableHubAboveFloatingNavigation()
+        assertScrollableHubAboveDock()
         capture("empty-150")
     }
 
@@ -134,17 +124,28 @@ class Phase3HomeCompositionReviewTest {
         rule.onNodeWithText("CONTINUE WORK", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("v2202-next-move").assertDoesNotExist()
         rule.onNodeWithTag("phase3-home-focus").assertDoesNotExist()
+        assertActionAboveDock("phase3-home-continue")
         capture("phase4-bilingual-200-up-next-collapsed")
         rule.onNodeWithContentDescription(
             "Continue work on ఆలోచనలు · Why This Scene Works — Long English and Telugu cinema analysis",
         ).assertExists()
         rule.onNodeWithTag("p4-up-next-details").performScrollTo().performClick()
         rule.onNodeWithTag("phase3-home-focus").performScrollTo().assertIsDisplayed()
+        assertActionAboveDock("phase3-home-focus")
         capture("phase4-bilingual-200-up-next-expanded")
         rule.onNodeWithText("START THIS MOVE", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("NO DEADLINE", useUnmergedTree = true).assertExists()
-        assertScrollableHubAboveFloatingNavigation()
+        assertScrollableHubAboveDock()
         capture("bilingual-200")
+    }
+
+    private fun assertActionAboveDock(tag: String) {
+        val action = rule.onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val dock = rule.onNodeWithTag("phase4e-dock").getUnclippedBoundsInRoot()
+        val viewport = rule.onNodeWithTag("phase4e-home-viewport").getUnclippedBoundsInRoot()
+        assertTrue("Home viewport reaches behind its dock: $viewport / $dock", viewport.bottom <= dock.top + 1.dp)
+        assertTrue("$tag is clipped or reaches behind the dock: $action / $viewport",
+            action.top >= viewport.top - 1.dp && action.bottom <= viewport.bottom + 1.dp)
     }
 
     private fun capture(name: String) {
