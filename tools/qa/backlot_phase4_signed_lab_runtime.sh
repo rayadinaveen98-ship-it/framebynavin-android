@@ -57,6 +57,8 @@ case "${1:-}" in
   phase4-phone)
     adb shell wm size | tee "$out/phone-size.txt"
     adb shell wm density | tee "$out/phone-density.txt"
+    run_one 'com.framebynavin.app.ui.V145GuideAssetDecodeTest' 'everyActiveGuidePose_decodesOnAndroid'
+    run_one 'com.framebynavin.app.ui.V145GuideAssetDecodeTest' 'phase4DisplayPosesKeepDistinctIdentityAndTransparentFullSize'
     run_one 'com.framebynavin.app.ui.P10JRealFirstRunNavigationUiTest' 'localFirstRunThroughCreatorSetupAndReminderHubStaysOutOfOnboarding' 'phase4-native' 'spark-companion,spark-setup,spark-home'
     run_one 'com.framebynavin.app.ui.V294VisualAuditDeviceTest' 'personalMyDayEmpty' 'v294-visual-audit' '02-personal-my-day-empty,02b-personal-my-day-single-spaces'
     run_one 'com.framebynavin.app.ui.V190InsightsUiTest' 'connectedReportingPrecedesProgressAndPeriodRemainsInteractive' 'phase4-native' 'insights-channel-periods-overview,insights-progress-below-analytics'

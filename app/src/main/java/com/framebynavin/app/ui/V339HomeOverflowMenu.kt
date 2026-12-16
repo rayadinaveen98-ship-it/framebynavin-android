@@ -136,7 +136,7 @@ internal fun V339HomeOverflowMenu(
                 ) {
                     Image(
                         painter = painterResource(
-                            v144GuideDrawable(selectedGuide, CinePulseState.WAVE)),
+                            v4CompanionDisplayDrawable(selectedGuide, CinePulseState.WAVE)),
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize().graphicsLayer {

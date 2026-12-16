@@ -139,7 +139,7 @@ internal fun UX08CCompanionCelebration(
                     } else {
                         Image(
                             painter = painterResource(
-                                v144GuideDrawable(companion, CinePulseState.CELEBRATE)
+                                v4CompanionDisplayDrawable(companion, CinePulseState.CELEBRATE)
                             ),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,

@@ -3,7 +3,6 @@ package com.framebynavin.app.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import com.framebynavin.app.R
 
 /**
  * Companion artwork for PRIVATE expanded Android notifications.
@@ -20,11 +19,15 @@ internal object V390CompanionNotificationArt {
         val saved = context.applicationContext.getSharedPreferences(
             "backlot_character_identity_v151", Context.MODE_PRIVATE,
         ).getString("selected_character", null)
-        val drawable = if (saved == V144GuideIdentity.MIRA.name) {
-            R.drawable.guide_mira_welcome
+        val guide = if (saved == V144GuideIdentity.MIRA.name) {
+            V144GuideIdentity.MIRA
         } else {
-            R.drawable.guide_funny_welcome
+            V144GuideIdentity.FUNNY
         }
-        BitmapFactory.decodeResource(context.resources, drawable)
+        val drawable = v4CompanionDisplayDrawable(guide, CinePulseState.WAVE)
+        // Notifications do not need the full portrait resolution. Decode at 240 px,
+        // preserving the prior memory footprint and the existing monochrome small icon.
+        val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+        BitmapFactory.decodeResource(context.resources, drawable, options)
     }.getOrNull()
 }

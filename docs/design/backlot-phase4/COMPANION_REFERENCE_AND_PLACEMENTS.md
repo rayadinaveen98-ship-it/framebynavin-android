@@ -30,3 +30,9 @@ Record native screenshots at large portrait, small and compact sizes. Check foot
 - `guide_mira_present.webp` — `d9c83266c369fb2fef9a6ad6a0eb834015188593`
 - `guide_mira_think.webp` — `fbfa84cce21c4778b8dfc8c6143e5af1d96ce553`
 - `guide_mira_welcome.webp` — `e8617565e59e60c30617508d573ff8736d584050`
+
+## Phase 4 display set — 16 Dec 2026
+
+The [cutout proof on dark and pale surfaces](phase4-cutout-review.webp) is a source asset review, not Android evidence. Row pairs are Spark then Mira. Spark pose order: welcome, present, point, think, celebrate, listen. Mira: welcome, present, point, think, listen, celebrate. All 12 were reviewed after export for established faces, signature garments, pose, full shoes/hands, alpha edges, relative scale and warm light. The loose background pixel at the edge of the Mira source sheet is outside the exported listening pose.
+
+The versioned 480×480 display poses are separate from the eleven original resources, which are byte-identical. The original legacy/reference lookup is unchanged. Active raster images, first-run thumbnails, overflow and celebration use the same identity/pose map, and cold-start private notification art selects a 240 px decode of the current identity while retaining the existing preference and system small icon. No new preference or app feature. Android decode and actual phone/tablet-sized surfaces remain pending the exact signed gate.

@@ -42,7 +42,7 @@ internal fun V144RasterGuideCharacter(
     else modifier.v144PortraitMotion(direction, state)
 
     Image(
-        painter = painterResource(v144GuideDrawable(guide, state)),
+        painter = painterResource(v4CompanionDisplayDrawable(guide, state)),
         contentDescription = null,
         contentScale = ContentScale.Fit,
         modifier = poseModifier,
@@ -108,3 +108,27 @@ internal fun v144GuideDrawable(guide: V144GuideIdentity, state: CinePulseState):
     // Defensive fallback; Frame/Navi normally stay on their vector renderer.
     V144GuideIdentity.FRAME, V144GuideIdentity.NAVI -> R.drawable.guide_funny_welcome
 }
+
+/** Phase 4 portraits for active UI. The original v144 map is retained for legacy/reference checks. */
+@DrawableRes
+internal fun v4CompanionDisplayDrawable(guide: V144GuideIdentity, state: CinePulseState): Int =
+    when (guide) {
+        V144GuideIdentity.FUNNY -> when (state) {
+            CinePulseState.PRESENT -> R.drawable.guide_p4_spark_present
+            CinePulseState.POINT, CinePulseState.WALK, CinePulseState.NOD -> R.drawable.guide_p4_spark_point
+            CinePulseState.THINK -> R.drawable.guide_p4_spark_think
+            CinePulseState.LISTEN -> R.drawable.guide_p4_spark_listen
+            CinePulseState.SUCCESS, CinePulseState.CELEBRATE -> R.drawable.guide_p4_spark_celebrate
+            CinePulseState.IDLE, CinePulseState.LOOK, CinePulseState.WAVE,
+            CinePulseState.REST -> R.drawable.guide_p4_spark_welcome
+        }
+        V144GuideIdentity.MIRA -> when (state) {
+            CinePulseState.PRESENT -> R.drawable.guide_p4_mira_present
+            CinePulseState.POINT, CinePulseState.WALK -> R.drawable.guide_p4_mira_point
+            CinePulseState.THINK, CinePulseState.LOOK -> R.drawable.guide_p4_mira_think
+            CinePulseState.LISTEN, CinePulseState.NOD -> R.drawable.guide_p4_mira_listen
+            CinePulseState.SUCCESS, CinePulseState.CELEBRATE -> R.drawable.guide_p4_mira_celebrate
+            CinePulseState.IDLE, CinePulseState.WAVE, CinePulseState.REST -> R.drawable.guide_p4_mira_welcome
+        }
+        else -> v144GuideDrawable(guide, state)
+    }

@@ -148,7 +148,7 @@ jobs:
                           PreparationDeskPolicyTest=9, PreparationMaterialPolicyTest=9,
                           PreparationTaskPolicyTest=9, CreatorStageWorkPolicyTest=8)
           selectors = (base / "unit-selectors.txt").read_text().splitlines()
-          assert len(selectors) == 41 and len(set(selectors)) == 37, selectors
+          assert len(selectors) == 41 and len(set(selectors)) == 41, selectors
           phase4 = set("P5CompanionSelectionPolicyTest V199SparkMotionPolicyTest V280ReminderSnoozePolicyTest V225CreatorLateAudioPolicyTest V281PersonalPlaybackSettingsTest V282PersonalAutoRetryPolicyTest V283CreatorAutoRetryPolicyTest V279PersonalFullScreenPolicyTest V344UnifiedRestorePrecommitPolicyTest V191InsightsStabilityTest P7PersonalHomePolicyTest V197BottomNavigationClearanceTest ReminderExperienceMixPolicyTest V276ReminderMusicMixPolicyTest V178PlaybackLifecyclePolicyTest Phase1HabitVoicePlaybackPolicyTest".split())
           original_total = 0
           total = 0

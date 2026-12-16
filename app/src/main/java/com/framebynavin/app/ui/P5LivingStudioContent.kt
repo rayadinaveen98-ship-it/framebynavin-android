@@ -226,7 +226,7 @@ internal fun P5LivingStudioContent(
                                     Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center) {
-                                        Image(painterResource(v144GuideDrawable(guide, CinePulseState.WAVE)),
+                                        Image(painterResource(v4CompanionDisplayDrawable(guide, CinePulseState.WAVE)),
                                             contentDescription = null, contentScale = ContentScale.Fit,
                                             modifier = Modifier.size(40.dp))
                                         Spacer(Modifier.width(4.dp))

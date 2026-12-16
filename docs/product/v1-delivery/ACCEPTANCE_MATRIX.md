@@ -24,3 +24,5 @@ Previous #519 build/offline 13 methods PASS and #520 isolated SQL PASS; owner sm
 
 ## Dec 16 · Phase 4 exact-pair plan staged, not passed
 [Phase 4 acceptance ledger](PHASE4_ACCEPTANCE_LEDGER_20261216.md) records the approved refinements, baseline proof and planned exact-pair evidence for A01–A05 and A07–A13. Earlier verified baseline 49713980378 on 71738b91 is not a Phase 4 pass. Keep full-display and physical checks distinct from Compose-root emulator screenshots and audio behavior distinct from timing/mix policy tests. No release authorization or device acceptance recorded.
+
+Source selection: Spark/Mira 480 px assets reviewed on dark and light fields. Original poses preserved; native alpha/decode and live routes must pass on the exact signed Lab pair.
