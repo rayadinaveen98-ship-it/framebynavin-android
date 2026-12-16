@@ -31,9 +31,8 @@ internal object StudioAuditCapture {
     }
 
     @OptIn(ExperimentalTestApi::class)
-    fun save(name: String, compose: ComposeTestRule) {
+    fun save(name: String, compose: ComposeTestRule, expected: SemanticsMatcher = anchor(name)) {
         HardeningTestEnvironment.requireCiEmulator()
-        val expected = anchor(name)
         val directory = checkNotNull(InstrumentationRegistry.getInstrumentation().targetContext
             .getExternalFilesDir("studio-audit"))
         check(directory.isDirectory || directory.mkdirs())
