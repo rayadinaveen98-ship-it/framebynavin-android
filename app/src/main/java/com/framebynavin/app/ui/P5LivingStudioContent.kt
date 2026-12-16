@@ -106,17 +106,26 @@ private fun LivingStudioPortrait(
         Canvas(Modifier.fillMaxSize()) {
             val radius = minOf(size.width, size.height) * .46f
             if (radius > 0f) {
-                val center = Offset(size.width / 2f, size.height * .46f)
+                // A soft, off-axis warm key keeps dark fabric readable without
+                // changing either approved character's colors or face.
+                val center = Offset(size.width * .44f, size.height * .38f)
                 drawCircle(brush = Brush.radialGradient(
-                    listOf(accent.copy(alpha = .12f), accent.copy(alpha = 0f)),
-                    center = center, radius = radius), center = center, radius = radius)
-                drawCircle(accent.copy(alpha = .13f), center = center, radius = radius,
+                    listOf(accent.copy(alpha = .16f), accent.copy(alpha = .04f), accent.copy(alpha = 0f)),
+                    center = center, radius = radius * 1.25f),
+                    radius = radius * 1.25f, center = center)
+                val apertureCenter = Offset(size.width / 2f, size.height * .47f)
+                drawCircle(accent.copy(alpha = .08f), center = apertureCenter, radius = radius,
                     style = Stroke(width = 1.dp.toPx()))
-                drawCircle(accent.copy(alpha = .06f), center = center, radius = radius * .84f,
-                    style = Stroke(width = 1.dp.toPx()))
-                val floorSize = Size(size.width * .56f, size.height * .065f)
-                drawOval(accent.copy(alpha = .10f), topLeft = Offset(
-                    (size.width - floorSize.width) / 2f, size.height * .90f), size = floorSize)
+                val floorSize = Size(minOf(size.width, size.height) * .75f, size.height * .07f)
+                val floorCenter = Offset(size.width / 2f, size.height * .94f)
+                drawOval(
+                    brush = Brush.radialGradient(
+                        listOf(accent.copy(alpha = .12f), accent.copy(alpha = 0f)),
+                        center = floorCenter, radius = floorSize.width * .55f,
+                    ),
+                    topLeft = floorCenter - Offset(floorSize.width / 2f, floorSize.height / 2f),
+                    size = floorSize,
+                )
             }
         }
         Crossfade(targetState = guide to pose,
