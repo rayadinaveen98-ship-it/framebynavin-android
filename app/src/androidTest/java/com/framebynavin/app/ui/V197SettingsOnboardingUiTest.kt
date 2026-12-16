@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import com.framebynavin.app.data.CreatorOsSettings
 import org.junit.Assert.assertEquals
@@ -19,12 +18,12 @@ import org.junit.Test
 
 /** V197.3: display safety at accessible text size without invoking persistence. */
 class V197SettingsOnboardingUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
 
     @Test fun enlargedOnboardingFooterStacksActionsAndPreservesCallbacks() {
         val next = mutableIntStateOf(0)
         val back = mutableIntStateOf(0)
-        rule.setContent {
+        rule.mountBacklotComponent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.7f)) {
                 MaterialTheme {
@@ -54,7 +53,7 @@ class V197SettingsOnboardingUiTest {
     }
 
     @Test fun firstOnboardingStepDoesNotShowBackButton() {
-        rule.setContent {
+        rule.mountBacklotComponent {
             MaterialTheme {
                 V197OnboardingActions(
                     page = 0,
@@ -70,7 +69,7 @@ class V197SettingsOnboardingUiTest {
     }
 
     @Test fun settingsLastHomeRowCanScrollFullyIntoViewport() {
-        rule.setContent {
+        rule.mountBacklotComponent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
                 MaterialTheme {

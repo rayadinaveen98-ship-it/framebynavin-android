@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.framebynavin.app.data.*
@@ -22,7 +21,7 @@ import org.junit.runner.RunWith
 /** V221.5: test the ACTUAL SettingsHub route, dynamic preference and accessible actions. */
 @RunWith(AndroidJUnit4::class)
 class V2215CompanionAccessibilityUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
 
     private fun context() = InstrumentationRegistry.getInstrumentation().targetContext
 
@@ -56,7 +55,7 @@ class V2215CompanionAccessibilityUiTest {
     @Test fun liveSettingsPersonalizationRouteIncludesAccessibleOptOut() {
         HardeningTestEnvironment.requireCiEmulator()
         var enabled by mutableStateOf(true)
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V144SettingsHub(
                     settings = CreatorOsSettings(), tasks = emptyList(),
@@ -104,7 +103,7 @@ class V2215CompanionAccessibilityUiTest {
             taskId = "v2215-project",
         )
         var dismissals = 0
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V221CompanionSuggestionCard(
                     decision = decision, identity = V144GuideIdentity.FUNNY,
@@ -131,7 +130,7 @@ class V2215CompanionAccessibilityUiTest {
         var enabled by mutableStateOf(true)
         val store = V221CompanionDismissalStore(context())
         try {
-            rule.setContent {
+            rule.mountBacklotComponent {
                 FrameByNavinTheme {
                     Column {
                         V2215CompanionControls(

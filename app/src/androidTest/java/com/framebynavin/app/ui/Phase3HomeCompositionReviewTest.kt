@@ -20,7 +20,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -40,7 +39,7 @@ import org.junit.runner.RunWith
 /** Real Home + real floating navigation, using read-only synthetic project fixtures. */
 @RunWith(AndroidJUnit4::class)
 class Phase3HomeCompositionReviewTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
     private val profile = CreatorProfile(
         displayName = "Demo Creator",
         primaryCreatorMode = "Filmmaker",
@@ -60,7 +59,7 @@ class Phase3HomeCompositionReviewTest {
     )
 
     private fun render(projects: List<CreatorTask>, fontScale: Float) {
-        rule.setContent {
+        rule.mountBacklotComponent {
             val ambientDensity = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(ambientDensity.density, fontScale),

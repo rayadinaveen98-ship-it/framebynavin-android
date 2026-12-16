@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.framebynavin.app.data.CreatorProfile
@@ -25,7 +24,7 @@ import org.junit.runner.RunWith
 /** Genuine Compose Home on a disposable emulator; fixture data never writes the owner's stores. */
 @RunWith(AndroidJUnit4::class)
 class Phase3SmartNextMoveUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
     private val profile = CreatorProfile(
         displayName = "Demo Creator",
         primaryCreatorMode = "Filmmaker",
@@ -43,7 +42,7 @@ class Phase3SmartNextMoveUiTest {
     @Test fun overdueShowsActualDeadlineAndReasonNotStaleLegacyLabel() {
         HardeningTestEnvironment.requireCiEmulator()
         val task = project("overdue", System.currentTimeMillis() - 3_600_000L)
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = profile, tasks = listOf(task),
@@ -63,7 +62,7 @@ class Phase3SmartNextMoveUiTest {
     @Test fun missingDeadlineIsHonestAndNeverShowsFakeTodayOrTomorrow() {
         HardeningTestEnvironment.requireCiEmulator()
         val task = project("no-date", 0L, label = "Today").copy(priority = TaskPriority.NORMAL)
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = profile, tasks = listOf(task),
@@ -87,7 +86,7 @@ class Phase3SmartNextMoveUiTest {
         var projects by mutableStateOf(listOf(alpha, beta))
         var opened: String? = null
         var started = 0
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = profile, tasks = projects,

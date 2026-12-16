@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -32,7 +31,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class V294VisualAuditDeviceTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
     private val app get() =
         InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
 
@@ -63,7 +62,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun settingsHomeEmptyOwnerProfile() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V144SettingsHub(
                     settings = CreatorOsSettings(), tasks = emptyList(),
@@ -83,7 +82,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun personalMyDayEmpty() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V2232PersonalReminderHub(onClose = {}, onCreator = {})
             }
@@ -115,7 +114,7 @@ class V294VisualAuditDeviceTest {
         val db = Room.inMemoryDatabaseBuilder(app, V289SpacesDatabase::class.java).build()
         val mounted = mutableStateOf(true)
         try {
-            rule.setContent {
+            rule.mountBacklotComponent {
                 if (mounted.value) FrameByNavinTheme {
                     V289PersonalSpacesScreen(onClose = {}, databaseForTesting = db)
                 }
@@ -154,7 +153,7 @@ class V294VisualAuditDeviceTest {
         }
         val mounted = mutableStateOf(true)
         try {
-            rule.setContent {
+            rule.mountBacklotComponent {
                 if (mounted.value) FrameByNavinTheme {
                     V289PersonalSpacesScreen(onClose = {}, databaseForTesting = db)
                 }
@@ -176,7 +175,7 @@ class V294VisualAuditDeviceTest {
     }
     @Test fun creatorTodayEmpty() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = com.framebynavin.app.data.CreatorProfile(),
@@ -193,7 +192,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun ideaVaultEmpty() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V09IdeaVaultScreen(
                     ideas = emptyList(), onClose = null,
@@ -209,7 +208,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun contentCalendarEmpty() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V15ContentCalendarScreen(
                     tasks = emptyList(), weeklySlots = emptyList(),
@@ -223,7 +222,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun insightsDisconnected() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V11InsightsScreen(
                     creatorProfile = com.framebynavin.app.data.CreatorProfile(),
@@ -237,7 +236,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun dailyBriefEmpty() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V15DailyBriefScreen(
                     tasks = emptyList(), weeklySlots = emptyList(), onClose = {},
@@ -251,7 +250,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun personalSettingsAreUniversal() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V2232PersonalReminderHub(onClose = {}, onCreator = {})
             }
@@ -273,7 +272,7 @@ class V294VisualAuditDeviceTest {
     }
     @Test fun ownerChallengeStartsWithBlankTemplate() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme { V297ChallengeScreen(onClose = {}) }
         }
         rule.waitUntil(15_000) {
@@ -286,7 +285,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun ownerReminderGroupsStartUnpopulated() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme { V298ReminderGroupsScreen(onClose = {}) }
         }
         rule.waitUntil(15_000) {
@@ -300,7 +299,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun localBackupReadinessIsOwnerInitiatedNotAnAutomaticCloudClaim() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme { V299RecoveryReadinessPanel() }
         }
         rule.onNodeWithTag("v299-preflight-counts").assertDoesNotExist()
@@ -316,7 +315,7 @@ class V294VisualAuditDeviceTest {
 
     @Test fun encryptedBackupPanelDisclosesNoRestoreAndRequiresPassphrase() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme { V302EncryptedPersonalArchivePanel() }
         }
         rule.onNodeWithTag("v302-export-encrypted").assertIsNotEnabled()

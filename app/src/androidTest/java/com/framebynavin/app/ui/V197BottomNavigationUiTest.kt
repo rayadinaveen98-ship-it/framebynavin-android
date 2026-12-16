@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
@@ -16,10 +15,10 @@ import org.junit.Rule
 import org.junit.Test
 
 class V197BottomNavigationUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
 
     @Test fun navigationBarIsOnscreenWithLargeAccessibilityFont() {
-        rule.setContent {
+        rule.mountBacklotComponent {
             val current = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(current.density, 1.8f)) {
                 MaterialTheme {
@@ -47,7 +46,7 @@ class V197BottomNavigationUiTest {
 
     @Test fun bottomNavigationSwitchesTabsWithoutLosingSelection() {
         var selected = PTab.TODAY
-        rule.setContent {
+        rule.mountBacklotComponent {
             MaterialTheme {
                 PBottomNav(
                     selected = selected,

@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.framebynavin.app.data.CreatorProfile
@@ -25,7 +24,7 @@ import org.junit.runner.RunWith
 /** Actual PTodayScreen screenshots, synthetic input, no reminder scheduling or user data writes. */
 @RunWith(AndroidJUnit4::class)
 class V220HomeConsolidationUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
     private val profile = CreatorProfile(
         displayName = "Demo Creator",
         primaryCreatorMode = "Filmmaker",
@@ -35,7 +34,7 @@ class V220HomeConsolidationUiTest {
     )
 
     private fun render(tasks: List<CreatorTask>, onOpen: () -> Unit = {}) {
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = profile, tasks = tasks,
@@ -85,7 +84,7 @@ class V220HomeConsolidationUiTest {
             publishedAtMillis = if (done) now else 0L,
         )
         var projects by mutableStateOf(listOf(project("first", "Draft one · తెలుగు")))
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = profile,
@@ -125,7 +124,7 @@ class V220HomeConsolidationUiTest {
             platform = "YouTube", contentType = "Film", dueLabel = "Tomorrow",
             status = TaskStatus.PLANNED,
         )
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = profile,
@@ -177,7 +176,7 @@ class V220HomeConsolidationUiTest {
         var startCount = 0
         var opened = 0
         var focus = 0
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 PTodayScreen(
                     creatorProfile = profile,

@@ -1,7 +1,8 @@
 package com.framebynavin.app.personal
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import com.framebynavin.app.ui.createBacklotComponentRule
+import com.framebynavin.app.ui.mountBacklotComponent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.framebynavin.app.ui.theme.FrameByNavinTheme
 import org.junit.Rule
@@ -13,7 +14,7 @@ import java.time.LocalTime
 /** Synthetic UI only; private title and Done/Snooze cannot leak on keyguard. */
 @RunWith(AndroidJUnit4::class)
 class V279LockedPersonalAlertUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
     private val secret = PersonalReminder(
         id = "v279:private-synthetic",
         title = "VERY PRIVATE SYNTHETIC TITLE",
@@ -23,7 +24,7 @@ class V279LockedPersonalAlertUiTest {
     )
 
     @Test fun lockedScreenShowsOnlyGenericAlarmAndNoActions() {
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V2233PersonalAlertScreen(
                     reminder = secret, invalid = false, busy = false, error = null,
@@ -38,7 +39,7 @@ class V279LockedPersonalAlertUiTest {
     }
 
     @Test fun unlockedScreenRestoresSecureTitleAndActions() {
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V2233PersonalAlertScreen(
                     reminder = secret, invalid = false, busy = false, error = null,

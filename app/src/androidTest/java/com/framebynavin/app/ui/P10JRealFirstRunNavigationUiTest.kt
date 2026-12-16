@@ -165,6 +165,7 @@ class P10JRealFirstRunNavigationUiTest {
                 assertTrue(read(layouts))
                 assertEquals(1, layouts.single().lineCount)
                 val layout = layouts.single()
+                assertFalse("Back label is ellipsized", layout.isLineEllipsized(0))
                 assertFalse("Back label overflows: size=${layout.size}, constraints=${layout.layoutInput.constraints}, " +
                     "width=${layout.didOverflowWidth}, height=${layout.didOverflowHeight}", layout.hasVisualOverflow)
             }

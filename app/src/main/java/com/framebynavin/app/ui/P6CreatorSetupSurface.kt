@@ -443,8 +443,9 @@ internal fun P6CreatorSetupSurface(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = BacklotPrimaryText)) {
                             Icon(Icons.Outlined.ArrowBack, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Back", fontSize = 14.sp, lineHeight = 20.sp,
-                                maxLines = 1, softWrap = false)
+                            Text(text = androidx.compose.ui.text.AnnotatedString("Back"),
+                                fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {

@@ -13,7 +13,6 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
-import androidx.compose.ui.test.junit4.createComposeRule
 import com.framebynavin.app.ui.theme.FrameByNavinTheme
 import com.framebynavin.app.youtube.*
 import com.framebynavin.app.data.HardeningTestEnvironment
@@ -23,7 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class V190InsightsUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createBacklotComponentRule()
 
     private fun channel() = YouTubeAnalyticsSnapshot(
         channel = YouTubeChannelSnapshot("v190-ci-channel", "Channel", 22, 1000, 4, "uploads"),
@@ -42,7 +41,7 @@ class V190InsightsUiTest {
     @Test fun connectedReportingPrecedesProgressAndPeriodRemainsInteractive() {
         HardeningTestEnvironment.requireCiEmulator()
         var journeyOpens = 0
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 var days by remember { mutableIntStateOf(28) }
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -90,7 +89,7 @@ class V190InsightsUiTest {
 
     @Test fun defaultOverviewShowsMetricsAndExpandableDetailsWithoutNarrative() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     V172InsightsBody(channel(), emptyList(), emptyList(), emptyMap(),
@@ -108,7 +107,7 @@ class V190InsightsUiTest {
 
     @Test fun creatorMetricsKeepDeepToolsBehindDisclosure() {
         HardeningTestEnvironment.requireCiEmulator()
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     V172InsightsBody(channel(), emptyList(), emptyList(), emptyMap(),
@@ -135,7 +134,7 @@ class V190InsightsUiTest {
                 true, setOf("views", "estimatedRevenue", "estimatedAdRevenue"),
                 emptySet(), YouTubeDatasetState.EMPTY, YouTubeDatasetState.EMPTY, emptyList()),
         )
-        rule.setContent {
+        rule.mountBacklotComponent {
             FrameByNavinTheme {
                 V144YouTubeRevenueCard(data, YouTubeRevenuePeriod.TWENTY_EIGHT_DAYS,
                     accessEnabled = true, loading = false, error = null,
