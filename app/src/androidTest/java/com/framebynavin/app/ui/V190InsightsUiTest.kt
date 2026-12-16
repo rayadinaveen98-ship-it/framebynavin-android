@@ -9,6 +9,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.framebynavin.app.ui.theme.FrameByNavinTheme
 import com.framebynavin.app.youtube.*
@@ -63,10 +67,25 @@ class V190InsightsUiTest {
         rule.onNodeWithText("Content").assertExists()
         rule.onNodeWithText("Revenue").assertExists()
         rule.onNodeWithTag("p4-insights-period-28").assertIsSelected()
+        savePhase4InsightsVisual("insights-channel-periods-overview")
         rule.onNodeWithTag("p4-insights-period-7").performScrollTo().performClick().assertIsSelected()
         rule.onNodeWithTag("p4-insights-period-28").assertIsNotSelected()
-        rule.onNodeWithTag("p4-insights-progress").performScrollTo().assertIsDisplayed().performClick()
+        val progress = rule.onNodeWithTag("p4-insights-progress").performScrollTo().assertIsDisplayed()
+        savePhase4InsightsVisual("insights-progress-below-analytics")
+        progress.performClick()
         rule.runOnIdle { assertEquals(1, journeyOpens) }
+    }
+
+    private fun savePhase4InsightsVisual(name: String) {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = checkNotNull(app.getExternalFilesDir("phase4-native"))
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        try {
+            assertTrue(bitmap.width >= 200 && bitmap.height >= 200)
+            val file = File(folder, "$name.png")
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            assertTrue(file.length() > 10_000)
+        } finally { bitmap.recycle() }
     }
 
     @Test fun defaultOverviewShowsMetricsAndExpandableDetailsWithoutNarrative() {
