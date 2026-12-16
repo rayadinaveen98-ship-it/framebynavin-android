@@ -426,20 +426,27 @@ internal fun P6CreatorSetupSurface(
                         OutlinedButton(onClick = onBack, enabled = interactive,
                             modifier = m.heightIn(min = 48.dp).testTag("v197-onboarding-back"),
                             shape = RoundedCornerShape(13.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             border = BorderStroke(1.dp, BacklotBorder),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = BacklotPrimaryText)) {
                             Icon(Icons.Outlined.ArrowBack, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Back")
+                            Text("Back", maxLines = 1, softWrap = false)
                         }
                     }
-                    if (oneColumn && page > 0) {
-                        primary(Modifier.fillMaxWidth())
-                        back(Modifier.fillMaxWidth())
-                    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (page > 0) back(Modifier.weight(.38f))
-                        primary(Modifier.weight(1f))
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (page > 0 && (oneColumn || maxWidth < 304.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                primary(Modifier.fillMaxWidth())
+                                back(Modifier.fillMaxWidth())
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                if (page > 0) back(Modifier.width(112.dp))
+                                primary(Modifier.weight(1f))
+                            }
+                        }
                     }
                     if (onClose != null) TextButton(onClick = onClose, enabled = interactive,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("p10q-close-creator-setup-review")) {
