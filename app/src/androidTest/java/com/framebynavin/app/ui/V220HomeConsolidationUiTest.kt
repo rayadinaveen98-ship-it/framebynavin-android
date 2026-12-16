@@ -139,11 +139,14 @@ class V220HomeConsolidationUiTest {
             }
         }
         rule.onAllNodesWithText("UP NEXT", useUnmergedTree = true).assertCountEquals(1)
-        rule.onNodeWithTag("v2202-next-move").performScrollTo().assertExists()
+        rule.onNodeWithTag("v2202-next-move").assertDoesNotExist()
+        rule.onNodeWithTag("phase3-home-focus").assertDoesNotExist()
+        rule.onNodeWithTag("phase3-home-continue").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("VIEW DETAILS", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("WHY THIS MOVE", useUnmergedTree = true).assertDoesNotExist()
         capture("phase3-next-move-collapsed")
-        rule.onNodeWithTag("v2202-next-move").performClick()
+        rule.onNodeWithTag("p4-up-next-details").performScrollTo().performClick()
+        rule.onNodeWithTag("v2202-next-move").assertExists()
         rule.onNodeWithText("WHY THIS MOVE", useUnmergedTree = true)
             .performScrollTo().assertExists()
         rule.onNodeWithText("START THIS MOVE", useUnmergedTree = true).assertDoesNotExist()
@@ -158,6 +161,8 @@ class V220HomeConsolidationUiTest {
             assertEquals("Continue must not silently complete a stage", 0, advanceCount)
         }
         rule.onNodeWithTag("phase3-home-focus").assertExists()
+        rule.onNodeWithTag("p4-up-next-details").performScrollTo().performClick()
+        rule.onNodeWithTag("phase3-home-focus").assertDoesNotExist()
         rule.onNodeWithText("WORKING", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("MARK STEP DONE", useUnmergedTree = true).assertDoesNotExist()
     }
@@ -185,6 +190,9 @@ class V220HomeConsolidationUiTest {
             }
         }
         rule.onNodeWithTag("phase3-home-continue").performScrollTo().performClick()
+        rule.onNodeWithTag("phase3-home-focus").assertDoesNotExist()
+        rule.onNodeWithTag("p4-up-next-details").performScrollTo().performClick()
+        rule.onNodeWithText("IN PROGRESS", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("phase3-home-focus").performScrollTo().performClick()
         rule.runOnIdle {
             assertEquals(1, opened)
