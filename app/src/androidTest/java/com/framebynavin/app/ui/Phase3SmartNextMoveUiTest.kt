@@ -53,7 +53,8 @@ class Phase3SmartNextMoveUiTest {
             }
         }
         assertTrue(rule.onAllNodesWithText("OVERDUE", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        rule.onNodeWithTag("v2202-next-move").performScrollTo().performClick()
+        rule.onNodeWithTag("v2202-next-move").assertDoesNotExist()
+        rule.onNodeWithTag("p4-up-next-details").performScrollTo().performClick()
         rule.onNodeWithText("WHY THIS MOVE", useUnmergedTree = true).performScrollTo().assertExists()
         assertTrue(rule.onAllNodesWithText("The deadline has passed", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         capture("overdue-reason")
@@ -72,7 +73,8 @@ class Phase3SmartNextMoveUiTest {
             }
         }
         assertTrue(rule.onAllNodesWithText("NO DEADLINE", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        rule.onNodeWithTag("v2202-next-move").performScrollTo().performClick()
+        rule.onNodeWithTag("v2202-next-move").assertDoesNotExist()
+        rule.onNodeWithTag("p4-up-next-details").performScrollTo().performClick()
         assertTrue(rule.onAllNodesWithText("No deadline is set", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         capture("no-date-reason")
     }
