@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -48,20 +49,20 @@ import com.framebynavin.app.data.CreatorProfile
 import com.framebynavin.app.data.ProductionStyleRegistry
 import com.framebynavin.app.ui.theme.*
 
-private val titles = listOf("What do you create most?", "Where do you publish?",
-    "How do you usually create?", "What matters most right now?", "Reminders & alerts")
-private val tips = listOf("Let's shape your studio around the work you love.",
-    "Choose the places where your work meets its audience.",
-    "Every creator has their own process. Choose yours.",
-    "Give your creativity a clear direction.",
-    "Choose the reminder permissions you need.")
+private val titles = listOf("What do you create?", "Where do you publish?",
+    "How do you create?", "What are your goals?", "Reminders & alerts")
+private val tips = listOf("Pick your main type of work.",
+    "Choose at least one. This doesn't connect any accounts.",
+    "Choose up to six methods, or skip.",
+    "Pick up to three goals and a weekly target.",
+    "All permissions are optional.")
 private val setupPoses = listOf(CinePulseState.PRESENT, CinePulseState.LISTEN,
     CinePulseState.POINT, CinePulseState.THINK, CinePulseState.PRESENT)
-private val permissionLabels = listOf("Notifications", "On-time reminders",
-    "Show alerts on screen", "Remind me when the app is closed")
-private val permissionDetails = listOf("Allow Backlot to deliver reminder notifications.",
-    "Support precise reminder timing.", "Allow supported full-screen reminder alerts.",
-    "Review battery restrictions for reminders.")
+private val permissionLabels = listOf("Notifications", "Exact timing",
+    "Full-screen alerts", "Battery settings")
+private val permissionDetails = listOf("Show reminder notifications.",
+    "Allow Android to schedule reminders exactly.", "Show supported reminders full screen.",
+    "Review restrictions on background reminders.")
 
 @Composable
 private fun setupSupporting() = if (VisualExperiencePrefs.isLight) BacklotSecondaryText else P6OpeningPalette.supporting
@@ -103,13 +104,13 @@ private fun SetupChoice(
     onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null,
 ) {
     Surface(onClick = onClick, enabled = enabled,
-        modifier = modifier.heightIn(min = if (detail == null) 52.dp else 60.dp)
+        modifier = modifier.heightIn(min = if (detail.isNullOrBlank()) 48.dp else 56.dp)
             .semantics { this.selected = selected },
         shape = RoundedCornerShape(12.dp),
         color = if (selected) BacklotSurfaceSelected else BacklotSurface,
         border = BorderStroke(1.dp, if (selected) BacklotAccent else BacklotBorder),
     ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (icon != null) Icon(icon, contentDescription = null,
@@ -119,7 +120,7 @@ private fun SetupChoice(
                 Text(title, color = BacklotPrimaryText, fontSize = 14.sp,
                     lineHeight = 18.sp, fontWeight = FontWeight.Medium)
                 if (!detail.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(detail, color = setupSupporting(), fontSize = 12.sp, lineHeight = 17.sp)
                 }
             }
@@ -138,7 +139,7 @@ private fun SetupChip(title: String, selected: Boolean, enabled: Boolean = true,
         modifier = Modifier.heightIn(min = 48.dp).semantics { this.selected = selected },
         shape = RoundedCornerShape(10.dp), color = if (selected) BacklotSurfaceSelected else BacklotSurface,
         border = BorderStroke(1.dp, if (selected) BacklotAccent else BacklotBorder)) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+        Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (selected) {
                 Icon(Icons.Outlined.Check, null, tint = BacklotSecondaryAccent, modifier = Modifier.size(15.dp))
@@ -173,7 +174,7 @@ internal fun P6CreatorSetupSurface(
     val density = LocalDensity.current
     val guide = V144GuidePrefs.currentGuide
     val interactive = !transition.isRunning
-    val oneColumn = LocalDensity.current.fontScale >= 1.35f
+    val oneColumn = density.fontScale >= 1.35f || LocalConfiguration.current.screenWidthDp < 340
     val header: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -197,8 +198,8 @@ internal fun P6CreatorSetupSurface(
                     Box(Modifier.weight(1f).height(3.dp).background(color, RoundedCornerShape(3.dp)))
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth().heightIn(min = 108.dp),
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 96.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 transition.AnimatedContent(
@@ -226,7 +227,7 @@ internal fun P6CreatorSetupSurface(
                 // This companion slot never leaves composition during page changes.
                 // The first-run host matches it with the selection screen portrait.
                 Box(Modifier.size(width = if (oneColumn) 68.dp else 94.dp,
-                    height = if (oneColumn) 78.dp else 108.dp)
+                    height = if (oneColumn) 78.dp else 96.dp)
                     .p6SharedCompanion(guide), contentAlignment = Alignment.Center) {
                     Crossfade(targetState = setupPoses[page],
                         animationSpec = if (reduced) snap() else tween(220),
@@ -238,7 +239,7 @@ internal fun P6CreatorSetupSurface(
         }
     }
     val body: @Composable (Int) -> Unit = { shown ->
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val active = interactive && page == shown
             when (shown) {
                 0 -> {
@@ -270,13 +271,13 @@ internal fun P6CreatorSetupSurface(
                                     Text("TAILORED TO YOUR CRAFT", color = BacklotSecondaryAccent,
                                         fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
                                     SetupHint(selectedModeDefinition.description)
-                                    SetupHint("Your mode guides recommendations, never limits your projects.")
+                                    SetupHint("Guides suggestions. It won’t limit your projects.")
                                 }
                             }
                         }
                         HorizontalDivider(color = BacklotBorder)
                         SetupSectionTitle("Secondary modes", "${secondaryModes.size} / 3")
-                        SetupHint("Optional. Select up to three other modes.")
+                        SetupHint("Optional. Pick up to three.")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             CreatorModeRegistry.labels.filter { it != primaryMode }.forEach { item ->
@@ -294,15 +295,26 @@ internal fun P6CreatorSetupSurface(
                             platform.name in platforms, active, { onPlatform(platform.name) },
                             Modifier.fillMaxWidth())
                     }
-                    SetupHint("These choices tailor your planning. No platform account is connected.")
                 }
                 2 -> {
                     SetupSectionTitle("Production styles", "${styles.size} / 6")
-                    SetupHint("Optional. Recommended methods appear first; all methods remain available.")
+                    SetupHint("Suggested methods come first; pick any.")
                     val recommended = CreatorModeRegistry.suggestedProductionStyles(primaryMode)
                     orderedProductionStyles.forEach { item ->
                         val selected = item in styles
-                        val description = ProductionStyleRegistry.definition(item)?.description.orEmpty()
+                        val description = when (ProductionStyleRegistry.definition(item)?.id) {
+                            "voiceover" -> "Narration over visuals."
+                            "talking_head" -> "Speak directly to camera."
+                            "gameplay_capture" -> "Record game footage."
+                            "screen_recording" -> "Record an app or screen."
+                            "camera_broll" -> "Film original footage or B-roll."
+                            "livestream" -> "Create around a live broadcast."
+                            "audio_only" -> "Make audio-first work."
+                            "animation_motion" -> "Use animation or motion graphics."
+                            "writing" -> "Create text-led work."
+                            "mixed_hybrid" -> "Combine two or more methods."
+                            else -> ""
+                        }
                         SetupChoice(item, (if (item in recommended) "Recommended · " else "") + description,
                             selected, active && (selected || styles.size < CreatorProfile.MAX_PRODUCTION_STYLES),
                             { onStyle(item) }, Modifier.fillMaxWidth())
@@ -322,7 +334,7 @@ internal fun P6CreatorSetupSurface(
                             Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("PRIMARY FOCUS", color = BacklotSecondaryAccent,
                                     fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
-                                SetupHint("Which goal matters most?")
+                                SetupHint("Choose your main goal.")
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
                                     verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     selectedGoals.sorted().forEach { item ->
@@ -340,16 +352,16 @@ internal fun P6CreatorSetupSurface(
                             SetupChip(value.toString(), weeklyTarget == value, active) { onTarget(value) }
                         }
                     }
-                    SetupHint("A pace you can change later.")
+                    SetupHint("Change this later in settings.")
                 }
                 else -> {
                     SetupSectionTitle("Reminder permissions", "Optional")
                     permissionLabels.forEachIndexed { index, label ->
                         Surface(onClick = permissionActions[index], enabled = active,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag("p4-setup-permission-$index"),
                             shape = RoundedCornerShape(13.dp), color = BacklotSurface,
                             border = BorderStroke(1.dp, BacklotBorder)) {
-                            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically,
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(label, color = BacklotPrimaryText, fontSize = 14.sp,
@@ -362,7 +374,7 @@ internal fun P6CreatorSetupSurface(
                             }
                         }
                     }
-                    SetupHint("You can continue without granting permissions. Reliability depends on Android and device settings.")
+                    SetupHint("Skip all permissions if you prefer. Delivery depends on Android and device settings.")
                     Surface(Modifier.fillMaxWidth(), color = BacklotSurface,
                         shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, BacklotBorder)) {
                         Column(Modifier.padding(14.dp)) {
@@ -394,7 +406,7 @@ internal fun P6CreatorSetupSurface(
         val summary = when (page) {
             0 -> primaryMode.ifBlank { "Choose your primary mode." } +
                 if (secondaryModes.isEmpty()) "" else " · ${secondaryModes.size} secondary"
-            1 -> "${platforms.size} platform(s) selected"
+            1 -> if (platforms.size == 1) "1 platform selected" else "${platforms.size} platforms selected"
             2 -> "${styles.size} / 6 production styles"
             3 -> if (primaryGoal.isBlank()) "Choose at least one goal." else "Primary focus · $primaryGoal"
             else -> "${permissionReady.count { it }} / 4 permissions ready · optional"
