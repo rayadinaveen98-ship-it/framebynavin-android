@@ -381,28 +381,6 @@ internal fun V2232PersonalReminderHub(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 5.dp)
                 .testTag("v2232-personal-space-switcher"),
         )
-        if (personalPageName == "TODAY") {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(
-                    onClick = {
-                        ux07bPreviewSpaceFocusId = null
-                        ux07bSpaceOpenedFromPreview = true
-                        spacesOpen = true
-                    },
-                    enabled = loaded && loadError == null,
-                    modifier = Modifier.testTag("v289-open-spaces"),
-                ) {
-                    Icon(Icons.Outlined.AutoAwesome, null,
-                        tint = RecRed, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("My Spaces", color = RecRed, fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
 
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(personalPageScroll)
@@ -529,7 +507,6 @@ internal fun V2232PersonalReminderHub(
                 P7PersonalHomeIntro(
                     actions = p7Actions,
                     onCreateReminder = { editing = null; editorOpen = true },
-                    onOpenSpaces = { spacesOpen = true },
                     onOpenChallenges = {
                         challengeFocusId = null
                         challengesOpen = true
