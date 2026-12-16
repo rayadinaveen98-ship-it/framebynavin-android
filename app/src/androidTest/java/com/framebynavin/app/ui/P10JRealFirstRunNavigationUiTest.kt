@@ -119,7 +119,7 @@ class P10JRealFirstRunNavigationUiTest {
     private fun noOnboardingLoop() {
         rule.onNodeWithTag("p4-account-entry").assertDoesNotExist()
         rule.onNodeWithTag("p5-first-run-companion-choice").assertDoesNotExist()
-        rule.onNodeWithText("What do you create most?").assertDoesNotExist()
+        rule.onNodeWithText("What do you create?").assertDoesNotExist()
     }
 
     private fun finishLocalSetup(guide: V144GuideIdentity, interrupt: Boolean = false) {
@@ -134,7 +134,7 @@ class P10JRealFirstRunNavigationUiTest {
             .performScrollTo().performClick()
 
         awaitTag("v197-onboarding-primary")
-        rule.onNodeWithText("What do you create most?").assertExists()
+        rule.onNodeWithText("What do you create?").assertExists()
         rule.onNodeWithText(CreatorModeRegistry.labels.first()).performScrollTo().performClick()
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 
@@ -145,6 +145,8 @@ class P10JRealFirstRunNavigationUiTest {
             rule.onNodeWithTag("p5-first-run-companion-choice").assertDoesNotExist()
         }
         rule.onNodeWithText("Where do you publish?").assertExists()
+        rule.onNodeWithText("Choose at least one. This doesn't connect any accounts.").assertExists()
+        rule.onNodeWithTag("v197-onboarding-primary").assertIsNotEnabled()
         val backButton = hasTestTag("v197-onboarding-back")
         rule.onNode(backButton).assertIsDisplayed().assertIsEnabled()
         val backLabel = hasText("Back") and hasAnyAncestor(backButton)
@@ -159,11 +161,13 @@ class P10JRealFirstRunNavigationUiTest {
             .performScrollTo().performClick()
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 
-        rule.onNodeWithText("How do you usually create?").assertExists()
+        rule.onNodeWithText("How do you create?").assertExists()
+        rule.onNodeWithText("Skip for now", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Voiceover", useUnmergedTree = true).assertExists()
         // Style is optional; no expensive media permission or decoder here.
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 
-        rule.onNodeWithText("What matters most right now?").assertExists()
+        rule.onNodeWithText("What are your goals?").assertExists()
         rule.onNodeWithText("Publish consistently").performScrollTo().performClick()
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 
@@ -173,6 +177,10 @@ class P10JRealFirstRunNavigationUiTest {
             rule.activityRule.scenario.recreate()
             awaitText("05 / 05")
             rule.onNodeWithTag("v197-onboarding-primary").assertExists()
+        }
+        rule.onNodeWithText("All permissions are optional.").assertExists()
+        repeat(4) { index ->
+            rule.onNodeWithTag("p4-setup-permission-$index").performScrollTo().assertIsDisplayed()
         }
         // No OS permission is requested by the test; permission setup is optional.
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
