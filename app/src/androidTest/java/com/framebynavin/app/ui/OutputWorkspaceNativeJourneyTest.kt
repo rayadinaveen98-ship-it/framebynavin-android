@@ -115,7 +115,8 @@ class OutputWorkspaceNativeJourneyTest {
                         shown
                     }
                 }
-                field.performTextReplacement(narration).assertTextContains(narration)
+                field.performTextReplacement(narration)
+                field.assertTextContains(narration)
                 await(hasTestTag("cw4-save-script"))
                 val footer = compose.onNodeWithTag("cw4-save-script").assertIsDisplayed().assertIsEnabled()
                 compose.onNodeWithTag("cw4-save-cut").assertDoesNotExist()
