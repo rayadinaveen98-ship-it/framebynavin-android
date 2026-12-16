@@ -60,3 +60,5 @@
 - Generic Compose host did not resolve in the signed non-debug instrumentation APK. Declare it in the instrumentation-only manifest; no app manifest, signer, permission or playback changes.
 - Compact keyboard checks timed out waiting for real IME after a tap. Phase 3 passed on the same Android image; exact cause remains unproved. Explicitly enable software IME for that disposable compact shard and log the provisioned IME. Keep all real visible-IME assertions/captures; inspect focus and the IME logs if still failing.
 - Next: marker-only request after the reviewed correction, since app and test sources changed. Complete all runtime and visual gates on the new signed pair; retain previous passing evidence, but do not certify the new APK from it.
+
+- Active consolidated recovery [run 49774991034](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49774991034), build job 153343150010: reviewed source `a97837ce751d1a8ab500d1b80c81f5f9ac43bbf3`, exact tested checkout `1fbba4fe6f9768a3a3f7714cee4be275a3e09b16`, status in_progress. Next watch this run; no replacement signed pair yet. No duplicate writer.
