@@ -305,7 +305,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           script: >-
-            case "${{ matrix.suite }}" in phase4-*) bash tools/qa/backlot_phase4_signed_lab_runtime.sh "${{ matrix.suite }}" ;; *) bash tools/qa/backlot_d33_signed_lab_runtime.sh "${{ matrix.suite }}" ;; esac
+            if [ "${{ matrix.suite }}" = studio-compact-large-text ]; then adb shell settings put secure show_ime_with_hard_keyboard 1 && adb shell ime list -s && adb shell settings get secure default_input_method || exit 1; fi; case "${{ matrix.suite }}" in phase4-*) bash tools/qa/backlot_phase4_signed_lab_runtime.sh "${{ matrix.suite }}" ;; *) bash tools/qa/backlot_d33_signed_lab_runtime.sh "${{ matrix.suite }}" ;; esac
       - uses: actions/upload-artifact@v4
         if: always()
         with:

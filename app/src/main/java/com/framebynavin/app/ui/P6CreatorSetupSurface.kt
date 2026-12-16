@@ -443,7 +443,8 @@ internal fun P6CreatorSetupSurface(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = BacklotPrimaryText)) {
                             Icon(Icons.Outlined.ArrowBack, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Back", maxLines = 1, softWrap = false)
+                            Text("Back", fontSize = 14.sp, lineHeight = 20.sp,
+                                maxLines = 1, softWrap = false)
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -455,7 +456,7 @@ internal fun P6CreatorSetupSurface(
                         } else {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                if (page > 0) back(Modifier.width(112.dp))
+                                if (page > 0) back(Modifier.widthIn(min = 120.dp))
                                 primary(Modifier.weight(1f))
                             }
                         }

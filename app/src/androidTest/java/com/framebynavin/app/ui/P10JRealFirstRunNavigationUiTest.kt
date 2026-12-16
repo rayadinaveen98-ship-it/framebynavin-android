@@ -164,7 +164,9 @@ class P10JRealFirstRunNavigationUiTest {
                 val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
                 assertTrue(read(layouts))
                 assertEquals(1, layouts.single().lineCount)
-                assertFalse(layouts.single().hasVisualOverflow)
+                val layout = layouts.single()
+                assertFalse("Back label overflows: size=${layout.size}, constraints=${layout.layoutInput.constraints}, " +
+                    "width=${layout.didOverflowWidth}, height=${layout.didOverflowHeight}", layout.hasVisualOverflow)
             }
         rule.onNodeWithText(CreatorPlatformRegistry.supportedPlatforms.first())
             .performScrollTo().performClick()

@@ -53,3 +53,10 @@
 - Replay only the runtime matrix on the same source, both byte-pinned APKs, and existing sandboxed emulator scripts; skip recompilation. Trigger by pushing only .github/phase4-runtime-replay.sha after review, then checkpoint the new run and inspect jobs/native evidence. If future app/test source needs correction, the consolidated workflow retains the dispatch fix.
 
 - Runtime-only recovery [run 49769217902](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49769217902) queued from workflow commit `e6fb87877c48ce9425b382f8548e4137377ae880`. It is not a second APK build: every shard downloads the successful run's pair, verifies both pinned hashes and the original source/signatures, and checks out that same original source. Continue this run; APK handoff remains gated on its native results.
+
+## Native results and recovery — 15:55 IST
+- Exact-pair replay [49769217902](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49769217902): 8 runtime groups passed, 8 failed. Preserve the run's artifacts as historical evidence. Handoff not ready.
+- Repeated Back label overflow assertion blocked first run and dependent Creator journeys. Give the Back control enough measured width and explicit readable text metrics; keep the stacked path and the original assertions, adding width/height diagnostics.
+- Generic Compose host did not resolve in the signed non-debug instrumentation APK. Declare it in the instrumentation-only manifest; no app manifest, signer, permission or playback changes.
+- Compact keyboard checks timed out waiting for real IME after a tap. Phase 3 passed on the same Android image; exact cause remains unproved. Explicitly enable software IME for that disposable compact shard and log the provisioned IME. Keep all real visible-IME assertions/captures; inspect focus and the IME logs if still failing.
+- Next: marker-only request after the reviewed correction, since app and test sources changed. Complete all runtime and visual gates on the new signed pair; retain previous passing evidence, but do not certify the new APK from it.
