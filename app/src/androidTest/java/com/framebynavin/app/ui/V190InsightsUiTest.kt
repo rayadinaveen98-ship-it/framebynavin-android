@@ -4,11 +4,17 @@ import androidx.compose.ui.test.*
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.framebynavin.app.ui.theme.FrameByNavinTheme
 import com.framebynavin.app.youtube.*
 import com.framebynavin.app.data.HardeningTestEnvironment
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -28,6 +34,40 @@ class V190InsightsUiTest {
             setOf("views", "estimatedMinutesWatched", "subscribersGained",
                 "subscribersLost", "averageViewDuration"), emptyList()),
     )
+
+    @Test fun connectedReportingPrecedesProgressAndPeriodRemainsInteractive() {
+        HardeningTestEnvironment.requireCiEmulator()
+        var journeyOpens = 0
+        rule.setContent {
+            FrameByNavinTheme {
+                var days by remember { mutableIntStateOf(28) }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    P4InsightsSections(onOpenProgressJourney = { journeyOpens++ }) {
+                        YTChannelHeader(channel(), syncing = false, onSync = {},
+                            onSwitchAccount = {}, onDisconnect = {})
+                        P4InsightsPeriodPicker(days) { days = it }
+                        V172InsightsBody(channel().copy(windowDays = days), emptyList(),
+                            emptyList(), emptyMap(), onLinkVideo = {})
+                    }
+                }
+            }
+        }
+        val channel = rule.onNodeWithTag("p4-insights-channel").getUnclippedBoundsInRoot()
+        val periods = rule.onNodeWithTag("p4-insights-periods").getUnclippedBoundsInRoot()
+        val overview = rule.onNode(hasText("Overview") and hasClickAction())
+            .getUnclippedBoundsInRoot()
+        val journey = rule.onNodeWithTag("p4-insights-progress").getUnclippedBoundsInRoot()
+        assertTrue("Channel and reporting period should precede analytics tabs",
+            channel.bottom <= periods.top && periods.bottom <= overview.top)
+        assertTrue("Progress Journey should follow the primary analytics", overview.bottom < journey.top)
+        rule.onNodeWithText("Content").assertExists()
+        rule.onNodeWithText("Revenue").assertExists()
+        rule.onNodeWithTag("p4-insights-period-28").assertIsSelected()
+        rule.onNodeWithTag("p4-insights-period-7").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("p4-insights-period-28").assertIsNotSelected()
+        rule.onNodeWithTag("p4-insights-progress").performScrollTo().assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(1, journeyOpens) }
+    }
 
     @Test fun defaultOverviewShowsMetricsAndExpandableDetailsWithoutNarrative() {
         HardeningTestEnvironment.requireCiEmulator()
