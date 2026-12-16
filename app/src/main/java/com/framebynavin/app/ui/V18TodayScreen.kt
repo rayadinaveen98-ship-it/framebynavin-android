@@ -166,7 +166,13 @@ internal fun PTodayScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(RecRed.copy(alpha = .055f), CinemaBlack), radius = 980f))) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = BacklotUX10Tokens.pageGutter).padding(bottom = bottomNavigationClearance)) {
+        Column(
+            Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = BacklotUX10Tokens.pageGutter)
+                .padding(bottom = bottomNavigationClearance),
+        ) {
             V18CinematicHomeHero(
                 creatorName = homeGreetingName?.trim()?.takeIf { it.isNotBlank() }
                     ?: creatorProfile.safeDisplayName,
@@ -338,7 +344,7 @@ private fun V18CreatorFocusCard(
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("p4-home-weekly-focus"),
         shape = RoundedCornerShape(16.dp),
         color = MutedGold.copy(alpha = .06f),
         border = BacklotUX10Tokens.quietBorder(MutedGold, alpha = 0.36f),
