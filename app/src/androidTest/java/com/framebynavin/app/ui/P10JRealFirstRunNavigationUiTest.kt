@@ -145,6 +145,16 @@ class P10JRealFirstRunNavigationUiTest {
             rule.onNodeWithTag("p5-first-run-companion-choice").assertDoesNotExist()
         }
         rule.onNodeWithText("Where do you publish?").assertExists()
+        val backButton = hasTestTag("v197-onboarding-back")
+        rule.onNode(backButton).assertIsDisplayed().assertIsEnabled()
+        val backLabel = hasText("Back") and hasAnyAncestor(backButton)
+        rule.onNode(backLabel, useUnmergedTree = true).assertIsDisplayed()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { read ->
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                assertTrue(read(layouts))
+                assertEquals(1, layouts.single().lineCount)
+                assertFalse(layouts.single().hasVisualOverflow)
+            }
         rule.onNodeWithText(CreatorPlatformRegistry.supportedPlatforms.first())
             .performScrollTo().performClick()
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
