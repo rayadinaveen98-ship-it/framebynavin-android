@@ -43,7 +43,7 @@ cold_launch() {
     if timeout 12s adb shell uiautomator dump /sdcard/backlot-d33-qa.xml >> "output/d33/runtime/route-$name-uiautomator.txt" 2>&1 &&
        adb exec-out cat /sdcard/backlot-d33-qa.xml > "$xml" &&
        grep -Fiq "$expected" "$xml"; then
-      if grep -Eiq 'What do you create most|Continue without an account|Choose your companion' "$xml"; then
+      if grep -Eiq 'What do you create( most)?|Continue without an account|Choose your companion' "$xml"; then
         echo "Unexpected onboarding on $name" >&2; return 1
       fi
       adb exec-out screencap -p > "output/d33/runtime/route-$name.png"
@@ -91,7 +91,7 @@ warm_launch() {
     if timeout 12s adb shell uiautomator dump /sdcard/backlot-d30-d32-warm.xml >/dev/null 2>&1 &&
        adb exec-out cat /sdcard/backlot-d30-d32-warm.xml > "$xml" &&
        grep -Fiq 'My day' "$xml"; then
-      if grep -Eiq 'What do you create most|Continue without an account|Choose your companion' "$xml"; then
+      if grep -Eiq 'What do you create( most)?|Continue without an account|Choose your companion' "$xml"; then
         echo "Unexpected onboarding on $name" >&2; return 1
       fi
       adb exec-out screencap -p > "output/d33/runtime/route-$name.png"
