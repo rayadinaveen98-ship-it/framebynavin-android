@@ -46,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -666,6 +667,52 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
     val focusTask = focusTaskState.value
     val bottomNavDensity = androidx.compose.ui.platform.LocalDensity.current.density
     var bottomNavClearanceDp by remember { mutableFloatStateOf(V197BottomNavigationClearance.MINIMUM_DP) }
+    val displayQuickActions = overlay == POverlay.NONE && settings.onboardingComplete && !showControl
+    val appNavigation: @Composable (Modifier) -> Unit = { modifier ->
+        PBottomNav(
+            selected = tab,
+            onSelect = { destination ->
+                externalStudioId = null
+                tab = destination
+            },
+            onCapture = { openComposer() },
+            onGuideTarget = { destination, bounds ->
+                val key = when (destination) {
+                    PTab.TODAY -> CreatorGuidedTourStep.TODAY
+                    PTab.IDEAS -> CreatorGuidedTourStep.IDEAS
+                    PTab.CREATE -> CreatorGuidedTourStep.PROJECT
+                    PTab.INSIGHTS -> CreatorGuidedTourStep.INSIGHTS
+                    PTab.CALENDAR -> null
+                }
+                if (key != null && guideTargets[key] != bounds) guideTargets[key] = bounds
+            },
+            modifier = modifier,
+        )
+    }
+    val quickActions: @Composable (Modifier) -> Unit = { modifier ->
+        Surface(
+            onClick = { if (!controlExpanded) controlExpanded = true },
+            modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .testTag("p4-quick-actions")
+                .onGloballyPositioned { coordinates ->
+                    val bounds = coordinates.boundsInRoot()
+                    if (guideTargets[CreatorGuidedTourStep.CONTROL] != bounds) guideTargets[CreatorGuidedTourStep.CONTROL] = bounds
+                },
+            shape = RoundedCornerShape(18.dp),
+            color = RecRed,
+            shadowElevation = 10.dp,
+        ) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.GridView, "Quick Actions", tint = ProjectorIvory, modifier = Modifier.size(19.dp))
+                AnimatedVisibility(visible = controlExpanded) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(7.dp))
+                        Text("QUICK ACTIONS", color = ProjectorIvory, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+            }
+        }
+    }
     Box(Modifier.fillMaxSize().background(CinemaBlack).v137GuideCaptureAndBlur(v137GuideLayer, guidedTourStep != null)) {
         V129ThemeBackdrop(Modifier.matchParentSize())
         if (focusTask != null) {
@@ -675,106 +722,126 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
             )
         } else {
             when (tab) {
-                PTab.TODAY -> homeContinuityStateHolder.SaveableStateProvider("creator-home-continuity") {
-                    PTodayScreen(
-                    creatorProfile = settings.creatorProfile,
-                    tasks = vm.tasks,
-                    projectsLoaded = vm.tasksLoaded,
-                    ideas = vm.ideas,
-                    onAdd = { openComposer() },
-                    onStart = vm::startTask,
-                    onAdvance = ::advanceWorkflowWithJourney,
-                    onViewAllReminders = { showReminders = true },
-                    revealReminderGuideTarget = guidedTourStep == CreatorGuidedTourStep.WORKSPACE && !showReminders,
-                    onReminderGuideTarget = { bounds ->
-                        if (bounds.width > 4f && bounds.height > 4f) {
-                            if (guideTargets[CreatorGuidedTourStep.WORKSPACE] != bounds) guideTargets[CreatorGuidedTourStep.WORKSPACE] = bounds
-                        } else guideTargets.remove(CreatorGuidedTourStep.WORKSPACE)
-                    },
-                    onOpenPersonalSpace = { requestedSpaceId ->
-                        // Routing to a Personal Space never changes Creator
-                        // tasks, acknowledgement tokens or active alerts.
-                        personalReminderSpace = true
-                        activityCenterOpen = false
-                        personalActivityFocusId = null
-                        personalChallengeFocusId = null
-                        creatorActivityFocusId = null
-                        homeSpacesRequested = true
-                        homeSpaceFocusId = requestedSpaceId
-                        showReminders = true
-                    },
-                    homeSpacesRevision = homeSpacesRevision,
-                    homeGreetingName = remember(settings.creatorProfile, overlay, v402AccountIdentityRevision) {
-                        val cloud = CloudSyncManager(context.applicationContext)
-                        val accountName = cloud.cachedCreatorProfile()?.username.orEmpty().trim()
-                        when {
-                            accountName.isNotBlank() -> accountName
-                            cloud.localState().session != null -> "Creator"
-                            else -> settings.creatorProfile.safeDisplayName
+                PTab.TODAY -> Column(
+                    Modifier.fillMaxSize().windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                    ),
+                ) {
+                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("p4-home-viewport")) {
+                        homeContinuityStateHolder.SaveableStateProvider("creator-home-continuity") {
+                            PTodayScreen(
+                                creatorProfile = settings.creatorProfile,
+                                tasks = vm.tasks,
+                                projectsLoaded = vm.tasksLoaded,
+                                ideas = vm.ideas,
+                                onAdd = { openComposer() },
+                                onStart = vm::startTask,
+                                onAdvance = ::advanceWorkflowWithJourney,
+                                onViewAllReminders = { showReminders = true },
+                                revealReminderGuideTarget = guidedTourStep == CreatorGuidedTourStep.WORKSPACE && !showReminders,
+                                onReminderGuideTarget = { bounds ->
+                                    if (bounds.width > 4f && bounds.height > 4f) {
+                                        if (guideTargets[CreatorGuidedTourStep.WORKSPACE] != bounds) guideTargets[CreatorGuidedTourStep.WORKSPACE] = bounds
+                                    } else guideTargets.remove(CreatorGuidedTourStep.WORKSPACE)
+                                },
+                                onOpenPersonalSpace = { requestedSpaceId ->
+                                    // Routing to a Personal Space never changes Creator
+                                    // tasks, acknowledgement tokens or active alerts.
+                                    personalReminderSpace = true
+                                    activityCenterOpen = false
+                                    personalActivityFocusId = null
+                                    personalChallengeFocusId = null
+                                    creatorActivityFocusId = null
+                                    homeSpacesRequested = true
+                                    homeSpaceFocusId = requestedSpaceId
+                                    showReminders = true
+                                },
+                                homeSpacesRevision = homeSpacesRevision,
+                                homeGreetingName = remember(settings.creatorProfile, overlay, v402AccountIdentityRevision) {
+                                    val cloud = CloudSyncManager(context.applicationContext)
+                                    val accountName = cloud.cachedCreatorProfile()?.username.orEmpty().trim()
+                                    when {
+                                        accountName.isNotBlank() -> accountName
+                                        cloud.localState().session != null -> "Creator"
+                                        else -> settings.creatorProfile.safeDisplayName
+                                    }
+                                },
+                                weeklyFocusRequestNonce = v402WeeklyFocusRequestNonce,
+                                onFocus = { focusTaskId = it },
+                                onOpenIdeaVault = { tab = PTab.IDEAS },
+                                onCaptureIdea = { showQuickCapture = true },
+                                onOpenCompletedProjects = { tab = PTab.CREATE },
+                                onOpenInsights = { tab = PTab.INSIGHTS },
+                                onOpenProgressJourney = { overlay = POverlay.PROGRESS_JOURNEY },
+                                onOpenProject = ::openProject,
+                                onContinueWork = ::continueProject,
+                                bottomNavigationClearance = 12.dp,
+                                homeSlideshowRequestNonce = homeSlideshowRequestNonce,
+                                onHomeSlideshowRequestHandled = { homeSlideshowRequestNonce = 0L },
+                                homeHeaderOverflowMenu = true,
+                                companionAvatar = {
+                                    V2214HomeCompanion(
+                                        tasks = vm.tasks,
+                                        ideas = vm.ideas,
+                                        onOpenReminders = { showReminders = true },
+                                        onOpenActivity = {
+                                            personalReminderSpace = false
+                                            activityCenterOpen = true
+                                            showReminders = true
+                                        },
+                                        onOpenPersonal = {
+                                            personalReminderSpace = true
+                                            activityCenterOpen = false
+                                            showReminders = true
+                                        },
+                                        onOpenGallery = {
+                                            // Existing Home slideshow editor owns photo intake,
+                                            // persistence, selection and removal. No new Gallery store.
+                                            homeSlideshowRequestNonce += 1L
+                                        },
+                                        onOpenProject = ::openProject,
+                                        onOpenIdeas = { overlay = POverlay.NONE; tab = PTab.IDEAS },
+                                        onOpenProfile = {
+                                            v402ProfileFromHome = true
+                                            overlay = POverlay.PROFILE
+                                        },
+                                        onOpenSettings = { overlay = POverlay.SETTINGS },
+                                        onOpenSpaces = {
+                                            personalReminderSpace = true
+                                            activityCenterOpen = false
+                                            homeSpacesRequested = true
+                                            homeSpaceFocusId = null
+                                            showReminders = true
+                                        },
+                                        onOpenWeeklyFocus = { v402WeeklyFocusRequestNonce += 1L },
+                                        onOpenCreatorReminders = {
+                                            personalReminderSpace = false
+                                            activityCenterOpen = false
+                                            showReminders = true
+                                        },
+                                        onOpenPersonalReminders = {
+                                            personalReminderSpace = true
+                                            activityCenterOpen = false
+                                            showReminders = true
+                                        },
+                                        enabled = companionEnabled,
+                                    )
+                                },
+                            )
                         }
-                    },
-                    weeklyFocusRequestNonce = v402WeeklyFocusRequestNonce,
-                    onFocus = { focusTaskId = it },
-                    onOpenIdeaVault = { tab = PTab.IDEAS },
-                    onCaptureIdea = { showQuickCapture = true },
-                    onOpenCompletedProjects = { tab = PTab.CREATE },
-                    onOpenInsights = { tab = PTab.INSIGHTS },
-                    onOpenProgressJourney = { overlay = POverlay.PROGRESS_JOURNEY },
-                    onOpenProject = ::openProject,
-                    onContinueWork = ::continueProject,
-                    bottomNavigationClearance = bottomNavClearanceDp.dp,
-                    homeSlideshowRequestNonce = homeSlideshowRequestNonce,
-                    onHomeSlideshowRequestHandled = { homeSlideshowRequestNonce = 0L },
-                    homeHeaderOverflowMenu = true,
-                    companionAvatar = {
-                        V2214HomeCompanion(
-                            tasks = vm.tasks,
-                            ideas = vm.ideas,
-                            onOpenReminders = { showReminders = true },
-                            onOpenActivity = {
-                                personalReminderSpace = false
-                                activityCenterOpen = true
-                                showReminders = true
-                            },
-                            onOpenPersonal = {
-                                personalReminderSpace = true
-                                activityCenterOpen = false
-                                showReminders = true
-                            },
-                            onOpenGallery = {
-                                // Existing Home slideshow editor owns photo intake,
-                                // persistence, selection and removal. No new Gallery store.
-                                homeSlideshowRequestNonce += 1L
-                            },
-                            onOpenProject = ::openProject,
-                            onOpenIdeas = { overlay = POverlay.NONE; tab = PTab.IDEAS },
-                            onOpenProfile = {
-                                v402ProfileFromHome = true
-                                overlay = POverlay.PROFILE
-                            },
-                            onOpenSettings = { overlay = POverlay.SETTINGS },
-                            onOpenSpaces = {
-                                personalReminderSpace = true
-                                activityCenterOpen = false
-                                homeSpacesRequested = true
-                                homeSpaceFocusId = null
-                                showReminders = true
-                            },
-                            onOpenWeeklyFocus = { v402WeeklyFocusRequestNonce += 1L },
-                            onOpenCreatorReminders = {
-                                personalReminderSpace = false
-                                activityCenterOpen = false
-                                showReminders = true
-                            },
-                            onOpenPersonalReminders = {
-                                personalReminderSpace = true
-                                activityCenterOpen = false
-                                showReminders = true
-                            },
-                            enabled = companionEnabled,
-                        )
-                    },
-                    )
+                    }
+                    // Reserve a real sibling band: no Home card can draw or
+                    // receive a tap behind either Quick Actions or navigation.
+                    Column(
+                        Modifier.fillMaxWidth().background(CinemaBlack).navigationBarsPadding()
+                            .testTag("p4-home-controls"),
+                    ) {
+                        if (displayQuickActions) {
+                            quickActions(Modifier.align(Alignment.End).padding(end = 24.dp, top = 4.dp))
+                        }
+                        appNavigation(Modifier.align(Alignment.CenterHorizontally)
+                            .padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
                 }
                 PTab.IDEAS -> ideaContinuityStateHolder.SaveableStateProvider("creator-ideas-continuity") {
                     V09IdeaVaultScreen(
@@ -865,57 +932,23 @@ fun FrameByNavinV101BApp(vm: CreatorViewModel = viewModel(), externalLaunch: Cre
                 )
             }
 
-            PBottomNav(
-                selected = tab,
-                onSelect = { destination ->
-                    externalStudioId = null
-                    tab = destination
-                },
-                onCapture = { openComposer() },
-                onGuideTarget = { destination, bounds ->
-                    val key = when (destination) {
-                        PTab.TODAY -> CreatorGuidedTourStep.TODAY
-                        PTab.IDEAS -> CreatorGuidedTourStep.IDEAS
-                        PTab.CREATE -> CreatorGuidedTourStep.PROJECT
-                        PTab.INSIGHTS -> CreatorGuidedTourStep.INSIGHTS
-                        PTab.CALENDAR -> null
-                    }
-                    if (key != null && guideTargets[key] != bounds) guideTargets[key] = bounds
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .onGloballyPositioned { coordinates ->
-                        val neededDp = V197BottomNavigationClearance.calculate(
-                            rootHeightPx = coordinates.findRootCoordinates().size.height,
-                            navigationTopPx = coordinates.positionInRoot().y,
-                            density = bottomNavDensity,
-                        )
-                        if (bottomNavClearanceDp != neededDp) bottomNavClearanceDp = neededDp
-                    },
-            )
-
-            if (overlay == POverlay.NONE && settings.onboardingComplete && !showControl) {
-                Surface(
-                    onClick = { if (!controlExpanded) controlExpanded = true },
-                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = 98.dp)
+            if (tab != PTab.TODAY) {
+                appNavigation(
+                    Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .onGloballyPositioned { coordinates ->
-                            val bounds = coordinates.boundsInRoot()
-                            if (guideTargets[CreatorGuidedTourStep.CONTROL] != bounds) guideTargets[CreatorGuidedTourStep.CONTROL] = bounds
+                            val neededDp = V197BottomNavigationClearance.calculate(
+                                rootHeightPx = coordinates.findRootCoordinates().size.height,
+                                navigationTopPx = coordinates.positionInRoot().y,
+                                density = bottomNavDensity,
+                            )
+                            if (bottomNavClearanceDp != neededDp) bottomNavClearanceDp = neededDp
                         },
-                    shape = RoundedCornerShape(18.dp),
-                    color = RecRed,
-                    shadowElevation = 10.dp,
-                ) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.GridView, "Quick Actions", tint = ProjectorIvory, modifier = Modifier.size(19.dp))
-                        AnimatedVisibility(visible = controlExpanded) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(Modifier.width(7.dp))
-                                Text("QUICK ACTIONS", color = ProjectorIvory, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                            }
-                        }
-                    }
+                )
+                if (displayQuickActions) {
+                    quickActions(Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                        .padding(end = 24.dp, bottom = 98.dp))
                 }
             }
         }
