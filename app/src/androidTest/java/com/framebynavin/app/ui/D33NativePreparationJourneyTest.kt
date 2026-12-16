@@ -109,7 +109,8 @@ class D33NativePreparationJourneyTest {
                     shown
                 }
             }
-            field.performTextReplacement(notes).assertTextContains(notes)
+            field.performTextReplacement(notes)
+            field.assertTextContains(notes)
             val save = compose.onNodeWithTag("cw3-save-stage").assertIsDisplayed().assertIsEnabled()
             compose.waitForIdle()
             android.os.SystemClock.sleep(350)
