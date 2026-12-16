@@ -114,3 +114,8 @@ Tablet-only recovery `49824643651` / job `153516165202` passed all four tablet m
 ## 2026-12-16 21:25 IST — JVM gate passed; Android APK packaging in progress
 
 Run `49826897175` / job `153524196904`, tested checkout `9320899ee3c6127f9ac93742b89e1e3a42a35a66`: JVM regression and XML audit succeeded; Android test Kotlin including the direct Mira window capture compiled. Signed build pair is still in packaging/vital lint and has not published an APK artifact yet. The new Android runtime, exact-pair SHA verification and actual rendered Mira screenshot still need checking. Continue on this run only.
+
+## 2026-12-16 21:40 IST — exact signed pair built; tablet render recovery
+
+- Run `49826897175` / checkout `9320899ee3c6127f9ac93742b89e1e3a42a35a66`: signing and JVM passed; 15/16 Android runtime groups passed. All 18 archive digests matched. Signed app/test pair `17020556811`: app `85b3fd17169ddd8a9a2a302bb0ca2d727567e1b88236bcdc9c8674605176f451`, test `9f0e1b3e9dd06344e115a064ab9791c3972f4a5b137cc11bad045a9484ec4506`.
+- Tablet job `153576641839`: three checks pass. The Mira test reached the real sheet, confirmed the correct identity and passed displayed/size checks, but the first sampled window contained fewer than 33 distinct colors. It correctly failed instead of publishing blank evidence. Do not blindly rerun the same capture. Preserve other evidence. Continue by observing committed tablet frames after the sheet enters, instrument exact draw and focus state, then capture a genuinely visible Mira panel without weakening the rendered-pixel gate. Final APK is not yet accepted or delivered.
