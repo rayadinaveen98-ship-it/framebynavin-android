@@ -1,0 +1,318 @@
+name: Backlot Phase 4 consolidated signed Lab gate
+on:
+  push:
+    branches:
+      - stage/backlot-v1-dec30-20261205
+    paths:
+      - .github/phase4-lab-request.sha
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backlot-v1-working-studio-signed-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android-and-signed-pair:
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed Phase 4 source fence
+        shell: bash
+        run: |
+          set -euo pipefail
+          approved="$(cat .github/phase4-lab-request.sha)"
+          [[ "$approved" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD^)" = "$approved"
+          test "$(git diff --name-only "$approved" HEAD)" = .github/phase4-lab-request.sha
+          git merge-base --is-ancestor 71738b91c9e48f11749bd00d5dd4d66e46670a49 "$approved"
+          git diff --exit-code 71738b91c9e48f11749bd00d5dd4d66e46670a49 "$approved" -- app/build.gradle.kts build.gradle.kts settings.gradle.kts gradle.properties gradle supabase
+          git show 71738b91c9e48f11749bd00d5dd4d66e46670a49:tools/qa/backlot_d33_signed_lab_runtime.sh \
+            | sed 's/What do you create most|Continue without an account|Choose your companion/What do you create( most)?|Continue without an account|Choose your companion/g' \
+            | cmp - tools/qa/backlot_d33_signed_lab_runtime.sh
+          bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
+          bash -n tools/qa/backlot_phase4_signed_lab_runtime.sh
+          git rev-parse HEAD
+          grep -Fq 'applicationId = if (backlotLabMode) "com.framebynavin.app.lab"' app/build.gradle.kts
+          grep -Fq 'versionCode = 337' app/build.gradle.kts
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          # Reuse the existing trusted Gradle cache; save successful staged
+          # dependency resolution for subsequent runs on this branch.
+          cache-read-only: false
+      - name: Prepare offline-first Gradle recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/backlot-gradle-recovery.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          label="$1"
+          shift
+          logdir=output/d33/build
+          mkdir -p "$logdir"
+          # Offline uses only the already restored Gradle dependency cache.
+          if gradle --offline "$@" 2>&1 | tee "$logdir/$label-offline.log"; then
+            echo "Gradle $label succeeded from cache."
+            exit 0
+          fi
+          # Never hide a real compilation or test failure.
+          if grep -Eiq '^e: |There were failing tests|Compilation error' "$logdir/$label-offline.log"; then exit 1; fi
+          grep -Eiq 'No cached version|not available for offline mode|not available in offline mode|offline mode.*(not|cannot|could not)|Could not resolve plugin artifact' "$logdir/$label-offline.log" || exit 1
+          for attempt in 1 2 3; do
+            # Honor rate limits; do not change repository URLs or bypass TLS.
+            if [[ "$attempt" == 2 ]]; then sleep 60; fi
+            if [[ "$attempt" == 3 ]]; then sleep 120; fi
+            if gradle "$@" 2>&1 | tee "$logdir/$label-online-$attempt.log"; then exit 0; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            if grep -Eiq '^e: |There were failing tests|Compilation error' "$logdir/$label-online-$attempt.log"; then exit 1; fi
+            grep -Eiq 'Could not resolve plugin artifact|Could not resolve all (files|artifacts|dependencies)|Could not (GET|HEAD)|status code (429|50[0234])|HTTP/1.1 429|Read timed out|Connect timed out|Connection reset' "$logdir/$label-online-$attempt.log" || exit 1
+          done
+          SH
+          bash -n "$RUNNER_TEMP/backlot-gradle-recovery.sh"
+      - name: Measure available standard-runner memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/d33/build output/d33/apks
+          git rev-parse HEAD | tee output/d33/build/source-sha.txt
+          {
+            free -h
+            nproc
+            for file in /sys/fs/cgroup/{memory.max,memory.high,memory.events}; do
+              if [ -r "$file" ]; then printf '%s: ' "$file"; cat "$file"; fi
+            done
+          } | tee output/d33/build/runner-memory.txt
+          kib="$(awk '/^MemTotal:/{print $2}' /proc/meminfo)"
+          (( kib >= 13*1024*1024 ))
+          cap="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)"
+          if [[ "$cap" =~ ^[0-9]+$ ]]; then (( cap >= 13*1024*1024*1024 )); fi
+      - name: Compile signed Lab and run targeted JVM regression
+        id: jvm
+        shell: bash
+        run: |
+          set -euo pipefail
+          classes=(AdaptiveCreativeBriefTest ProjectWorkflowEditPolicyTest V171ProjectEditSafetyTest AdaptiveResearchGuidanceTest ResearchDeskPolicyTest WritingStudioPolicyTest WritingFocusPolicyTest WritingReviewPolicyTest WritingContextPolicyTest ScriptEditorSessionTest P3SignatureTimelineTest P4ContinuityTimelineTest P4SignInMotionTest P4StudioIdentityPolicyTest P5LivingStudioPolicyTest P6CreatorEntryPolicyTest P6OpeningMotionTest P6StudioTourInvitationPolicyTest P4AccountEntryPolicyTest V151LaunchPolicyTest V151LaunchGateTest PreparationDeskPolicyTest PreparationMaterialPolicyTest PreparationTaskPolicyTest CreatorStageWorkPolicyTest P5CompanionSelectionPolicyTest V199SparkMotionPolicyTest V280ReminderSnoozePolicyTest V225CreatorLateAudioPolicyTest V281PersonalPlaybackSettingsTest V282PersonalAutoRetryPolicyTest V283CreatorAutoRetryPolicyTest V279PersonalFullScreenPolicyTest V344UnifiedRestorePrecommitPolicyTest V191InsightsStabilityTest P7PersonalHomePolicyTest V197BottomNavigationClearanceTest)
+          for name in "${classes[@]}"; do
+            mapfile -t matches < <(grep -rEl --include='*.kt' "^[[:space:]]*(public[[:space:]]+|internal[[:space:]]+)?class[[:space:]]+$name([[:space:]:({]|$)" app/src/test)
+            test "${#matches[@]}" = 1 || { echo "Expected one source file for $name"; exit 1; }
+            pkg="$(sed -nE 's/^package ([[:alnum:]_.]+)[[:space:]]*$/\1/p' "${matches[0]}" | head -n 1)"
+            test -n "$pkg"
+            printf '%s.%s\n' "$pkg" "$name"
+          done | tee output/d33/build/unit-selectors.txt
+          mapfile -t selectors < output/d33/build/unit-selectors.txt
+          test "${#selectors[@]}" = "${#classes[@]}"
+          filters=()
+          for selector in "${selectors[@]}"; do filters+=(--tests "$selector"); done
+          bash "$RUNNER_TEMP/backlot-gradle-recovery.sh" unit :app:compilePersonalStableKotlin :app:compilePersonalStableUnitTestKotlin :app:testPersonalStableUnitTest \
+            -PbacklotLab=true -PbacklotSignedOwnerTest=true \
+            --no-daemon --no-parallel --max-workers=1 --console=plain --info --stacktrace \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            "${filters[@]}"
+      - name: Preserve and audit JVM test XML
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/d33/build/junit
+          shopt -s nullglob
+          results=(app/build/test-results/testPersonalStableUnitTest/TEST-*.xml)
+          if (( ${#results[@]} > 0 )); then
+            cp "${results[@]}" output/d33/build/junit/
+          fi
+          if [[ "${{ steps.jvm.outcome }}" != success ]]; then
+            echo 'JVM gate failed before acceptance; any partial XML is evidence only.' | tee output/d33/build/jvm-results.txt
+            exit 0
+          fi
+          python3 - <<'PY' | tee output/d33/build/jvm-results.txt
+          import pathlib, xml.etree.ElementTree as ET
+          base = pathlib.Path("output/d33/build")
+          expected = dict(AdaptiveCreativeBriefTest=5, ProjectWorkflowEditPolicyTest=6,
+                          AdaptiveResearchGuidanceTest=5, ResearchDeskPolicyTest=17,
+                          WritingStudioPolicyTest=14, WritingFocusPolicyTest=6,
+                          WritingReviewPolicyTest=5, WritingContextPolicyTest=6, ScriptEditorSessionTest=4,
+                          PreparationDeskPolicyTest=9, PreparationMaterialPolicyTest=9,
+                          PreparationTaskPolicyTest=9, CreatorStageWorkPolicyTest=8)
+          selectors = (base / "unit-selectors.txt").read_text().splitlines()
+          assert len(selectors) == 37 and len(set(selectors)) == 37, selectors
+          phase4 = set("P5CompanionSelectionPolicyTest V199SparkMotionPolicyTest V280ReminderSnoozePolicyTest V225CreatorLateAudioPolicyTest V281PersonalPlaybackSettingsTest V282PersonalAutoRetryPolicyTest V283CreatorAutoRetryPolicyTest V279PersonalFullScreenPolicyTest V344UnifiedRestorePrecommitPolicyTest V191InsightsStabilityTest P7PersonalHomePolicyTest V197BottomNavigationClearanceTest".split())
+          original_total = 0
+          total = 0
+          for name in selectors:
+              node = ET.parse(base / "junit" / ("TEST-" + name + ".xml")).getroot()
+              count = len(node.findall("testcase"))
+              assert count > 0 and not any(int(node.get(k, 0)) for k in ("failures", "errors", "skipped")), name
+              cls = name.rsplit(".", 1)[-1]
+              if cls in expected: assert count == expected[cls], (name, count, expected[cls])
+              if cls == "V171ProjectEditSafetyTest":
+                  methods = {case.attrib["name"] for case in node.findall("testcase")}
+                  assert {"overdueDeadlineIsPreservedInsteadOfReplacedByFallback",
+                          "elapsedCustomReminderMayBeKeptOnlyWhenOriginalScheduleIsUnchanged"} <= methods, methods
+              print(f"{name}: {count} passed")
+              total += count
+              if cls not in phase4: original_total += count
+          assert original_total == 144, original_total
+          assert phase4 == {n.rsplit(".", 1)[-1] for n in selectors[-len(phase4):]}
+          print(f"TOTAL: {total} passed across {len(selectors)} suites; 144 retained Creator regression methods plus Phase 4")
+          PY
+      - name: Compile signed Lab Android test Kotlin
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/backlot-gradle-recovery.sh" android-test-compile :app:compilePersonalStableAndroidTestKotlin -PbacklotLab=true -PbacklotSignedOwnerTest=true \
+            --no-daemon --no-parallel --max-workers=1 --console=plain --stacktrace \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            2>&1 | tee output/d33/build/android-test-compile.log
+      - name: Release compiler memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --stop
+          mapfile -t pids < <(jps -l | awk '$2 == "org.jetbrains.kotlin.daemon.KotlinCompileDaemon" {print $1}')
+          for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+          for i in {1..20}; do
+            if ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'; then break; fi
+            sleep 1
+          done
+          ! jps -l | grep -q 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon'
+          free -h
+      - name: Package disposable Lab APK pair with vital lint
+        shell: bash
+        run: |
+          set -o pipefail
+          bash "$RUNNER_TEMP/backlot-gradle-recovery.sh" package :app:assemblePersonalStable :app:assemblePersonalStableAndroidTest -PbacklotLab=true -PbacklotSignedOwnerTest=true --no-daemon --max-workers=1 --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -Dfile.encoding=UTF-8' \
+            '-Pkotlin.daemon.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC' \
+            '-Porg.gradle.parallel=false' 2>&1 | tee output/d33/build/package.log
+      - name: Checkpoint exact APK pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/d33/apks
+          mapfile -t apps < <(find app/build/outputs/apk/personalStable -type f -name '*.apk')
+          mapfile -t tests < <(find app/build/outputs/apk/androidTest/personalStable -type f -name '*.apk')
+          test "${#apps[@]}" = 1
+          test "${#tests[@]}" = 1
+          printf 'App output: %s\nTest output: %s\n' "${apps[0]}" "${tests[0]}"
+          cp "${apps[0]}" output/d33/apks/app.apk
+          cp "${tests[0]}" output/d33/apks/test.apk
+          (cd output/d33/apks && sha256sum app.apk test.apk > SHA256SUMS)
+          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          "$apksigner" verify --verbose --print-certs output/d33/apks/app.apk > output/d33/build/app-cert.txt
+          "$apksigner" verify --verbose --print-certs output/d33/apks/test.apk > output/d33/build/test-cert.txt
+          for kind in app test; do
+            grep -Fxq 'Verified using v2 scheme (APK Signature Scheme v2): true' "output/d33/build/$kind-cert.txt"
+          done
+          cp output/d33/build/source-sha.txt output/d33/apks/source-sha.txt
+          extract_digest() { sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "$1" | sort -u; }
+          app_cert="$(extract_digest output/d33/build/app-cert.txt)"
+          test_cert="$(extract_digest output/d33/build/test-cert.txt)"
+          [[ "$app_cert" == "f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0" && "$app_cert" == "$test_cert" ]]
+          aapt="$(dirname "$apksigner")/aapt"
+          "$aapt" dump badging output/d33/apks/app.apk > output/d33/build/app-badging.txt
+          grep -Fq "package: name='com.framebynavin.app.lab'" output/d33/build/app-badging.txt
+          grep -Fq "versionCode='337'" output/d33/build/app-badging.txt
+          cp output/d33/apks/SHA256SUMS output/d33/build/SHA256SUMS
+          grep -F "package: name='com.framebynavin.app.lab'" output/d33/build/app-badging.txt
+          cat output/d33/build/source-sha.txt output/d33/build/SHA256SUMS
+          printf 'Verified app and test certificate SHA-256: %s\n' "$app_cert"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Backlot-Phase4-exact-signed-Lab-pair
+          path: output/d33/apks/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-Phase4-signed-build-evidence
+          path: output/d33/build/
+          if-no-files-found: warn
+          retention-days: 14
+  offline-runtime:
+    needs: android-and-signed-pair
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [studio-real-idea-continuous, studio-compact-large-text, studio-visual-evidence, studio-output-native, studio-stage-footer, studio-native, d33-deletion, studio-publish-journal, studio-output-claims, studio-output-cleanup, external-shell, phase4-phone, phase4-tablet, phase4-adaptive, phase4-reminders, phase4-integrity]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tested application and fixture paths match signed build exactly
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
+          bash -n tools/qa/backlot_phase4_signed_lab_runtime.sh
+          mkdir -p output/d33/runtime
+          printf '%s\n' ${{ github.sha }} > output/d33/runtime/signed-build-source-sha.txt
+          git rev-parse HEAD > output/d33/runtime/runtime-harness-sha.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-Phase4-exact-signed-Lab-pair
+          path: output/d33/apks/
+      - name: Confirm the same signed Lab pair before any installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/d33/apks && sha256sum -c SHA256SUMS)
+          cmp output/d33/apks/source-sha.txt output/d33/runtime/runtime-harness-sha.txt
+          for key in app test; do
+            sha256sum "output/d33/apks/$key.apk"
+          done | tee output/d33/runtime/apk-sha256.txt
+          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          for key in app test; do
+            "$apksigner" verify --print-certs "output/d33/apks/$key.apk" > "output/d33/runtime/$key-cert.txt"
+            cert="$(sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "output/d33/runtime/$key-cert.txt")"
+            test "$cert" = f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0
+          done
+          "$(dirname "$apksigner")/aapt" dump badging output/d33/apks/app.apk > output/d33/runtime/package.txt
+          grep -F "package: name='com.framebynavin.app.lab'" output/d33/runtime/package.txt | grep -Fq "versionCode='337'"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: |
+            case "${{ matrix.suite }}" in
+              phase4-*) bash tools/qa/backlot_phase4_signed_lab_runtime.sh "${{ matrix.suite }}" ;;
+              *) bash tools/qa/backlot_d33_signed_lab_runtime.sh "${{ matrix.suite }}" ;;
+            esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-Phase4-${{ matrix.suite }}-runtime
+          path: output/d33/runtime/
+          if-no-files-found: warn
+          retention-days: 14
