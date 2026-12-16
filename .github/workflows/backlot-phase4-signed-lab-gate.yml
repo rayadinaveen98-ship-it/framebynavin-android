@@ -298,7 +298,7 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ matrix.suite == 'phase4-tablet' && 'pixel_tablet' || 'pixel_6' }}
           cores: 4
           ram-size: 4096M
           heap-size: 512M
