@@ -613,10 +613,19 @@ class P10JRealFirstRunNavigationUiTest {
         assertEquals(reflection, learned.workspace.outputLearnings.single().observedOutcome)
         assertEquals(live.workspace, learned.workspace.copy(revision = live.workspace.revision,
             outputLearnings = live.workspace.outputLearnings))
-        learning.performScrollToNode(hasText(reflection))
-        rule.onNodeWithText(reflection).assertIsDisplayed()
-        saveReaderScreenshot(instrumentation, "idea-journey-learning")
-        tap(hasContentDescription("Back to workspace") and hasClickAction(), scroll = false)
+        // Reopen the reader against persisted state rather than matching
+        // the outgoing editable draft during the post-save refresh.
+        val backFromLearning = hasContentDescription("Back to workspace") and hasClickAction()
+        tap(backFromLearning, scroll = false)
+        hubAfterClose()
+        assertEquals(learned, stored())
+        tap(tag("ux051d-open-output-learning"))
+        waitFor(tag("ux051d-output-learning"))
+        val savedReflection = hasText(reflection) and !hasSetTextAction()
+        learning.performScrollToNode(savedReflection)
+        rule.onNode(savedReflection).assertIsDisplayed()
+        StudioAuditCapture.save("idea-journey-learning", rule)
+        tap(backFromLearning, scroll = false)
         hubAfterClose()
         assertEquals(learned, stored())
     }
