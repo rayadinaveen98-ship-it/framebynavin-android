@@ -1,6 +1,6 @@
 # Backlot Phase 4 execution checkpoint
 
-**Approved source staging reconciled. The consolidated signed Lab gate is running; no Phase 4 pass or APK handoff yet.**
+**Automated Phase 4 engineering verified and signed Lab APK delivered. Owner physical phone/tablet acceptance is open.**
 
 - Founder scope: [Phase 4 acceptance and execution](docs/product/v1-delivery/PHASE4_FOUNDER_ACCEPTANCE_AND_EXECUTION_20261216.md), instruction commit `6729e622237accffc4f3461e5a992e66fd1cc54e`. Reconciled on this branch with the master roadmap, decision log, delivery status, design system, acceptance matrix and native audit. Positive owner feedback on the earlier APK is not exhaustive device certification.
 - Previous verified baseline: Phase 3 run 49713980378, application SHA checkout `71738b91c9e48f11749bd00d5dd4d66e46670a49`, APK SHA-256 `f7bc11e40affa27c961db99d40489dab3421217eb457921ceb9e1d169c543bb6`. Do not reuse this as Phase 4 evidence.
@@ -125,3 +125,11 @@ Run `49826897175` / job `153524196904`, tested checkout `9320899ee3c6127f9ac9374
 ## 2026-12-16 22:26 IST — recovered signed pair packaged; Android matrix in progress
 
 Run `49842728342`, checkout `ecf49ddc6613366cc276ffac26263c6121ae48a7`: build job `153580404419` passed, including 204 JVM checks (41 suites), packaging, Lab manifest and v2 signing verification. Downloaded and verified archive digests for pair `17026636041` and build evidence `17026905559`. Locally matched the exact app SHA-256 `0087e212c12b5682e813da9f60b55645794c6c1f6900f031f6f1c13753b91ee5` and test SHA-256 `d39b11875e2972542471c7146fb3452d019ca2b9078cd1742878d71afdac9c5b`. All 16 Android jobs are in progress; tablet job is `153614547091`. Continue from that run and inspect the focused Mira window file before final handoff. No duplicate build or physical-device claim.
+
+## 2026-12-16 22:30 IST — verified signed Lab handoff
+
+Run [49842728342](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49842728342) on tested checkout `ecf49ddc6613366cc276ffac26263c6121ae48a7`. All 204 JVM tests (41 suites, including 144 retained Creator checks) and all 16 Android groups (87 passing executions, 82 distinct named checks) passed on the one verified app/test pair. Matched all 18 downloaded archive digests. Lab package `com.framebynavin.app.lab`, build 337, version `2.28.7-premiere-cinematic-enhanced-02-lab`. App SHA-256 `0087e212c12b5682e813da9f60b55645794c6c1f6900f031f6f1c13753b91ee5`; test APK SHA-256 `d39b11875e2972542471c7146fb3452d019ca2b9078cd1742878d71afdac9c5b`. CI verified both v2 signatures against expected certificate fingerprint `f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0`.
+
+- Verified actual focused-window and full-display Mira images (no emulator popup, correct `ASK MIRA · OFFLINE`) in tablet job `153614547091` / artifact `17024852105`. Reviewed native phone, setup, My Day, Insights order, 200% text dock separation, and compact IME evidence. The prior failed captures remain historical only.
+- Signed 23,906,719-byte `Backlot-Phase4-Lab-337-0087e212.apk`, results, private before/after and full Mira screen, and physical checklist sent to the owner at 22:29–22:30 IST. [Exact paired artifact](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49842728342/artifacts/17026636041) is available on the private GitHub run.
+- **Next action:** owner tests this exact Lab build on an Android phone and tablet using the acceptance ledger. Record device, OS, SHA prefix and pass/fail. Until owner sign-off, Phase 4 remains open. Stop autonomous engineering recovery checks for the delivered build; no Phase 5, Play release, hosted G3 changes or stable/main promotion.
