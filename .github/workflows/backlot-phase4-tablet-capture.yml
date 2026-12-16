@@ -1,0 +1,89 @@
+name: Backlot Phase 4 exact-pair tablet capture recovery
+on:
+  push:
+    branches:
+      - stage/backlot-v1-dec30-20261205
+    paths:
+      - .github/phase4-tablet-replay.sha
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: backlot-v1-working-studio-signed-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  offline-runtime:
+    if: github.ref == 'refs/heads/stage/backlot-v1-dec30-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [phase4-tablet]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 82a42615ee0438e7e32c68d46603f5e8cda728b0
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tested application and fixture paths match signed build exactly
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "82a42615ee0438e7e32c68d46603f5e8cda728b0"
+          bash -n tools/qa/backlot_d33_signed_lab_runtime.sh
+          bash -n tools/qa/backlot_phase4_signed_lab_runtime.sh
+          mkdir -p output/d33/runtime
+          printf '%s\n' 82a42615ee0438e7e32c68d46603f5e8cda728b0 > output/d33/runtime/signed-build-source-sha.txt
+          git rev-parse HEAD > output/d33/runtime/runtime-harness-sha.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: Backlot-Phase4-exact-signed-Lab-pair
+          run-id: 49807895308
+          github-token: ${{ github.token }}
+          path: output/d33/apks/
+      - name: Confirm the same signed Lab pair before any installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd output/d33/apks && sha256sum -c SHA256SUMS)
+          printf '%s  %s\n' \
+            c685e31bb92f9b621f81ffff1fc13e5319441e2abd0097efbd37ba9f010666fa output/d33/apks/app.apk \
+            4cafae1561dcb1b4086562c840eaae5c9eab2d55c3788a237fcfa33b19308f17 output/d33/apks/test.apk | sha256sum -c -
+          cmp output/d33/apks/source-sha.txt output/d33/runtime/runtime-harness-sha.txt
+          for key in app test; do
+            sha256sum "output/d33/apks/$key.apk"
+          done | tee output/d33/runtime/apk-sha256.txt
+          apksigner="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          for key in app test; do
+            "$apksigner" verify --print-certs "output/d33/apks/$key.apk" > "output/d33/runtime/$key-cert.txt"
+            cert="$(sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "output/d33/runtime/$key-cert.txt")"
+            test "$cert" = f0ddec789172ec9f83a037a95b14e90293126f61936d8bab056d3a57e0d472a0
+          done
+          "$(dirname "$apksigner")/aapt" dump badging output/d33/apks/app.apk > output/d33/runtime/package.txt
+          grep -F "package: name='com.framebynavin.app.lab'" output/d33/runtime/package.txt | grep -Fq "versionCode='337'"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_tablet
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: >-
+            adb shell wm size 1600x2200 && adb shell wm density 240 && adb shell input keyevent 82 && adb shell am force-stop com.android.launcher3 && bash tools/qa/backlot_phase4_signed_lab_runtime.sh phase4-tablet
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Backlot-Phase4-tablet-exact-pair-capture-${{ github.run_attempt }}
+          path: output/d33/runtime/
+          if-no-files-found: warn
+          retention-days: 14
