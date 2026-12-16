@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -397,8 +398,10 @@ internal fun V11InsightsScreen(
     Surface(Modifier.fillMaxSize(), color = CinemaBlack) {
         Column(
             Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                ))
                 .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
                 .padding(horizontal = BacklotUX10Tokens.pageGutter)
                 .padding(bottom = bottomNavigationClearance),
         ) {
@@ -413,83 +416,77 @@ internal fun V11InsightsScreen(
             }
 
             Spacer(Modifier.height(14.dp))
-            onOpenProgressJourney?.let { open ->
-                OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(16.dp)) {
-                    Text("Progress Journey", color = ProjectorIvory, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            if (snapshot == null) {
-                YTConnectCard(
-                    syncing = syncing || revoking,
-                    error = authError,
-                    packageName = context.packageName,
-                    sha1 = remember { YouTubeAuthorization.signingSha1(context) },
-                    onConnect = { authorize(true) },
-                )
-                Spacer(Modifier.height(18.dp))
-                YTLocalCreatorSection(tasks, ideas, personalization)
-            } else {
-                val data = snapshot!!
-                YTChannelHeader(
-                    data = data,
-                    syncing = syncing || revoking,
-                    windowDays = windowDays,
-                    onWindow = { days ->
+            P4InsightsSections(onOpenProgressJourney) {
+                if (snapshot == null) {
+                    YTConnectCard(
+                        syncing = syncing || revoking,
+                        error = authError,
+                        packageName = context.packageName,
+                        sha1 = remember { YouTubeAuthorization.signingSha1(context) },
+                        onConnect = { authorize(true) },
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    YTLocalCreatorSection(tasks, ideas, personalization)
+                } else {
+                    val data = snapshot!!
+                    YTChannelHeader(
+                        data = data,
+                        syncing = syncing || revoking,
+                        onSync = { authorize(false, windowDays) },
+                        onSwitchAccount = { authorize(true, windowDays) },
+                        onDisconnect = ::disconnect,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    P4InsightsPeriodPicker(windowDays) { days ->
                         if (days != windowDays) {
                             windowDays = days
                             val cached = store.load(days)
                             if (cached != null) snapshot = cached else authorize(false, days)
                         }
-                    },
-                    onSync = { authorize(false, windowDays) },
-                    onSwitchAccount = { authorize(true, windowDays) },
-                    onDisconnect = ::disconnect,
-                )
+                    }
 
-                authError?.let {
-                    Spacer(Modifier.height(10.dp))
-                    YTErrorCard(it, context.packageName, remember { YouTubeAuthorization.signingSha1(context) })
-                }
+                    authError?.let {
+                        Spacer(Modifier.height(10.dp))
+                        YTErrorCard(it, context.packageName, remember { YouTubeAuthorization.signingSha1(context) })
+                    }
 
-                Spacer(Modifier.height(14.dp))
-                if (!V191InsightsPeriodPolicy.isSelectedRangeReady(windowDays, data)) {
-                    // The previously loaded channel may belong to another date range.
-                    // Keep its account controls visible, never display its numbers as
-                    // though they belong to the newly requested reporting period.
-                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                        color = CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(if (syncing) "Updating ${windowDays}D" else "No ${windowDays}D data",
-                                color = ProjectorIvory, fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold)
-                            if (syncing) {
-                                Spacer(Modifier.height(12.dp))
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MutedGold, strokeWidth = 2.dp)
-                            } else {
-                                Spacer(Modifier.height(10.dp))
-                                TextButton(onClick = { authorize(false, windowDays) }) {
-                                    Text("Retry", color = ProjectorIvory, fontSize = 12.sp)
+                    Spacer(Modifier.height(14.dp))
+                    if (!V191InsightsPeriodPolicy.isSelectedRangeReady(windowDays, data)) {
+                        // The previously loaded channel may belong to another date range.
+                        // Keep its account controls visible, never display its numbers as
+                        // though they belong to the newly requested reporting period.
+                        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                            color = CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(if (syncing) "Updating ${windowDays}D" else "No ${windowDays}D data",
+                                    color = ProjectorIvory, fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold)
+                                if (syncing) {
+                                    Spacer(Modifier.height(12.dp))
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = MutedGold, strokeWidth = 2.dp)
+                                } else {
+                                    Spacer(Modifier.height(10.dp))
+                                    TextButton(onClick = { authorize(false, windowDays) }) {
+                                        Text("Retry", color = ProjectorIvory, fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }
-                    }
-                } else V172InsightsBody(
-                    snapshot = data,
-                    tasks = tasks,
-                    ideas = ideas,
-                    links = links,
-                    foundationRevision = foundationRevision,
-                    foundationLoading = deepInsightsRefreshing,
-                    onCreateProject = onAdd,
-                    onLinkVideo = { selectedVideo = it },
-                    catalogState = videoCatalog,
-                    onCatalogLoad = ::loadVideoCatalog,
-                )
+                    } else V172InsightsBody(
+                        snapshot = data,
+                        tasks = tasks,
+                        ideas = ideas,
+                        links = links,
+                        foundationRevision = foundationRevision,
+                        foundationLoading = deepInsightsRefreshing,
+                        onCreateProject = onAdd,
+                        onLinkVideo = { selectedVideo = it },
+                        catalogState = videoCatalog,
+                        onCatalogLoad = ::loadVideoCatalog,
+                    )
+                }
             }
         }
     }
@@ -609,47 +606,108 @@ private fun YTErrorCard(message: String, packageName: String, sha1: String) {
     }
 }
 
+/** Show channel reporting before the separate local project-progress tool. */
 @Composable
-private fun YTChannelHeader(
+internal fun P4InsightsSections(
+    onOpenProgressJourney: (() -> Unit)?,
+    analytics: @Composable () -> Unit,
+) {
+    analytics()
+    onOpenProgressJourney?.let { open ->
+        Spacer(Modifier.height(18.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth().testTag("p4-insights-progress-section"),
+            color = CinemaSurface,
+            shape = RoundedCornerShape(16.dp),
+            border = BacklotUX10Tokens.quietBorder(CinemaLine),
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("CREATOR TOOLS", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow,
+                    fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp).testTag("p4-insights-progress"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, CinemaLine)) {
+                    Text("Progress Journey", color = ProjectorIvory, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun YTChannelHeader(
     data: YouTubeAnalyticsSnapshot,
     syncing: Boolean,
-    windowDays: Int,
-    onWindow: (Int) -> Unit,
     onSync: () -> Unit,
     onSwitchAccount: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(22.dp), CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
-        Column(Modifier.padding(16.dp)) {
+    Surface(Modifier.fillMaxWidth().testTag("p4-insights-channel"),
+        RoundedCornerShape(22.dp), CinemaSurface, border = BacklotUX10Tokens.quietBorder(CinemaLine)) {
+        Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).background(RecRed.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(38.dp).background(RecRed.copy(alpha = .12f), CircleShape),
+                    contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.SmartDisplay, null, tint = RecRed, modifier = Modifier.size(22.dp))
                 }
-                Spacer(Modifier.width(11.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(data.channel.title, color = ProjectorIvory, fontSize = 14.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("CONNECTED CHANNEL", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow,
+                        fontWeight = FontWeight.Bold)
+                    Text(data.channel.title, color = ProjectorIvory, fontSize = 14.sp,
+                        fontWeight = FontWeight.Black)
                     Text("${ytCompact(data.channel.subscribers)} subscribers", color = MutedText, fontSize = 11.sp)
-                    if (syncing) Text("Updating…", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold)
                 }
-                TextButton(onClick = onSync, enabled = !syncing) {
-                    if (syncing) CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = RecRed)
-                    else Text("REFRESH", color = RecRed, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                }
-            }
-            Spacer(Modifier.height(11.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                listOf(7, 28, 90).forEach { days ->
-                    FilterChip(selected = windowDays == days, onClick = { onWindow(days) }, label = { Text("${days}D", fontSize = 10.sp) })
-                }
-                Spacer(Modifier.weight(1f))
                 Box {
                     var menu by remember { mutableStateOf(false) }
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.MoreVert, "YouTube account options", tint = MutedText, modifier = Modifier.size(20.dp)) }
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.MoreVert, "YouTube account options",
+                            tint = MutedText, modifier = Modifier.size(20.dp))
+                    }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Switch account") }, onClick = { menu = false; onSwitchAccount() })
                         DropdownMenuItem(text = { Text("Disconnect") }, onClick = { menu = false; onDisconnect() })
                     }
                 }
+            }
+            TextButton(onClick = onSync, enabled = !syncing,
+                modifier = Modifier.heightIn(min = 48.dp)) {
+                if (syncing) {
+                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = RecRed)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Updating…", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow)
+                } else Text("Refresh channel", color = RecRed,
+                    fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun P4InsightsPeriodPicker(windowDays: Int, onWindow: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("p4-insights-periods"),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("REPORTING PERIOD", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow,
+            fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(7, 28, 90).forEach { days ->
+                val chosen = days == windowDays
+                FilterChip(
+                    selected = chosen,
+                    onClick = { onWindow(days) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("p4-insights-period-$days"),
+                    label = { Text("$days days", fontSize = BacklotUX10Tokens.supporting) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = CinemaSurface,
+                        labelColor = MutedText,
+                        selectedContainerColor = BacklotSurfaceSelected,
+                        selectedLabelColor = ProjectorIvory,
+                    ),
+                    border = BorderStroke(1.dp, if (chosen) MutedGold else CinemaLine),
+                )
             }
         }
     }
