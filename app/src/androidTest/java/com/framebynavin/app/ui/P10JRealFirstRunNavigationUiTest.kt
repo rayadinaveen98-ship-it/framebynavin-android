@@ -3,6 +3,7 @@ package com.framebynavin.app.ui
 import android.content.Intent
 import android.graphics.Bitmap
 import android.provider.Settings
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -122,7 +123,11 @@ class P10JRealFirstRunNavigationUiTest {
         rule.onNodeWithText("What do you create?").assertDoesNotExist()
     }
 
-    private fun finishLocalSetup(guide: V144GuideIdentity, interrupt: Boolean = false) {
+    private fun finishLocalSetup(
+        guide: V144GuideIdentity,
+        interrupt: Boolean = false,
+        phase4Visuals: String? = null,
+    ) {
         // Let real startup recovery and welcome finish naturally; no test-only
         // substitution for Backlot routing and no fake destination state.
         awaitTag("p4-continue-without-account")
@@ -130,6 +135,10 @@ class P10JRealFirstRunNavigationUiTest {
 
         awaitTag("p5-first-run-companion-choice")
         rule.onNodeWithTag("v217-choice-" + guide.name).performScrollTo().performClick()
+        if (phase4Visuals != null) {
+            rule.onNodeWithTag("p5-character-stage").performScrollTo().assertIsDisplayed()
+            savePhase4Visual("$phase4Visuals-companion")
+        }
         rule.onNodeWithTag("v217-choose-button-" + guide.name)
             .performScrollTo().performClick()
 
@@ -162,6 +171,7 @@ class P10JRealFirstRunNavigationUiTest {
         rule.onNodeWithTag("v197-onboarding-primary").performClick()
 
         rule.onNodeWithText("How do you create?").assertExists()
+        if (phase4Visuals != null) savePhase4Visual("$phase4Visuals-setup")
         rule.onNodeWithText("Skip for now", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Voiceover", useUnmergedTree = true).assertExists()
         // Style is optional; no expensive media permission or decoder here.
@@ -191,10 +201,11 @@ class P10JRealFirstRunNavigationUiTest {
 
     @Test fun localFirstRunThroughCreatorSetupAndReminderHubStaysOutOfOnboarding() {
         HardeningTestEnvironment.requireCiEmulator()
-        finishLocalSetup(V145SelectableGuides.first())
+        finishLocalSetup(V145SelectableGuides.first(), phase4Visuals = "spark")
         rule.onNodeWithTag("p6-tour-maybe-later").performClick()
         awaitHomeReminderHub()
         noOnboardingLoop()
+        savePhase4Visual("spark-home")
         val viewport = rule.onNodeWithTag("p4-home-viewport", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val controls = rule.onNodeWithTag("p4-home-controls", useUnmergedTree = true)
@@ -227,6 +238,22 @@ class P10JRealFirstRunNavigationUiTest {
         rule.onNodeWithTag("v2232-open-creator").performClick()
         awaitTag("v2232-open-personal")
         noOnboardingLoop()
+    }
+
+    @Test fun phase4MiraSetupAndHomeKeepTheSameIdentity() {
+        HardeningTestEnvironment.requireCiEmulator()
+        finishLocalSetup(V144GuideIdentity.MIRA, phase4Visuals = "mira")
+        rule.onNodeWithTag("p6-tour-maybe-later").performClick()
+        awaitHomeReminderHub()
+        noOnboardingLoop()
+        assertEquals(V144GuideIdentity.MIRA, V144GuidePrefs.currentGuide)
+        savePhase4Visual("mira-home")
+        rule.onNodeWithTag("v339-home-overflow-trigger").performClick()
+        rule.onNodeWithTag("v339-home-menu-SPARK").performClick()
+        awaitTag("v2221-companion-sheet")
+        rule.onNodeWithText("ASK MIRA · OFFLINE", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("ASK SPARK · OFFLINE", useUnmergedTree = true).assertDoesNotExist()
+        savePhase4Visual("mira-home-companion", "v2221-companion-sheet")
     }
 
     @Test fun signedSetupAndSixChapterTourReplayWorkOffline() {
@@ -691,6 +718,20 @@ class P10JRealFirstRunNavigationUiTest {
             }
         }
         return false
+    }
+
+    private fun savePhase4Visual(scene: String, tag: String? = null) {
+        rule.waitForIdle()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = checkNotNull(app.getExternalFilesDir("phase4-native"))
+        val viewport = if (tag == null) rule.onRoot() else rule.onNodeWithTag(tag, useUnmergedTree = true)
+        val bitmap = viewport.captureToImage().asAndroidBitmap()
+        try {
+            assertTrue(bitmap.width >= 200 && bitmap.height >= 200)
+            val file = File(folder, "$scene.png")
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            assertTrue(file.length() > 10_000)
+        } finally { bitmap.recycle() }
     }
 
     private fun saveReaderScreenshot(instrumentation: android.app.Instrumentation, name: String) {
