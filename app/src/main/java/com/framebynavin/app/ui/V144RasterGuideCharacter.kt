@@ -1,5 +1,7 @@
 package com.framebynavin.app.ui
 
+import android.animation.ValueAnimator
+import android.os.PowerManager
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,12 +12,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
-import android.provider.Settings
 import com.framebynavin.app.R
 
 /**
@@ -29,13 +31,26 @@ internal fun V144RasterGuideCharacter(
     modifier: Modifier = Modifier,
     pointRight: Boolean = true,
 ) {
-    val context = LocalContext.current
-    val reducedMotion = androidx.compose.runtime.remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
-    }
+    val context = LocalContext.current.applicationContext
+    val settingsReducedMotion = p5ReducedMotion()
+    val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
+    val reducedMotion = settingsReducedMotion || !ValueAnimator.areAnimatorsEnabled() ||
+        powerManager?.isPowerSaveMode == true
+    val direction = if (pointRight) 1f else -1f
+    // Static mode must not allocate or tick an infinite animator.
+    val poseModifier = if (reducedMotion) modifier.graphicsLayer { scaleX = direction }
+    else modifier.v144PortraitMotion(direction, state)
+
+    Image(
+        painter = painterResource(v144GuideDrawable(guide, state)),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = poseModifier,
+    )
+}
+
+@Composable
+private fun Modifier.v144PortraitMotion(direction: Float, state: CinePulseState): Modifier {
     val motion = rememberInfiniteTransition(label = "v144RasterGuideMotion")
     val breathe by motion.animateFloat(
         initialValue = .992f,
@@ -46,32 +61,24 @@ internal fun V144RasterGuideCharacter(
         ),
         label = "v144RasterGuideBreath",
     )
-    val sway by motion.animateFloat(
-        initialValue = -.55f,
-        targetValue = .55f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (state == CinePulseState.WALK) 900 else 2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "v144RasterGuideSway",
-    )
-
-    val drawable = v144GuideDrawable(guide, state)
-    Image(
-        painter = painterResource(drawable),
-        contentDescription = null,
-        contentScale = ContentScale.Fit,
-        modifier = modifier.graphicsLayer {
-            val direction = if (pointRight) 1f else -1f
-            scaleX = direction * if (reducedMotion) 1f else breathe
-            scaleY = if (reducedMotion) 1f else breathe
-            rotationZ = if (reducedMotion) 0f else when (state) {
-                CinePulseState.WALK -> sway
-                CinePulseState.CELEBRATE, CinePulseState.SUCCESS -> sway * .45f
-                else -> 0f
-            }
-        },
-    )
+    val sway = if (state == CinePulseState.WALK || state == CinePulseState.CELEBRATE ||
+        state == CinePulseState.SUCCESS) {
+        motion.animateFloat(
+            initialValue = -.55f,
+            targetValue = .55f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(if (state == CinePulseState.WALK) 900 else 2600,
+                    easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "v144RasterGuideSway",
+        )
+    } else null
+    return graphicsLayer {
+        scaleX = direction * breathe
+        scaleY = breathe
+        rotationZ = (sway?.value ?: 0f) * if (state == CinePulseState.WALK) 1f else .45f
+    }
 }
 
 @DrawableRes
