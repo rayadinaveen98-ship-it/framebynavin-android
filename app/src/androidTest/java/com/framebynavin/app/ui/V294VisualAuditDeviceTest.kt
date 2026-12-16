@@ -93,12 +93,16 @@ class V294VisualAuditDeviceTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         rule.waitUntil(15_000) {
-            rule.onAllNodesWithTag("v289-open-spaces").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithTag("v340-home-spaces-open").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("My Spaces").assertExists()
+        rule.onAllNodesWithTag("v340-home-spaces-open").assertCountEquals(1)
+        rule.onAllNodesWithText("My Spaces", ignoreCase = true).assertCountEquals(1)
+        rule.onNodeWithTag("v289-open-spaces").assertDoesNotExist()
+        rule.onNodeWithTag("p7-open-personal-challenges").performScrollTo().assertIsDisplayed()
         screenshot("02-personal-my-day-empty.png")
-        // Verify the previously hidden destination is now reachable by label.
-        rule.onNodeWithTag("v289-open-spaces").performClick()
+        // The single dedicated doorway is reachable without relying on the old duplicates.
+        rule.onNodeWithTag("v340-home-spaces-open")
+            .performScrollTo().assertIsDisplayed().performClick()
         rule.waitUntil(15_000) {
             rule.onAllNodesWithTag("v289-spaces-root").fetchSemanticsNodes().isNotEmpty()
         }
