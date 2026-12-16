@@ -3,6 +3,17 @@ package com.framebynavin.app.ui
 import android.content.Intent
 import android.graphics.Bitmap
 import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.window.DialogWindowProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -730,18 +741,12 @@ class P10JRealFirstRunNavigationUiTest {
         val bitmap = if (tag == null) {
             rule.onRoot().captureToImage().asAndroidBitmap()
         } else {
-            // A tablet sheet occupies only part of the screen. Capture the
-            // presented Android window including the visible sheet and context.
             val sheet = rule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
-            // PixelCopy waits for the sheet's separate window to draw. A raw
-            // display grab immediately after a semantics assertion can miss it.
-            val committedSheet = sheet.captureToImage().asAndroidBitmap()
+            // Semantics can exist while the dialog surface is still animating
+            // or unfocused. Copy its own focused Android Window, not the
+            // Activity's root or a screenshot guessed from semantics bounds.
+            val committedSheet = captureFocusedPhase4Dialog(sheet)
             try {
-                assertTrue(committedSheet.width >= 200 && committedSheet.height >= 200)
-                val pixels = IntArray(committedSheet.width * committedSheet.height)
-                committedSheet.getPixels(pixels, 0, committedSheet.width, 0, 0, committedSheet.width, committedSheet.height)
-                assertTrue("Sheet capture must contain drawn content",
-                    pixels.asSequence().distinct().take(33).count() >= 33)
                 File(folder, "$scene-window.png").outputStream().use {
                     assertTrue(committedSheet.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
@@ -754,6 +759,66 @@ class P10JRealFirstRunNavigationUiTest {
             file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             assertTrue(file.length() > 10_000)
         } finally { bitmap.recycle() }
+    }
+
+    private fun captureFocusedPhase4Dialog(sheet: SemanticsNodeInteraction): Bitmap {
+        fun dialogWindow(view: View): Window? {
+            if (view is DialogWindowProvider) return view.window
+            if (view is ViewGroup) for (i in 0 until view.childCount) {
+                dialogWindow(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        var last = "No focused dialog root"
+        repeat(12) {
+            // Advance Compose animations and allow a compositor frame. The
+            // checked sheet and its Android Window must still be present.
+            rule.mainClock.advanceTimeBy(100)
+            android.os.SystemClock.sleep(125)
+            sheet.assertIsDisplayed()
+            val spec = rule.runOnIdle {
+                WindowInspector.getGlobalWindowViews()
+                    .asSequence()
+                    .filter { it.isShown && it.hasWindowFocus() }
+                    .mapNotNull { dialogWindow(it) }
+                    .firstOrNull()?.let { window ->
+                        val decor = window.decorView
+                        Triple(window, decor.width, decor.height)
+                    }
+            } ?: return@repeat
+            val (window, width, height) = spec
+            last = "Focused dialog dimensions ${width}x${height}"
+            if (width < 200 || height < 200) return@repeat
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            var retained = false
+            try {
+                val completed = CountDownLatch(1)
+                val result = AtomicInteger(PixelCopy.ERROR_UNKNOWN)
+                PixelCopy.request(window, bitmap, { code ->
+                    result.set(code)
+                    completed.countDown()
+                }, Handler(Looper.getMainLooper()))
+                // Do not recycle a bitmap while a PixelCopy request owns it.
+                if (!completed.await(2, TimeUnit.SECONDS)) {
+                    retained = true
+                    throw AssertionError("Focused dialog PixelCopy callback did not finish")
+                }
+                last = "Focused dialog ${width}x${height}, PixelCopy=${result.get()}"
+                if (result.get() == PixelCopy.SUCCESS) {
+                    val pixels = IntArray(width * height)
+                    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                    val distinctColors = pixels.asSequence().distinct().take(33).count()
+                    last += ", distinct colors=$distinctColors"
+                    if (distinctColors >= 33) {
+                        retained = true
+                        return bitmap
+                    }
+                }
+            } finally {
+                if (!retained) bitmap.recycle()
+            }
+        }
+        throw AssertionError("Sheet capture must contain drawn content: $last")
     }
 
     private fun saveReaderScreenshot(instrumentation: android.app.Instrumentation, name: String) {
