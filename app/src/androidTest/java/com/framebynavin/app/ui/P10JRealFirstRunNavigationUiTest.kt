@@ -187,6 +187,20 @@ class P10JRealFirstRunNavigationUiTest {
         rule.onNodeWithTag("p6-tour-maybe-later").performClick()
         awaitHomeReminderHub()
         noOnboardingLoop()
+        val viewport = rule.onNodeWithTag("p4-home-viewport", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val controls = rule.onNodeWithTag("p4-home-controls", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val quick = rule.onNodeWithTag("p4-quick-actions").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Home can scroll under its dock: $viewport / $controls",
+            viewport.bottom <= controls.top + 1f)
+        assertTrue("Quick Actions obscures the Home viewport: $viewport / $quick",
+            viewport.bottom <= quick.top + 1f)
+        val weeklyFocus = rule.onNodeWithTag("p4-home-weekly-focus")
+            .performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Last Home action is obscured by the dock: $weeklyFocus / $controls",
+            weeklyFocus.bottom <= controls.top + 1f)
         openHomeReminderHub()
         // Approved product default: Reminder Hub enters Personal first, even
         // though Backlot's main product identity/navigation is Creator OS.
