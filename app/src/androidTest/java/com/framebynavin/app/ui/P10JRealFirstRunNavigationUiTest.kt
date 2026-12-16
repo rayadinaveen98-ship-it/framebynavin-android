@@ -727,8 +727,14 @@ class P10JRealFirstRunNavigationUiTest {
         rule.waitForIdle()
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = checkNotNull(app.getExternalFilesDir("phase4-native"))
-        val viewport = if (tag == null) rule.onRoot() else rule.onNodeWithTag(tag, useUnmergedTree = true)
-        val bitmap = viewport.captureToImage().asAndroidBitmap()
+        val bitmap = if (tag == null) {
+            rule.onRoot().captureToImage().asAndroidBitmap()
+        } else {
+            // A tablet sheet occupies only part of the screen. Capture the
+            // presented Android window including the visible sheet and context.
+            rule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+            checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        }
         try {
             assertTrue(bitmap.width >= 200 && bitmap.height >= 200)
             val file = File(folder, "$scene.png")

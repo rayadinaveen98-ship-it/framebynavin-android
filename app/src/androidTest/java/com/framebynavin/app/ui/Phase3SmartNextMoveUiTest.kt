@@ -103,7 +103,8 @@ class Phase3SmartNextMoveUiTest {
         rule.runOnIdle { projects = listOf(alpha.copy(dueAtMillis = now + 8 * 86_400_000L), beta) }
         rule.waitForIdle()
         rule.onNodeWithText("Project BETA", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("phase3-home-continue").performScrollTo().performClick()
+        rule.onNode(hasTestTag("phase3-home-continue") and
+            hasContentDescription("Continue work on Project BETA")).performScrollTo().performClick()
         rule.runOnIdle {
             assertEquals("beta", opened)
             assertEquals(0, started)

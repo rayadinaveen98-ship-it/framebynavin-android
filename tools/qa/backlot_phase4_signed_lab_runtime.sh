@@ -26,13 +26,14 @@ adb shell pm list instrumentation | tee "$out/instrumentation.txt"
 grep -Fq "$runner (target=$target)" "$out/instrumentation.txt"
 
 failed=0
+visual_profile=default
 run_one() {
   local cls="$1" method="$2" directory="${3:-}" images="${4:-}" scene
   local name="${cls##*.}-$method" log
   log="$out/$name.txt"
   if adb shell pm clear "$target" | grep -Fq Success &&
     timeout 20m adb shell am instrument -w -r -e hardeningTestEnvironment ci-emulator \
-      -e class "$cls#$method" "$runner" | tee "$log" &&
+      -e backlotVisualProfile "$visual_profile" -e class "$cls#$method" "$runner" | tee "$log" &&
     grep -Eq '^OK \(1 test\)[[:space:]]*$' "$log" &&
     ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$log"; then
     echo "PASS: $cls#$method" | tee -a "$out/result.txt"
@@ -76,6 +77,7 @@ case "${1:-}" in
     run_one 'com.framebynavin.app.ui.V190InsightsUiTest' 'connectedReportingPrecedesProgressAndPeriodRemainsInteractive' 'phase4-native' 'insights-channel-periods-overview,insights-progress-below-analytics'
     ;;
   phase4-adaptive)
+    visual_profile=compact
     adb shell wm size 945x2050
     adb shell wm size | tee "$out/compact-size.txt"
     adb shell wm density | tee "$out/compact-density.txt"
