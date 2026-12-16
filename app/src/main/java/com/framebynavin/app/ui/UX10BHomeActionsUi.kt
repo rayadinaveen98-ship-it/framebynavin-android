@@ -90,7 +90,7 @@ internal fun UX10BHomeProjectActions(
 }
 
 @Composable
-private fun UX10BContinueButton(
+internal fun UX10BContinueButton(
     projectTitle: String,
     onClick: () -> Unit,
     minimumHeight: androidx.compose.ui.unit.Dp,
@@ -117,7 +117,7 @@ private fun UX10BContinueButton(
 }
 
 @Composable
-private fun UX10BFocusButton(
+internal fun UX10BFocusButton(
     projectTitle: String,
     onClick: () -> Unit,
     minimumHeight: androidx.compose.ui.unit.Dp,
