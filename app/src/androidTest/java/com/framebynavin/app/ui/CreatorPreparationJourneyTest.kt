@@ -113,9 +113,18 @@ class CreatorPreparationJourneyTest {
             await(hasTestTag("cw3-stage-desk"))
             compose.waitForIdle()
             StudioAuditCapture.save("preparation-stage", compose)
-            compose.onNodeWithTag("cw3-stage-notes").performScrollTo().performTextReplacement(notes)
-            click(hasTestTag("cw3-save-stage"), scroll = false)
-            val staged = nextRevision(id, scripted.workspace.revision)
+            val stageNotes = compose.onNodeWithTag("cw3-stage-notes").performScrollTo().assertIsDisplayed()
+            stageNotes.performTextReplacement(notes)
+            stageNotes.assertTextContains(notes)
+            val stageSave = compose.onNodeWithTag("cw3-save-stage").assertIsDisplayed().assertIsEnabled()
+            compose.waitForIdle()
+            stageSave.performTouchInput { click() }
+            val staged = try {
+                nextRevision(id, scripted.workspace.revision)
+            } catch (failure: Throwable) {
+                runCatching { StudioAuditCapture.save("preparation-stage-save-failure", compose) }
+                throw failure
+            }
             await(hasTestTag("d33-preparation-desk"))
             val template = CreatorWorkflowEngine.templateFor(staged)
             assertEquals(notes, CreatorStageWorkPolicy.find(staged.workspace, template.id, "structure")?.notes)
