@@ -101,8 +101,10 @@ class V294VisualAuditDeviceTest {
         rule.onNodeWithTag("p7-open-personal-challenges").performScrollTo().assertIsDisplayed()
         screenshot("02-personal-my-day-empty.png")
         // The single dedicated doorway is reachable without relying on the old duplicates.
-        rule.onNodeWithTag("v340-home-spaces-open")
-            .performScrollTo().assertIsDisplayed().performClick()
+        val spaces = rule.onNodeWithTag("v340-home-spaces-open")
+            .performScrollTo().assertIsDisplayed()
+        screenshot("02b-personal-my-day-single-spaces.png")
+        spaces.performClick()
         rule.waitUntil(15_000) {
             rule.onAllNodesWithTag("v289-spaces-root").fetchSemanticsNodes().isNotEmpty()
         }
