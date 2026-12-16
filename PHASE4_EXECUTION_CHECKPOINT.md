@@ -1,6 +1,6 @@
 # Backlot Phase 4 execution checkpoint
 
-**Approved source staging reconciled. Signed Lab gate request is next; no Phase 4 build or runtime result yet.**
+**Approved source staging reconciled. The consolidated signed Lab gate is running; no Phase 4 pass or APK handoff yet.**
 
 - Founder scope: [Phase 4 acceptance and execution](docs/product/v1-delivery/PHASE4_FOUNDER_ACCEPTANCE_AND_EXECUTION_20261216.md), instruction commit `6729e622237accffc4f3461e5a992e66fd1cc54e`. Reconciled on this branch with the master roadmap, decision log, delivery status, design system, acceptance matrix and native audit. Positive owner feedback on the earlier APK is not exhaustive device certification.
 - Previous verified baseline: Phase 3 run 49713980378, application SHA checkout `71738b91c9e48f11749bd00d5dd4d66e46670a49`, APK SHA-256 `f7bc11e40affa27c961db99d40489dab3421217eb457921ceb9e1d169c543bb6`. Do not reuse this as Phase 4 evidence.
@@ -32,3 +32,8 @@
 - **Next execution:** verify no active branch writer/CI; inspect this staged commit (document at this exact tree includes the crop review), then make the one purpose-built branch marker commit in `.github/phase4-lab-request.sha`, containing this reviewed tree's commit SHA, not the earlier scene-audit head. Pin the resulting CI run and job IDs. Fix actual failures from logs and rerun affected stages only. No other build, APK, hosted G3, stable/main, or Play release.
 
 - Preflight found the audit's unique-JVM-class count was stale (37 instead of the actual 41 distinct selectors). Corrected the hard invariant to 41 unique classes, keeping the exact 25 original classes/144 prior methods and 16 new classes. YAML and embedded Python validated before requesting CI.
+
+## Active signed Lab gate — 16 Dec
+- Reviewed source stage `d989110c621f65f508acaed6dc520c4f1429211f`; exact tested checkout `2bb51dbe8890e3644195839b2b6ae4a0a0043c17` (same tree except the explicit CI request marker).
+- [GitHub run 49749206809](https://github.com/rayadinaveen98-ship-it/framebynavin-android/actions/runs/49749206809), build job [153256150133](undefined), attempt 1. Phase 4 build observed in progress; source fence passed and runner reached Gradle setup. No app/test APKs, runtime matrix jobs or results yet.
+- **Next action:** watch this exact run; if the build fails, inspect the first failing job logs and preserve any available build evidence. If the signed pair passes, let all 16 scheduled runtime shards complete; capture/inspect genuine native screenshots and do not change APK bytes. On runtime-only infrastructure failure rerun the affected job using the same verified pair. Continue through artifact identity/signature/checksum, full results and private phone/tablet handoff. Do not launch duplicate CI. Physical acceptance is separate.
