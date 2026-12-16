@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -161,6 +162,7 @@ internal fun PTodayScreen(
     }
     val haptics = LocalHapticFeedback.current
     var showWeeklyFocus by rememberSaveable { mutableStateOf(false) }
+    var expandedUpNextId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(weeklyFocusRequestNonce) {
         if (weeklyFocusRequestNonce > 0L) showWeeklyFocus = true
     }
@@ -254,27 +256,37 @@ internal fun PTodayScreen(
                         color = CinemaSurface,
                         border = BorderStroke(1.dp, CinemaLine),
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            PTodayProjectCard(task, nowMillis = homeClockMillis,
-                                onClick = { onOpenProject(task.id) }, embedded = true)
-                            Spacer(Modifier.height(10.dp))
-                            HorizontalDivider(color = CinemaLine)
-                            PNextMoveCard(
-                                task = task,
-                                alternatives = NextMovePresentation.alternatives(queue, task.id),
-                                nowMillis = homeClockMillis,
-                                onOpenProject = onOpenProject,
-                                embedded = true,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            UX10BHomeProjectActions(
-                                projectTitle = task.title,
+                        val expanded = expandedUpNextId == task.id
+                        Column(
+                            Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PTodayProjectSummary(task, homeClockMillis) { onOpenProject(task.id) }
+                            PTodayProjectActions(
+                                title = task.title,
+                                expanded = expanded,
                                 onContinue = { onContinueWork(task.id) },
-                                onFocus = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onFocus(task.id)
-                                },
+                                onToggle = { expandedUpNextId = if (expanded) null else task.id },
                             )
+                            if (expanded) {
+                                HorizontalDivider(color = CinemaLine)
+                                PNextMoveCard(
+                                    task = task,
+                                    alternatives = NextMovePresentation.alternatives(queue, task.id),
+                                    nowMillis = homeClockMillis,
+                                    onOpenProject = onOpenProject,
+                                )
+                                UX10BFocusButton(
+                                    projectTitle = task.title,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onFocus(task.id)
+                                    },
+                                    minimumHeight = if (LocalDensity.current.fontScale >= 1.5f) 72.dp
+                                        else BacklotUX10Tokens.rowTarget,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                 }
@@ -482,172 +494,160 @@ private fun V20WeeklyFocusDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PTodayProjectCard(task: CreatorTask, nowMillis: Long, onClick: () -> Unit, embedded: Boolean = false) {
+private fun PTodayProjectSummary(task: CreatorTask, nowMillis: Long, onClick: () -> Unit) {
     val stage = CreatorWorkflowEngine.currentStage(task)
-    val progress = CreatorWorkflowEngine.progress(task)
+    val progress = CreatorWorkflowEngine.progress(task).coerceIn(0, 100)
     val due = HomeNextMovePolicy.summary(task, nowMillis)
     val overdue = task.dueAtMillis > 0L && task.dueAtMillis < nowMillis
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = if (embedded) Color.Transparent else CinemaSurface,
-        border = if (embedded) null else BorderStroke(1.dp, if (overdue) RecRed.copy(alpha = .45f) else CinemaLine),
-        shadowElevation = if (embedded) 0.dp else 3.dp,
+        modifier = Modifier.fillMaxWidth().testTag("p4-up-next-summary"),
+        shape = RoundedCornerShape(12.dp),
+        color = Color.Transparent,
     ) {
-        Column(Modifier.padding(if (embedded) 0.dp else 19.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(100.dp), color = if (overdue) RecRed.copy(alpha = .14f) else CinemaSurfaceRaised) {
-                    Text(due.dueLabel, color = if (overdue) RecRed else MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), maxLines = 1)
-                }
-                Spacer(Modifier.weight(1f))
-                Text(stage.label.uppercase(), color = ProjectorIvory, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold)
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(task.title, color = ProjectorIvory, fontSize = 20.sp, lineHeight = 24.sp,
+                fontWeight = FontWeight.Black)
+            Text("${task.platform} · ${task.contentType}", color = MutedText, fontSize = 11.sp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(due.dueLabel, color = if (overdue) RecRed else MutedGold,
+                    fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold)
+                Text(stage.label, color = ProjectorIvory, fontSize = BacklotUX10Tokens.eyebrow)
             }
-            Spacer(Modifier.height(13.dp))
-            Text(task.title, color = ProjectorIvory, fontSize = 25.sp, lineHeight = 29.sp, fontWeight = FontWeight.Black, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Text("${task.platform} · ${task.contentType}", color = MutedText, fontSize = 10.5.sp)
-            Spacer(Modifier.height(16.dp))
-            PStageRail(task)
-            Spacer(Modifier.height(8.dp))
-            Row {
-                Text("$progress%", color = ProjectorIvory, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(6.dp))
-                Text("complete", color = MutedText, fontSize = BacklotUX10Tokens.eyebrow)
-                Spacer(Modifier.weight(1f))
-                Text(if (task.status == TaskStatus.WORKING) "IN PROGRESS" else "READY", color = if (task.status == TaskStatus.WORKING) MutedGold else MutedText, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    modifier = Modifier.weight(1f).height(4.dp),
+                    color = MutedGold,
+                    trackColor = CinemaLine,
+                )
+                Text("$progress%", color = ProjectorIvory, fontSize = BacklotUX10Tokens.eyebrow,
+                    fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 @Composable
+private fun PTodayProjectActions(
+    title: String,
+    expanded: Boolean,
+    onContinue: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    val touchHeight = if (fontScale >= 1.5f) 72.dp else BacklotUX10Tokens.rowTarget
+    val toggle: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedButton(
+            onClick = onToggle,
+            modifier = modifier.heightIn(min = touchHeight).testTag("p4-up-next-details")
+                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            shape = RoundedCornerShape(BacklotUX10Tokens.surfaceRadius),
+            border = BorderStroke(1.dp, CinemaLine),
+        ) {
+            Text(if (expanded) "HIDE DETAILS" else "VIEW DETAILS", color = ProjectorIvory,
+                fontSize = BacklotUX10Tokens.supporting, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 300.dp && fontScale < 1.35f) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UX10BContinueButton(title, onContinue, touchHeight, Modifier.weight(1.3f))
+                toggle(Modifier.weight(1f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                UX10BContinueButton(title, onContinue, touchHeight, Modifier.fillMaxWidth())
+                toggle(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun PNextMoveCard(
     task: CreatorTask,
     alternatives: List<CreatorTask>,
     nowMillis: Long,
     onOpenProject: (String) -> Unit,
-    embedded: Boolean = false,
 ) {
     val recommendation = HomeNextMovePolicy.summary(task, nowMillis)
     val next = CreatorWorkflowEngine.nextStage(task)
-    var expanded by rememberSaveable(task.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("v2202-next-move")) {
+        Text(if (task.status == TaskStatus.WORKING) "IN PROGRESS" else "READY",
+            color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(7.dp))
+        Text("NEXT MOVE", color = RecRed, fontSize = BacklotUX10Tokens.eyebrow,
+            fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(recommendation.action, color = ProjectorIvory, fontSize = 14.sp,
+            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
+        Text("WHY THIS MOVE", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .9.sp)
+        Spacer(Modifier.height(5.dp))
+        Text(recommendation.reason, color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, lineHeight = 14.sp)
 
-    Surface(
-        onClick = { expanded = !expanded },
-        modifier = Modifier.fillMaxWidth().testTag("v2202-next-move"),
-        shape = RoundedCornerShape(19.dp),
-        color = if (embedded) Color.Transparent else CinemaSurfaceRaised,
-        border = if (embedded) null else BorderStroke(1.dp, if (expanded) RecRed.copy(alpha = .38f) else CinemaLine),
-    ) {
-        Column(Modifier.padding(horizontal = if (embedded) 0.dp else 14.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // V220.2: Up Next identifies the project; this is the next
-                // recommended move, not another "UP NEXT" section.
-                Text("NEXT MOVE", color = RecRed, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
-                Spacer(Modifier.weight(1f))
-                if (!embedded) Text(recommendation.urgencyLabel, color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .8.sp)
-                Spacer(Modifier.width(5.dp))
-                Icon(
-                    if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    if (expanded) "Collapse Next Move" else "Expand Next Move",
-                    tint = MutedText,
-                    modifier = Modifier.size(17.dp),
-                )
+        Spacer(Modifier.height(12.dp))
+        Text("SIGNALS", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .9.sp)
+        Spacer(Modifier.height(5.dp))
+        Text(
+            listOf(
+                "Priority ${task.priority.name.lowercase().replaceFirstChar { it.titlecase(Locale.getDefault()) }}",
+                if (task.status == TaskStatus.WORKING) "Already in progress" else "Ready to start",
+                recommendation.dueLabel.takeIf { it != "NO DEADLINE" },
+                next?.let { "After this: ${it.label}" },
+            ).filterNotNull().joinToString(" · "),
+            color = MutedText,
+            fontSize = BacklotUX10Tokens.eyebrow,
+            lineHeight = 13.sp,
+        )
+
+        // Priority indicators belong in the expanded reasoning,
+        // not in the default Home first viewport.
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(shape = RoundedCornerShape(100.dp), color = CinemaSurface) {
+                Text(task.priority.name, color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
             }
-            Spacer(Modifier.height(4.dp))
-            Text(recommendation.action, color = ProjectorIvory, fontSize = 14.sp,
-                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = if (expanded) 6 else 2,
-                overflow = TextOverflow.Ellipsis)
-
-            if (!expanded) {
-                Spacer(Modifier.height(5.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("VIEW DETAILS", color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(2.dp))
-                    Icon(Icons.Outlined.ChevronRight, null, tint = MutedText, modifier = Modifier.size(14.dp))
+            next?.let {
+                Surface(shape = RoundedCornerShape(100.dp), color = CinemaSurface) {
+                    Text("NEXT · ${it.label.uppercase(Locale.getDefault())}", color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
                 }
             }
+        }
 
-            AnimatedVisibility(
-                modifier = Modifier.testTag("v2202-next-move-details"),
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column {
-                    Spacer(Modifier.height(13.dp))
-                    HorizontalDivider(color = CinemaLine)
-                    Spacer(Modifier.height(12.dp))
-                    Text("WHY THIS MOVE", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .9.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text(recommendation.reason, color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, lineHeight = 14.sp)
-
-                    Spacer(Modifier.height(12.dp))
-                    Text("SIGNALS", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .9.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        listOf(
-                            "Priority ${task.priority.name.lowercase().replaceFirstChar { it.titlecase(Locale.getDefault()) }}",
-                            if (task.status == TaskStatus.WORKING) "Already in progress" else "Ready to start",
-                            recommendation.dueLabel.takeIf { it != "NO DEADLINE" },
-                            next?.let { "After this: ${it.label}" },
-                        ).filterNotNull().joinToString(" · "),
-                        color = MutedText,
-                        fontSize = BacklotUX10Tokens.eyebrow,
-                        lineHeight = 13.sp,
-                    )
-
-                    // Priority indicators belong in the expanded reasoning,
-                    // not in the default Home first viewport.
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(shape = RoundedCornerShape(100.dp), color = CinemaSurface) {
-                            Text(task.priority.name, color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+        if (alternatives.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Text("ALSO NOW", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .9.sp)
+            Spacer(Modifier.height(6.dp))
+            alternatives.forEach { alternative ->
+                val alternativeRecommendation = HomeNextMovePolicy.summary(alternative, nowMillis)
+                Surface(
+                    onClick = { onOpenProject(alternative.id) },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    color = CinemaSurface,
+                    border = BorderStroke(1.dp, CinemaLine),
+                ) {
+                    Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(alternative.title, color = ProjectorIvory, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(2.dp))
+                            Text(alternativeRecommendation.action, color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        next?.let {
-                            Surface(shape = RoundedCornerShape(100.dp), color = CinemaSurface) {
-                                Text("NEXT · ${it.label.uppercase(Locale.getDefault())}", color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp), maxLines = 1)
-                            }
-                        }
-                    }
-        
-                    if (alternatives.isNotEmpty()) {
-                        Spacer(Modifier.height(14.dp))
-                        Text("ALSO NOW", color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black, letterSpacing = .9.sp)
-                        Spacer(Modifier.height(6.dp))
-                        alternatives.forEach { alternative ->
-                            val alternativeRecommendation = HomeNextMovePolicy.summary(alternative, nowMillis)
-                            Surface(
-                                onClick = { onOpenProject(alternative.id) },
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                shape = RoundedCornerShape(13.dp),
-                                color = CinemaSurface,
-                                border = BorderStroke(1.dp, CinemaLine),
-                            ) {
-                                Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(alternative.title, color = ProjectorIvory, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(alternativeRecommendation.action, color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(alternativeRecommendation.urgencyLabel, color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black)
-                                    Spacer(Modifier.width(3.dp))
-                                    Icon(Icons.Outlined.ChevronRight, null, tint = MutedText, modifier = Modifier.size(14.dp))
-                                }
-                            }
-                        }
-                    }
-
-                    TextButton(
-                        onClick = { expanded = false },
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    ) {
-                        Text("HIDE REASONING", color = MutedText, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(alternativeRecommendation.urgencyLabel, color = MutedGold, fontSize = BacklotUX10Tokens.eyebrow, fontWeight = FontWeight.Black)
                         Spacer(Modifier.width(3.dp))
-                        Icon(Icons.Outlined.ExpandLess, null, tint = MutedText, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Outlined.ChevronRight, null, tint = MutedText, modifier = Modifier.size(14.dp))
                     }
                 }
             }
