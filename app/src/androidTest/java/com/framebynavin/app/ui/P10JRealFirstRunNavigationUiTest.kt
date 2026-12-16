@@ -310,14 +310,15 @@ class P10JRealFirstRunNavigationUiTest {
             // Require the real visible, enabled footer before attempting the tap.
             try {
                 var launcherOverlayHandled = false
-                rule.waitUntil(5_000L) {
+                rule.waitUntil(15_000L) {
                     // The API 35 CI image can show a launcher-only ANR above
                     // Backlot. Clear only the positively identified system
                     // window; never dismiss a Backlot or unknown error.
                     if (!launcherOverlayHandled) {
                         launcherOverlayHandled = dismissCiQuickstepAnr(instrumentation)
                     }
-                    button.isDisplayed()
+                    instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() ==
+                        instrumentation.targetContext.packageName && button.isDisplayed()
                 }
                 button.assertIsDisplayed().assertIsEnabled()
                 val evidence = when (++readerTapCount) {
@@ -624,22 +625,40 @@ class P10JRealFirstRunNavigationUiTest {
         val savedReflection = hasText(reflection) and !hasSetTextAction()
         learning.performScrollToNode(savedReflection)
         rule.onNode(savedReflection).assertIsDisplayed()
-        StudioAuditCapture.save("idea-journey-learning", rule)
+        StudioAuditCapture.save("idea-journey-learning", rule, savedReflection)
         tap(backFromLearning, scroll = false)
         hubAfterClose()
         assertEquals(learned, stored())
     }
 
     private fun dismissCiQuickstepAnr(instrumentation: android.app.Instrumentation): Boolean {
-        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
-        if (root.packageName?.toString() != "android") return false
-        val isQuickstep = root.findAccessibilityNodeInfosByText("Quickstep isn't responding")
-            .any { it.text?.toString() == "Quickstep isn't responding" }
-        if (!isQuickstep) return false
-        val close = root.findAccessibilityNodeInfosByViewId("android:id/aerr_close").singleOrNull()
-            ?: return false
-        return close.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
-            .also { if (it) android.util.Log.w("BacklotIdeaQA", "Closed the emulator Quickstep ANR, not Backlot") }
+        val ui = instrumentation.uiAutomation
+        val info = ui.serviceInfo
+        val flags = android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        if ((info.flags and flags) != flags) {
+            info.flags = info.flags or flags
+            ui.serviceInfo = info
+        }
+        // The active accessibility root may still be Backlot while the
+        // system ANR overlays it. Require the system package and exact title.
+        val roots = listOfNotNull(ui.rootInActiveWindow) + ui.windows.mapNotNull { it.root }
+        for (root in roots) {
+            if (root.packageName?.toString() != "android") continue
+            val title = "Quickstep isn't responding"
+            if (root.findAccessibilityNodeInfosByText(title).none { it.text?.toString() == title }) continue
+            val close = root.findAccessibilityNodeInfosByViewId("android:id/aerr_close").singleOrNull()
+                ?: root.findAccessibilityNodeInfosByText("Close app").singleOrNull {
+                    it.text?.toString() == "Close app"
+                }
+                ?: continue
+            val clickTarget = if (close.isClickable) close else close.parent ?: continue
+            if (clickTarget.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                android.util.Log.w("BacklotIdeaQA", "Closed the emulator Quickstep ANR, not Backlot")
+                return true
+            }
+        }
+        return false
     }
 
     private fun saveReaderScreenshot(instrumentation: android.app.Instrumentation, name: String) {
