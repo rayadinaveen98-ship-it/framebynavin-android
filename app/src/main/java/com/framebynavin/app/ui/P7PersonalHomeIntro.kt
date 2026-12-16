@@ -1,9 +1,7 @@
 package com.framebynavin.app.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
@@ -28,11 +26,11 @@ import com.framebynavin.app.ui.theme.MutedText
  * a second setup, account, profile, habit engine, dashboard or fake progress.
  * Reuse only existing callback destinations and the approved companion sprite.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun P7PersonalHomeIntro(
     actions: P7PersonalHomeActions,
     onCreateReminder: () -> Unit,
-    onOpenSpaces: () -> Unit,
     onOpenChallenges: () -> Unit,
     onOpenGroups: () -> Unit,
 ) {
@@ -81,22 +79,15 @@ internal fun P7PersonalHomeIntro(
                     )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .testTag("p7-personal-quick-actions"),
+            FlowRow(
+                Modifier.fillMaxWidth().testTag("p7-personal-quick-actions"),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 P7PersonalHomeAction(
                     "New reminder", enabled = actions.createReminder,
                     onClick = onCreateReminder,
                     modifier = Modifier.testTag("p7-create-personal-reminder"),
-                )
-                P7PersonalHomeAction(
-                    "My Spaces", enabled = actions.openSpaces,
-                    onClick = onOpenSpaces,
-                    // Existing test-tag preserved from previous My Spaces row.
-                    modifier = Modifier.testTag("v289-open-spaces"),
                 )
                 P7PersonalHomeAction(
                     "21-day challenges", enabled = actions.openChallenges,
@@ -132,6 +123,6 @@ private fun P7PersonalHomeAction(
             disabledContentColor = MutedText,
         ),
     ) {
-        Text(title, fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 1)
+        Text(title, fontWeight = FontWeight.Medium, fontSize = 12.sp)
     }
 }
